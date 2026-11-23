@@ -75,12 +75,13 @@ export function clientSentryIntegrations(
 
 /**
  * DSN público del cliente. `NEXT_PUBLIC_SENTRY_DSN` se inlinea al construir; si no
- * está, se lee el del Control Center del `<script>` de runtime del layout.
+ * está, el del bloque de datos del `<head>`. Devuelve `null` si el bloque dice que
+ * no hay DSN y `undefined` si no hay bloque (entonces se preguntará al GET).
  */
-export function readClientSentryDsn(): string | undefined {
+export function readClientSentryDsn(): string | null | undefined {
   const value = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim();
   if (value) return value;
-  return readRuntimeSentryDsn() ?? undefined;
+  return readRuntimeSentryDsn();
 }
 
 /** Replay es opt-in explícito; cualquier otro valor (incluido `1`) es «no». */
@@ -348,21 +349,26 @@ export function createClientSentry(options: ClientSentryOptions = {}): ClientSen
     if (options.dsn) begin(options.dsn);
     else resolveReady();
   } else {
+    // `string` = DSN; `null` = el bloque dice que no hay (ni GET ni SDK);
+    // `undefined` = no hay bloque (GET diferido).
+    const settle = (found: string | null | undefined) => {
+      if (found) begin(found);
+      else if (found === null) resolveReady();
+      else beginRemote();
+    };
     const now = readClientSentryDsn();
-    if (now) {
-      begin(now);
+    if (now !== undefined) {
+      settle(now);
     } else if (typeof document !== "undefined" && document.readyState === "loading") {
       document.addEventListener(
         "DOMContentLoaded",
-        () => {
-          const later = readClientSentryDsn();
-          if (later) begin(later);
-          else beginRemote();
+        () => settle(readClientSentryDsn()),
+        {
+          once: true,
         },
-        { once: true },
       );
     } else {
-      beginRemote();
+      settle(undefined);
     }
   }
 

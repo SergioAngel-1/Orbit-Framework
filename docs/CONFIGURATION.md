@@ -182,15 +182,18 @@ API, una CDN propia de fuentes o imágenes— los **añade** sin editar el núcl
 | `BACKUP_RETAIN_DAYS` | Días de retención local de las copias (el panel puede sobrescribirlo). |
 | `ORDER_NOTIFICATION_WEBHOOK_URL` | (opc.) Webhook interno (Slack/Teams/ERP/cola) al que el BFF notifica eventos de pedido. Los correos **al cliente** los envía WooCommerce. |
 | `LOG_LEVEL` | Nivel de pino (`debug`/`info`/`warn`/`error`). |
-| `SENTRY_DSN` | (opc.) DSN de Sentry en tiempo de ejecución para servidor, edge y túnel. **Lo normal es pegar el DSN en Control Center → Servicios y privacidad**, sin reconstruir; esta variable manda sobre el del panel y admite un Sentry autoalojado. |
-| `NEXT_PUBLIC_SENTRY_DSN` | (opc., build) DSN horneado en el JS del navegador; manda sobre el del panel en el cliente. No hace falta: el layout publica el DSN efectivo en tiempo de ejecución. |
+| `SENTRY_DSN` | (opc.) DSN de Sentry en tiempo de ejecución para servidor, edge, túnel y navegador. **Lo normal es pegar el DSN en Control Center → Servicios y privacidad**, sin reconstruir; esta variable manda sobre el del panel y admite un Sentry autoalojado (`http`, puerto, prefijo de ruta, clave en cualquier formato). Un valor no vacío que no tenga forma de DSN se ignora con un aviso en el log (`sentry.env_dsn_invalid`). |
+| `NEXT_PUBLIC_SENTRY_DSN` | (opc., build) DSN horneado en el JS del navegador; manda sobre el del panel en el cliente. No hace falta: el navegador recibe el DSN efectivo en tiempo de ejecución. |
 | `NEXT_PUBLIC_SENTRY_REPLAY` | (build) `true` activa Session Replay en el cliente. Por defecto **apagado** (usa `sessionStorage` y graba la sesión). |
 | `SENTRY_TRACES_SAMPLE_RATE` / `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | (opc.) Trazas de rendimiento del servidor / del navegador (build), 0–1. Por defecto 0: solo errores. |
 | `SENTRY_ORG` / `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN` | (opc., build) Con las tres se suben los source maps a Sentry y se borran del build. El token es secreto: nunca en el panel ni en el bundle. |
 
 > **Sentry.** Se activa desde el panel sin reconstruir; el SDK del navegador se carga
-> diferido y sin DSN no entra ni un byte de Sentry ni sale ninguna petición. Los eventos
-> del navegador pasan por el túnel propio `/monitoring`. Sin cookies, sin datos del
+> diferido y sin DSN no entra ni un byte de Sentry. Si el layout pinta el bloque de datos
+> `<SentryRuntimeConfig />` (el starter lo hace; sin DSN lo pinta vacío), el navegador no
+> hace ninguna petición; si no lo pinta (layout de una instancia anterior), hace **una**
+> `GET /monitoring` diferida por carga de página para saber el DSN. Los eventos del
+> navegador pasan por el túnel propio `/monitoring`. Sin cookies, sin datos del
 > visitante y sin URLs con parámetros: ver `docs/OBSERVABILITY.md` §2.1–2.5.
 
 ---

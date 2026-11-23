@@ -12,13 +12,15 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   y en el contrato (`contract/config.schema.json`, tipo `sentry_dsn`). Al guardarlo empiezan a llegar a Sentry los
   errores del navegador y del servidor Next; vaciarlo los apaga. Solo se guarda un DSN bien formado con host
   `sentry.io` o un subdominio (un valor inválido conserva el anterior y el panel explica por qué); un Sentry
-  autoalojado va por `SENTRY_DSN`, que manda sobre el panel. El navegador recibe el DSN en tiempo de ejecución por un
+  autoalojado va por `SENTRY_DSN`, que manda sobre el panel y admite `http`, puerto, prefijo de ruta y cualquier
+  clave (un valor ilegible se ignora con un aviso en el log). El navegador recibe el DSN en tiempo de ejecución por un
   canal de núcleo, `GET /monitoring` (solo `{"dsn": …}`, `Cache-Control: public, max-age=60`, sin cookies), que pide
   una vez por carga de página en su camino diferido. **Las instancias existentes no tienen que tocar su layout**;
   opcionalmente pueden ahorrarse esa petición con el bloque de datos de núcleo
-  `<SentryRuntimeConfig />` (`components/ui/sentry-runtime-config.tsx`) en su `<head>`, que el starter ya incluye
-  (`docs/UPGRADE.md` §3.13). El servidor lo toma de cada lectura de la config y, al arrancar, lo pide en segundo
-  plano con 2 s de timeout y reintenta como mucho una vez por minuto. Cambiar de proyecto con el proceso en marcha
+  `<SentryRuntimeConfig />` (`components/ui/sentry-runtime-config.tsx`) en su `<head>`, que el starter ya incluye y
+  que se pinta también sin DSN (`{"dsn":""}`) para que el navegador no pregunte (`docs/UPGRADE.md` §3.13). El
+  servidor, el túnel y el GET usan una copia en memoria del DSN del CMS (5 min, como la config) que
+  `/api/revalidate` vacía y relee al guardar el panel: el cambio se ve en la siguiente petición. Cambiar de proyecto con el proceso en marcha
   pausa los envíos del servidor hasta reiniciarlo (`docs/OBSERVABILITY.md` §2.1).
 - **Túnel propio `/monitoring`**, siempre presente e inerte (204) sin DSN: solo acepta envelopes del proyecto
   configurado (mismo host y proyecto), con tope de 512 KiB y 60 envíos por IP y minuto, y reenvía a la ingesta de
@@ -31,7 +33,9 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 ### Changed
 - **Sentry, privacidad por defecto (sin consentimiento de cookies).** Filtro común en `beforeSend`,
   `beforeSendTransaction` y `beforeBreadcrumb` (navegador, servidor y edge): sin usuario, sin cookies ni cabeceras,
-  sin query string ni fragmento en ninguna URL, y correos, teléfonos y valores tipo token redactados.
+  sin query string ni fragmento en ninguna URL, y correos, teléfonos (también con espacios, guiones, puntos o
+  paréntesis, con o sin prefijo de país) y valores tipo token redactados; lo que pasa de 6 niveles de anidación se
+  aplana a texto y se limpia, nunca sale crudo.
   `sendDefaultPii: false`, trazas a 0 salvo `SENTRY_TRACES_SAMPLE_RATE` / `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`
   (antes 0,1 en producción), `browserTracingIntegration` con `linkPreviousTrace: "off"` y Replay opt-in: el SDK no
   escribe cookies ni almacenamiento. Sentry no entra en los servicios con consentimiento (es monitorización técnica).

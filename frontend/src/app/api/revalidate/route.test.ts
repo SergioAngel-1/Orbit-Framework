@@ -4,6 +4,10 @@ import { revalidateTag } from "next/cache";
 import { after } from "next/server";
 import { notifyProductChange } from "@/lib/seo/indexnow";
 import { rateLimit } from "@/lib/security/rate-limit";
+import {
+  clearSentryDsnCache,
+  refreshServerSentryDsn,
+} from "@/lib/observability/sentry-server-dsn";
 import { POST } from "./route";
 
 // ============================================================================
@@ -22,6 +26,10 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 vi.mock("@/lib/seo/indexnow", () => ({ notifyProductChange: vi.fn() }));
 vi.mock("@/lib/security/rate-limit", () => ({ rateLimit: vi.fn() }));
+vi.mock("@/lib/observability/sentry-server-dsn", () => ({
+  clearSentryDsnCache: vi.fn(),
+  refreshServerSentryDsn: vi.fn(async () => null),
+}));
 vi.mock("@/lib/observability/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -90,6 +98,28 @@ describe("firmas", () => {
 
     expect(res.status).toBe(200);
     expect(revalidateTag).toHaveBeenCalledWith("banners", "max");
+  });
+
+  it("HWE: guardar el Control Center (site-config) vacía y relee el DSN de Sentry", async () => {
+    const body = '{"tag":"site-config"}';
+
+    const res = await POST(
+      request(body, { "x-hwe-signature": `sha256=${hmac(body, HWE_SECRET, "hex")}` }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(clearSentryDsnCache).toHaveBeenCalledTimes(1);
+    expect(refreshServerSentryDsn).toHaveBeenCalledTimes(1);
+  });
+
+  it("HWE: otro tag no toca el DSN de Sentry", async () => {
+    const body = '{"tag":"banners"}';
+
+    await POST(
+      request(body, { "x-hwe-signature": `sha256=${hmac(body, HWE_SECRET, "hex")}` }),
+    );
+
+    expect(clearSentryDsnCache).not.toHaveBeenCalled();
   });
 
   it("HWE: el tag del módulo site-reviews es de los que revalida el núcleo", async () => {

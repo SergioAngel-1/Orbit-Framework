@@ -29,7 +29,6 @@ import {
 } from "@/lib/observability/sentry-privacy";
 import { sentryTracesSampleRate } from "@/lib/observability/sentry-sample-rate";
 import {
-  configuredSentryDsn,
   refreshServerSentryDsn,
   setSentryDsnListener,
 } from "@/lib/observability/sentry-server-dsn";
@@ -81,13 +80,13 @@ function syncServerSentry(dsn: string | null): void {
 }
 
 /**
- * Asegura el SDK con el DSN actual. Sin DSN conocido, pregunta al CMS (con su
- * ventana de un minuto). Nunca lanza: un fallo de observabilidad no puede tumbar
+ * Asegura el SDK con el DSN actual (entorno o copia en memoria del CMS, que se
+ * lee si no la hay o caducó; ver `sentry-server-dsn.ts`). Nunca lanza: un fallo de observabilidad no puede tumbar
  * una petición.
  */
 export async function ensureServerSentry(): Promise<boolean> {
   try {
-    syncServerSentry(configuredSentryDsn() ?? (await refreshServerSentryDsn()));
+    syncServerSentry(await refreshServerSentryDsn());
   } catch {
     // La observabilidad nunca rompe una petición.
   }

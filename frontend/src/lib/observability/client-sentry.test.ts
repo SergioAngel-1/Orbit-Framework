@@ -299,11 +299,35 @@ describe("createClientSentry", () => {
     });
   });
 
-  it("un `<script>` de runtime con un valor que no es un DSN se ignora", async () => {
+  it("bloque presente con DSN vacío: ninguna petición, ni GET ni SDK", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+    renderRuntimeScript("");
+    const loadSdk = vi.fn(async () => sdk);
+    const fetchDsn = vi.fn(async () => DSN);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const { defer, start } = deferred();
+
+    const client = createClientSentry({ defer, loadSdk, fetchDsn });
+    start();
+    await client.ready;
+    client.onRouterTransitionStart("/productos", "push");
+    await Promise.resolve();
+
+    expect(client.enabled).toBe(false);
+    expect(fetchDsn).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(loadSdk).not.toHaveBeenCalled();
+    document.getElementById(SENTRY_RUNTIME_ELEMENT_ID)?.remove();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("un bloque con un valor que no es un DSN cuenta como apagado (sin GET)", async () => {
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
     renderRuntimeScript("https://sentry.io/settings/");
     const loadSdk = vi.fn(async () => sdk);
-    const fetchDsn = vi.fn(async () => null);
+    const fetchDsn = vi.fn(async () => DSN);
     const { defer, start } = deferred();
 
     const client = createClientSentry({ defer, loadSdk, fetchDsn });
@@ -311,6 +335,7 @@ describe("createClientSentry", () => {
     await client.ready;
 
     expect(client.enabled).toBe(false);
+    expect(fetchDsn).not.toHaveBeenCalled();
     expect(loadSdk).not.toHaveBeenCalled();
     document.getElementById(SENTRY_RUNTIME_ELEMENT_ID)?.remove();
     vi.unstubAllEnvs();

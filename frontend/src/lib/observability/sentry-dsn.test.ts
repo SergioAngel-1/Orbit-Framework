@@ -15,8 +15,54 @@ describe("sentry-dsn", () => {
       protocol: "https",
       publicKey: KEY,
       host: "o0.ingest.us.sentry.io",
+      path: "",
       projectId: "1234567",
     });
+  });
+
+  it("DSN de entorno (tolerante): autoalojado con http, puerto y clave no hexadecimal", () => {
+    expect(parseSentryDsn("http://clave@sentry.interno:9000/2")).toEqual({
+      protocol: "http",
+      publicKey: "clave",
+      host: "sentry.interno:9000",
+      path: "",
+      projectId: "2",
+    });
+    expect(
+      parseSentryDsn("https://mi-clave_Propia@sentry.example.com/sentry/7"),
+    ).toEqual({
+      protocol: "https",
+      publicKey: "mi-clave_Propia",
+      host: "sentry.example.com",
+      path: "/sentry",
+      projectId: "7",
+    });
+    // Formato antiguo con clave secreta: se acepta y se ignora la secreta.
+    expect(
+      parseSentryDsn("https://publica:secreta@sentry.example.com/3")?.publicKey,
+    ).toBe("publica");
+  });
+
+  it("el endpoint de un autoalojado conserva esquema, puerto y prefijo", () => {
+    expect(
+      sentryEnvelopeEndpoint(parseSentryDsn("http://clave@sentry.interno:9000/2")!),
+    ).toBe("http://sentry.interno:9000/api/2/envelope/");
+    expect(
+      sentryEnvelopeEndpoint(parseSentryDsn("https://k@sentry.example.com/sentry/7")!),
+    ).toBe("https://sentry.example.com/sentry/api/7/envelope/");
+  });
+
+  it("saasOnly (CMS) rechaza lo que el entorno sí admite", () => {
+    for (const value of [
+      "http://clave@sentry.interno:9000/2",
+      `http://${KEY}@o0.ingest.us.sentry.io/1`,
+      "https://corta@o0.ingest.us.sentry.io/1",
+      `https://${KEY}@o0.ingest.us.sentry.io/prefijo/1`,
+      `https://${KEY}:secreta@o0.ingest.us.sentry.io/1`,
+    ]) {
+      expect(isValidSentryDsn(value)).toBe(true);
+      expect(isValidSentryDsn(value, { saasOnly: true })).toBe(false);
+    }
   });
 
   it("acepta la forma con barra final y hosts autoalojados", () => {
@@ -26,15 +72,17 @@ describe("sentry-dsn", () => {
     );
   });
 
-  it("rechaza lo que no es un DSN de Sentry", () => {
+  it("rechaza lo que no es un DSN, ni siquiera con la forma tolerante", () => {
     for (const value of [
       "",
+      "no-es-un-dsn",
       "https://sentry.io/settings/",
-      "http://0123456789abcdef0123456789abcdef@o0.ingest.us.sentry.io/1",
-      "https://corta@o0.ingest.us.sentry.io/1",
+      `ftp://${KEY}@o0.ingest.us.sentry.io/1`,
       `https://${KEY}@o0.ingest.us.sentry.io/abc`,
-      `https://${KEY}@sinpunto/1`,
+      `https://${KEY}@o0.ingest.us.sentry.io/`,
       `${DSN}?x=1`,
+      `${DSN}?`,
+      `${DSN}#x`,
       null,
       undefined,
       42,

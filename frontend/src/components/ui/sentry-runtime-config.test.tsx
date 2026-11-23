@@ -39,10 +39,13 @@ describe("SentryRuntimeConfig (bloque de datos de núcleo)", () => {
     expect(await markup()).toContain(`"dsn":"${DSN}"`);
   });
 
-  it("sin DSN, o con uno inválido o fuera de sentry.io, no pinta nada", async () => {
-    expect(await markup({ cmsDsn: "" })).toBe("");
-    expect(await markup({ cmsDsn: "https://sentry.io/settings/" })).toBe("");
-    expect(await markup({ cmsDsn: `https://${KEY}@intranet.example.com/1` })).toBe("");
+  it("sin DSN, o con uno inválido o fuera de sentry.io, pinta el bloque vacío (el cliente no hace el GET)", async () => {
+    const empty = `<script id="hwe-sentry-runtime" type="application/json">{"dsn":""}</script>`;
+    expect(await markup({ cmsDsn: "" })).toBe(empty);
+    expect(await markup({ cmsDsn: "https://sentry.io/settings/" })).toBe(empty);
+    expect(await markup({ cmsDsn: `https://${KEY}@intranet.example.com/1` })).toBe(
+      empty,
+    );
   });
 
   it("la variable de entorno manda", async () => {

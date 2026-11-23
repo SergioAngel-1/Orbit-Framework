@@ -5,11 +5,15 @@ vi.mock("@/lib/wordpress/internal-fetch", () => ({
   wpFetch,
   wpBaseUrl: () => "http://wordpress",
 }));
+const logger = vi.hoisted(() => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }));
+vi.mock("@/lib/observability/logger", () => ({ logger }));
 
 import {
   SENTRY_DSN_FETCH_TIMEOUT_MS,
   SENTRY_DSN_RETRY_MS,
+  SENTRY_DSN_TTL_MS,
   applySiteSentryDsn,
+  clearSentryDsnCache,
   configuredSentryDsn,
   publicSentryDsnFor,
   refreshServerSentryDsn,
@@ -33,6 +37,7 @@ describe("DSN de Sentry en el servidor", () => {
   beforeEach(() => {
     resetSentryDsnStateForTests();
     wpFetch.mockReset();
+    logger.warn.mockClear();
     vi.stubEnv("SENTRY_DSN", "");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
   });
@@ -64,10 +69,31 @@ describe("DSN de Sentry en el servidor", () => {
       expect(publicSentryDsnFor(CMS_DSN)).toBe(CMS_DSN);
     });
 
-    it("una variable de entorno sin forma de DSN no cuenta", () => {
+    it("una variable de entorno ilegible no cuenta y se avisa una sola vez, sin el valor", () => {
       vi.stubEnv("SENTRY_DSN", "no-es-un-dsn");
       applySiteSentryDsn(CMS_DSN);
+
       expect(configuredSentryDsn()).toBe(CMS_DSN);
+      expect(configuredSentryDsn()).toBe(CMS_DSN);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      const [fields, message] = logger.warn.mock.calls[0] as [
+        Record<string, unknown>,
+        string,
+      ];
+      expect(fields).toEqual({
+        event: "sentry.env_dsn_invalid",
+        variable: "SENTRY_DSN",
+      });
+      expect(JSON.stringify([fields, message])).not.toContain("no-es-un-dsn");
+    });
+
+    it("el entorno admite un Sentry autoalojado: http, puerto y clave no hexadecimal", () => {
+      vi.stubEnv("SENTRY_DSN", "http://clave@sentry.interno:9000/2");
+      applySiteSentryDsn(CMS_DSN);
+
+      expect(configuredSentryDsn()).toBe("http://clave@sentry.interno:9000/2");
+      expect(publicSentryDsnFor(CMS_DSN)).toBe("http://clave@sentry.interno:9000/2");
+      expect(logger.warn).not.toHaveBeenCalled();
     });
 
     it("el del CMS solo vale con host de sentry.io (el entorno admite autoalojado)", () => {
@@ -146,5 +172,71 @@ describe("DSN de Sentry en el servidor", () => {
     vi.resetModules();
     const fresh = await import("./sentry-server-dsn");
     expect(fresh.configuredSentryDsn()).toBe(CMS_DSN);
+  });
+
+  describe("caché en memoria del DSN del CMS", () => {
+    it("con copia válida no vuelve a preguntar a WordPress", async () => {
+      wpFetch.mockResolvedValue(configResponse(CMS_DSN));
+
+      for (let i = 0; i < 5; i++) await refreshServerSentryDsn();
+
+      expect(wpFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("al guardar el Control Center (caché vaciada) la siguiente lectura ya ve el DSN nuevo", async () => {
+      const NEW_DSN = `https://${KEY}@o1.ingest.de.sentry.io/99`;
+      wpFetch.mockResolvedValueOnce(configResponse(CMS_DSN));
+      expect(await refreshServerSentryDsn()).toBe(CMS_DSN);
+
+      wpFetch.mockResolvedValueOnce(configResponse(NEW_DSN));
+      clearSentryDsnCache();
+
+      expect(await refreshServerSentryDsn()).toBe(NEW_DSN);
+      expect(wpFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("tras vaciarla, si WordPress falla se sigue con la última lectura buena", async () => {
+      wpFetch.mockResolvedValueOnce(configResponse(CMS_DSN));
+      await refreshServerSentryDsn();
+
+      wpFetch.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+      clearSentryDsnCache();
+
+      expect(await refreshServerSentryDsn()).toBe(CMS_DSN);
+    });
+
+    it("una lectura en vuelo de antes de vaciar la caché no la repuebla con el valor viejo", async () => {
+      const NEW_DSN = `https://${KEY}@o1.ingest.de.sentry.io/99`;
+      let releaseOld!: () => void;
+      wpFetch.mockReturnValueOnce(
+        new Promise((resolve) => {
+          releaseOld = () => resolve(configResponse(CMS_DSN));
+        }),
+      );
+      const old = refreshServerSentryDsn();
+
+      clearSentryDsnCache();
+      wpFetch.mockResolvedValueOnce(configResponse(NEW_DSN));
+      expect(await refreshServerSentryDsn()).toBe(NEW_DSN);
+
+      releaseOld();
+      await old;
+      expect(configuredSentryDsn()).toBe(NEW_DSN);
+    });
+
+    it("caducada (TTL de la config del sitio) se sirve y se refresca detrás", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const NEW_DSN = `https://${KEY}@o1.ingest.de.sentry.io/99`;
+      wpFetch.mockResolvedValueOnce(configResponse(CMS_DSN));
+      await refreshServerSentryDsn();
+
+      vi.setSystemTime(Date.now() + SENTRY_DSN_TTL_MS);
+      wpFetch.mockResolvedValueOnce(configResponse(NEW_DSN));
+      // La petición no espera: sirve la copia y refresca detrás.
+      expect(await refreshServerSentryDsn()).toBe(CMS_DSN);
+      await vi.waitFor(() => expect(configuredSentryDsn()).toBe(NEW_DSN));
+      expect(SENTRY_DSN_TTL_MS).toBe(300_000);
+    });
   });
 });

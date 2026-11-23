@@ -66,17 +66,23 @@ del navegador y del servidor Next. Vacío = apagado (también sin reiniciar).
   numérico). Un valor distinto no se guarda: se conserva el anterior y el panel avisa del
   motivo (en `wp hwe setup`, un `Warning`). El host se limita a `sentry.io` porque el túnel
   reenvía al host del DSN: aceptar cualquiera desde el panel abriría peticiones a la red
-  interna. **Un Sentry autoalojado** se configura con `SENTRY_DSN` en el despliegue.
+  interna. **Un Sentry autoalojado** se configura con `SENTRY_DSN` en el despliegue, que admite
+  una forma tolerante: `http` o `https`, puerto, prefijo de ruta
+  (`https://clave@sentry.example.com/sentry/2`) y una clave en cualquier formato. Una variable
+  no vacía que ni así se pueda leer se ignora con un aviso único en el log
+  (`sentry.env_dsn_invalid`, sin el valor).
 - **Prioridad:** la variable de entorno manda. `SENTRY_DSN` (o `NEXT_PUBLIC_SENTRY_DSN`)
   en tiempo de ejecución sustituye al del panel en el servidor, el túnel y el navegador (el
-  layout publica el DSN efectivo); `NEXT_PUBLIC_SENTRY_DSN` horneado en el build manda en
+  bloque de datos y el GET publican el DSN efectivo); `NEXT_PUBLIC_SENTRY_DSN` horneado en el build manda en
   el navegador.
 - **Cómo llega al navegador:** por un canal de **núcleo**, independiente del layout de la instancia
   (`app/[locale]/` es de la instancia y no se actualiza). Dos vías:
   1. **Bloque de datos en el `<head>`** (optimización): el componente de núcleo
      `<SentryRuntimeConfig />` (`components/ui/sentry-runtime-config.tsx`) pinta
-     `<script type="application/json" id="hwe-sentry-runtime">` con el DSN efectivo. El starter lo incluye;
-     una instancia lo añade con una línea. Al ser un bloque de datos no se ejecuta y la CSP no cambia.
+     `<script type="application/json" id="hwe-sentry-runtime">` con el DSN efectivo. **Se pinta siempre**,
+     con `{"dsn":""}` si no hay DSN: así el navegador sabe que Sentry está apagado y no hace ninguna
+     petición. El starter lo incluye; una instancia lo añade con una línea. Al ser un bloque de datos no
+     se ejecuta y la CSP no cambia.
   2. **`GET /monitoring`** si la página no trae el bloque: devuelve solo `{"dsn": "…"}` (o `""`) con
      `Cache-Control: public, max-age=60`, sin cookies ni sesión. El cliente lo pide **una vez por carga de
      página** y solo en el camino diferido (al quedar inactivo el navegador o en la primera navegación),
@@ -85,12 +91,19 @@ del navegador y del servidor Next. Vacío = apagado (también sin reiniciar).
 
   `instrumentation-client.ts` mira primero el bloque (y, si el `<head>` aún se está parseando, otra vez en
   `DOMContentLoaded`) y solo después recurre al GET.
-- **Cómo llega al servidor:** cada lectura correcta de la config (`fetchRemoteConfig`)
-  aplica el DSN que traiga: aparece → `Sentry.init`; se vacía → los eventos se descartan
-  desde ese momento. Al arrancar, si no hay variable, el servidor pide la config **en
-  segundo plano con 2 s de timeout** (el arranque nunca espera a WordPress). Si no llega,
-  se reintenta **como mucho una vez por minuto**, en el primer error capturado o en la
-  primera petición al túnel. **Cambiar a otro proyecto** con el proceso en marcha: el
+- **Cómo llega al servidor (y al túnel y al GET):** una copia **en memoria** del DSN del
+  CMS, como las credenciales de pago (`lib/payments/credentials.ts`). Se lee de
+  `/wp-json/hwe/v1/config` sin Data Cache (2 s de timeout, una sola lectura en vuelo) al
+  arrancar —en segundo plano: el arranque nunca espera a WordPress— y vale 5 minutos, el
+  mismo ritmo que la caché de la config; pasado ese plazo se sirve y se refresca detrás.
+  **Al guardar el Control Center**, `/api/revalidate` (tag `site-config`) la vacía y la
+  relee en el acto: la siguiente petición al túnel o al GET ya ve el DSN nuevo y el SDK del
+  servidor se activa o se apaga sin esperar a un error. No se usa la config ISR
+  (`getSiteConfig`) porque su revalidación es stale-while-revalidate: la primera petición
+  tras guardar vería el valor viejo, y una página servida desde caché ni siquiera la lee.
+  Si WordPress falla se sigue con la última lectura buena y no se reintenta antes de un
+  minuto. Aparece un DSN → `Sentry.init`; se vacía → los eventos se descartan desde ese
+  momento. **Cambiar a otro proyecto** con el proceso en marcha: el
   navegador y el túnel siguen al nuevo al instante, pero el SDK de Node no admite cambiar
   de DSN en caliente, así que el servidor deja de enviar (evento
   `sentry.dsn_changed` en el log) hasta reiniciar el contenedor; no hay que reconstruir.
@@ -154,9 +167,14 @@ no depende de la configuración del proyecto en Sentry):
 - cookies y **todas** las cabeceras de la petición;
 - query string y fragmento de **cualquier** URL (la del evento, las de las migas, las de
   las peticiones y las de los marcos de la pila): las URLs de pedido y de pago llevan claves;
-- correos, números de 7 o más dígitos seguidos (teléfonos, documentos) y valores tipo token
-  (`token=…`, `Bearer …`, JWT, claves de pedido `wc_order_…`, cadenas opacas largas) en
-  mensajes, excepciones, etiquetas y datos extra se sustituyen por marcadores.
+- correos, números de 7 o más dígitos seguidos (teléfonos, documentos), teléfonos con
+  separadores habituales («300 123 4567», «(601) 555-1234», «+57 300-123-4567»; no fechas
+  ISO, versiones ni ids de traza) y valores tipo token (`token=…`, `Bearer …`, JWT, claves de
+  pedido `wc_order_…`, cadenas opacas largas) en mensajes, excepciones, etiquetas y datos
+  extra se sustituyen por marcadores. Un teléfono o documento guardado como número en una
+  clave con ese nombre (`phone`, `documento`…) también;
+- nada sale sin limpiar por estar muy anidado: lo que pasa de 6 niveles se convierte a texto
+  y se limpia como texto (o se redacta entero si no se puede).
 
 **Sin cookies ni almacenamiento.** Revisado en el SDK instalado (`@sentry/*` 10.76): solo
 escriben almacenamiento `browserTracingIntegration` con `linkPreviousTrace:

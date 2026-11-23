@@ -7,13 +7,16 @@
 //  inicializar el SDK sin variables de entorno).
 //
 //  Dos niveles de confianza:
-//   · el DSN de ENTORNO (`SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`) lo pone quien
-//     despliega: se acepta cualquier host con la forma de un DSN (instalaciones
-//     autoalojadas incluidas);
-//   · el DSN del CMS (Control Center) solo vale con host `sentry.io` o un
-//     subdominio suyo. El túnel reenvía al host del DSN: aceptar cualquier host
-//     desde el CMS convertiría un panel comprometido en un SSRF hacia la red
-//     interna. Coincide con la validación de PHP
+//   · por defecto (DSN de ENTORNO, `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, que
+//     pone quien despliega): forma TOLERANTE — `http` o `https`, cualquier host
+//     con puerto, prefijo de ruta (Sentry autoalojado bajo una subruta) y una
+//     clave en cualquier formato. Solo se exige una clave, un host y un id de
+//     proyecto numérico al final de la ruta;
+//   · `saasOnly` (DSN del CMS, Control Center): forma ESTRICTA — `https`, clave
+//     de 32 hexadecimales, host `sentry.io` o un subdominio suyo, sin puerto ni
+//     prefijo. El túnel reenvía al host del DSN: aceptar cualquier host desde el
+//     CMS convertiría un panel comprometido en un SSRF hacia la red interna.
+//     Coincide con la validación de PHP
 //     (`hwe-control-center/FieldTypes/SentryDsnType.php`): si una cambia, la otra.
 //
 //  El módulo es puro (sin `server-only`) a propósito: el navegador también lo
@@ -21,23 +24,21 @@
 // ============================================================================
 
 export interface SentryDsn {
-  /** Siempre `https`: la ingesta de Sentry rechaza http salvo instalaciones locales. */
-  readonly protocol: "https";
-  /** Clave pública del proyecto (32 hex). */
+  readonly protocol: "https" | "http";
+  /** Clave pública del proyecto. */
   readonly publicKey: string;
-  /** Host de ingesta, con puerto si lo lleva (`o0.ingest.us.sentry.io:443`). */
+  /** Host de ingesta, con puerto si no es el por defecto (`sentry.interno:9000`). */
   readonly host: string;
+  /** Prefijo de ruta antes del proyecto (`""` en Sentry SaaS; `/sentry` si se monta así). */
+  readonly path: string;
   /** Id numérico del proyecto. */
   readonly projectId: string;
 }
 
 export interface ParseSentryDsnOptions {
-  /** Solo `sentry.io` y sus subdominios, sin puerto (DSN que llega del CMS). */
+  /** Forma estricta de Sentry SaaS (DSN que llega del CMS). */
   readonly saasOnly?: boolean;
 }
-
-const DSN_PATTERN =
-  /^https:\/\/([a-f0-9]{32})@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::(\d{1,5}))?\/(\d{1,12})\/?$/i;
 
 /** ¿`sentry.io` o un subdominio suyo (`o0.ingest.us.sentry.io`)? */
 export function isSentrySaasHost(host: string): boolean {
@@ -46,29 +47,61 @@ export function isSentrySaasHost(host: string): boolean {
 }
 
 /**
- * Parsea un DSN. Devuelve `null` si no tiene la forma de un DSN de Sentry (o, con
- * `saasOnly`, si su host no es de `sentry.io`). Lo que no pase se trata como
- * «Sentry apagado»: es mejor no enviar nada que enviar a un destino inventado.
+ * Parsea un DSN. Devuelve `null` si no tiene forma de DSN (o, con `saasOnly`, si
+ * no es un DSN de Sentry SaaS). Lo que no pase se trata como «Sentry apagado»: es
+ * mejor no enviar nada que enviar a un destino inventado.
  */
 export function parseSentryDsn(
   raw: unknown,
   options: ParseSentryDsnOptions = {},
 ): SentryDsn | null {
   if (typeof raw !== "string") return null;
-  const match = DSN_PATTERN.exec(raw.trim());
-  if (!match) return null;
-  if (options.saasOnly && (match[3] !== undefined || !isSentrySaasHost(match[2]))) {
+  const value = raw.trim();
+  if (!value) return null;
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
     return null;
   }
-  return {
-    protocol: "https",
-    publicKey: match[1],
-    host: match[3] ? `${match[2]}:${match[3]}` : match[2],
-    projectId: match[4],
-  };
+
+  const protocol =
+    url.protocol === "https:" ? "https" : url.protocol === "http:" ? "http" : null;
+  if (!protocol || !url.hostname || url.search || url.hash) return null;
+  // `new URL` acepta `?`/`#` vacíos sin dejarlos en `search`/`hash`.
+  if (/[?#]/.test(value)) return null;
+
+  let publicKey: string;
+  try {
+    publicKey = decodeURIComponent(url.username);
+  } catch {
+    return null;
+  }
+  if (!publicKey) return null;
+
+  const segments = url.pathname.replace(/\/+$/, "").split("/");
+  const projectId = segments.pop() ?? "";
+  if (!/^\d{1,12}$/.test(projectId)) return null;
+  const path = segments.join("/");
+
+  if (options.saasOnly) {
+    if (
+      protocol !== "https" ||
+      !/^[a-f0-9]{32}$/i.test(publicKey) ||
+      url.password ||
+      url.port ||
+      path ||
+      !isSentrySaasHost(url.hostname)
+    ) {
+      return null;
+    }
+  }
+
+  return { protocol, publicKey, host: url.host.toLowerCase(), path, projectId };
 }
 
-/** ¿Tiene forma de DSN de Sentry? */
+/** ¿Tiene forma de DSN (tolerante; estricta con `saasOnly`)? */
 export function isValidSentryDsn(
   raw: unknown,
   options: ParseSentryDsnOptions = {},
@@ -79,27 +112,23 @@ export function isValidSentryDsn(
 /**
  * ¿Este DSN es del MISMO proyecto que el configurado?
  *
- * Compara esquema, host y proyecto — lo que exige el túnel para no servir de
- * proxy abierto. La clave pública no se compara: un envelope con otra clave pero
- * el mismo proyecto no es un riesgo (Sentry lo rechaza). Se normaliza el puerto
- * por defecto para que `host` y `host:443` casen.
+ * Compara esquema, host (con puerto), prefijo y proyecto — lo que exige el túnel
+ * para no servir de proxy abierto. La clave pública no se compara: un envelope con
+ * otra clave pero el mismo proyecto no es un riesgo (Sentry lo rechaza).
  */
 export function isSameSentryProject(a: SentryDsn, b: SentryDsn): boolean {
   return (
     a.protocol === b.protocol &&
-    normalizeHost(a.host) === normalizeHost(b.host) &&
+    a.host === b.host &&
+    a.path === b.path &&
     a.projectId === b.projectId
   );
 }
 
-function normalizeHost(host: string): string {
-  return host.toLowerCase().replace(/:443$/, "");
-}
-
 /**
- * URL de ingesta de envelopes de un DSN (`https://host/api/<proyecto>/envelope/`).
+ * URL de ingesta de envelopes de un DSN (`<esquema>://host<prefijo>/api/<proyecto>/envelope/`).
  * Es a donde el túnel reenvía; el cliente no la usa (usa `/monitoring`).
  */
 export function sentryEnvelopeEndpoint(dsn: SentryDsn): string {
-  return `${dsn.protocol}://${dsn.host}/api/${dsn.projectId}/envelope/`;
+  return `${dsn.protocol}://${dsn.host}${dsn.path}/api/${dsn.projectId}/envelope/`;
 }

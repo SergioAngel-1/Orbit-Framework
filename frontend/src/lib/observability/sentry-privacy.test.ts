@@ -205,4 +205,102 @@ describe("sentry-privacy", () => {
       url: "https://tienda.example/api/orders/9",
     });
   });
+
+  describe("teléfonos con separadores", () => {
+    it.each([
+      ["300 123 4567", "llamar al 300 123 4567 hoy", "llamar al [numero] hoy"],
+      ["(601) 555-1234", "fijo (601) 555-1234.", "fijo [numero]."],
+      ["+57 300-123-4567", "móvil +57 300-123-4567", "móvil [numero]"],
+      ["+57 300 123 4567", "tel: +57 300 123 4567", "tel: [numero]"],
+      ["+573001234567", "tel +573001234567", "tel +[numero]"],
+      ["300.123.4567", "contacto 300.123.4567", "contacto [numero]"],
+      ["555-1234", "extensión 555-1234", "extensión [numero]"],
+    ])("redacta %s", (_label, input, expected) => {
+      expect(scrubText(input)).toBe(expected);
+    });
+
+    it.each([
+      ["fecha ISO", "pedido del 2026-11-23 sin pagar"],
+      ["fecha ISO con hora", "falló a las 2026-11-23T10:15:00Z"],
+      ["fecha con barras", "vence el 2026/11/23"],
+      ["versión", "SDK 10.76.2 en Next 16.0.1"],
+      ["números cortos", "HTTP 500 en el paso 3 de 12, código 404"],
+      ["hora", "a las 10:15:00"],
+    ])("no toca: %s", (_label, input) => {
+      expect(scrubText(input)).toBe(input);
+    });
+
+    it.each([
+      ["id de traza", "traza 1234abcd5678ef901234abcd5678ef90"],
+      ["UUID", "pedido 550e8400-e29b-41d4-a716-446655440000"],
+    ])(
+      "la regla de teléfonos no parte un %s (en texto libre lo tapa entero la de tokens)",
+      (_label, input) => {
+        const out = scrubText(input);
+        expect(out).not.toMatch(/\[numero\]/);
+        expect(out.split(" ")).toHaveLength(2);
+      },
+    );
+
+    it("los campos de traza del evento siguen intactos aunque tengan dígitos", () => {
+      const ids = {
+        trace_id: "3001234567abcdef3001234567abcdef",
+        span_id: "300123456789abcd",
+      };
+      const event = { contexts: { trace: { ...ids } } } as unknown as ErrorEvent;
+      expect(beforeSend(event).contexts?.trace).toEqual(ids);
+    });
+  });
+
+  describe("profundidad máxima", () => {
+    it("lo que pasa del tope se aplana a texto y se limpia, no sale crudo", () => {
+      let deep: Record<string, unknown> = {
+        email: "ana@example.com",
+        phone: "300 123 4567",
+        url: "/checkout?token=abc",
+      };
+      for (let i = 0; i < 12; i++) deep = { nivel: deep };
+      const event = { extra: { datos: deep } } as unknown as ErrorEvent;
+
+      const text = JSON.stringify(beforeSend(event).extra);
+
+      expect(text).not.toContain("ana@example.com");
+      expect(text).not.toContain("123 4567");
+      expect(text).not.toContain("token=abc");
+      expect(text).toContain("[correo]");
+    });
+
+    it("un ciclo pasado el tope no rompe el filtro", () => {
+      const cyclic: Record<string, unknown> = { email: "ana@example.com" };
+      cyclic.self = cyclic;
+      let deep: Record<string, unknown> = cyclic;
+      for (let i = 0; i < 8; i++) deep = { nivel: deep };
+      const event = { extra: { datos: deep } } as unknown as ErrorEvent;
+
+      const text = JSON.stringify(beforeSend(event).extra);
+      expect(text).not.toContain("ana@example.com");
+    });
+  });
+
+  it("un teléfono o documento guardado como número se redacta; otros números no", () => {
+    const event = {
+      extra: {
+        phone: 3001234567,
+        documento: 1020304050,
+        timestamp: 1795445058419,
+        total: 12,
+      },
+      contexts: { device: { memory_size: 8589934592 } },
+    } as unknown as ErrorEvent;
+
+    const clean = beforeSend(event);
+
+    expect(clean.extra).toEqual({
+      phone: "[numero]",
+      documento: "[numero]",
+      timestamp: 1795445058419,
+      total: 12,
+    });
+    expect(clean.contexts?.device).toEqual({ memory_size: 8589934592 });
+  });
 });

@@ -572,8 +572,10 @@ activa en el navegador y en el servidor sin reconstruir (`docs/OBSERVABILITY.md`
 - **Funciona sin tocar el layout de la instancia.** `app/[locale]/` es de la instancia y no recibe cambios al
   actualizar; por eso el navegador no depende de él: si la página no trae el DSN, lo pide al núcleo con
   `GET /monitoring` (una petición por carga de página, en el camino diferido, después de que la página quede
-  inactiva; nunca en el arranque). Sin DSN no se carga el SDK.
-- **Opcional, para ahorrar esa petición:** añade el bloque de datos de núcleo en el `<head>` de tu layout:
+  inactiva; nunca en el arranque). Sin DSN no se carga el SDK, pero esa petición se hace igual.
+- **Opcional, para ahorrar esa petición (con DSN y sin él):** añade el bloque de datos de núcleo en el `<head>` de
+  tu layout. Se pinta siempre —con `{"dsn":""}` si no hay DSN—, así el navegador sabe que Sentry está apagado sin
+  preguntar:
 
   ```tsx
   import { SentryRuntimeConfig } from "@/components/ui/sentry-runtime-config";
@@ -587,7 +589,8 @@ activa en el navegador y en el servidor sin reconstruir (`docs/OBSERVABILITY.md`
   Si el layout ya lee la config, pásale el valor (`<SentryRuntimeConfig cmsDsn={config.integrations.sentry_dsn} />`)
   para no repetir la lectura (de todos modos está memoizada por petición). El starter ya lo incluye.
 - **Despliegues que ya usaban `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`:** siguen igual; la variable manda sobre el
-  panel. Cambian dos cosas: las trazas pasan a 0 por defecto (antes 0,1 en producción; vuelve a activarlas con
+  panel y admite un Sentry autoalojado (`http`, puerto, prefijo de ruta, clave en cualquier formato). Un valor que no
+  tenga forma de DSN se ignora con un aviso en el log (`sentry.env_dsn_invalid`), no en silencio. Cambian dos cosas: las trazas pasan a 0 por defecto (antes 0,1 en producción; vuelve a activarlas con
   `SENTRY_TRACES_SAMPLE_RATE` / `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`) y el túnel `/monitoring` ya no lo crea
   `withSentryConfig`, sino una ruta de núcleo.
 - **Ruta reservada:** `/monitoring` es del núcleo. Una página de la instancia en `/monitoring` (sin prefijo de

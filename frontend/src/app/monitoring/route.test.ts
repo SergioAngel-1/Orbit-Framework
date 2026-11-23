@@ -17,6 +17,7 @@ vi.mock("@/lib/security/rate-limit", () => ({ rateLimit }));
 import { GET, POST } from "@/app/monitoring/route";
 import {
   applySiteSentryDsn,
+  clearSentryDsnCache,
   resetSentryDsnStateForTests,
 } from "@/lib/observability/sentry-server-dsn";
 
@@ -332,6 +333,49 @@ describe("/monitoring (túnel de Sentry)", () => {
       // Solo el DSN: nada del resto de la config del CMS.
       expect(body).toEqual({ dsn: DSN });
       expect(wpFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("con el DSN ya conocido, tras guardar en el panel el siguiente GET y el túnel ven el nuevo", async () => {
+      const NEW_DSN = `https://${KEY}@o1.ingest.de.sentry.io/99`;
+      const config = (dsn: string) =>
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({ integrations: { sentry_dsn: dsn } }),
+        }) as never;
+      wpFetch.mockResolvedValueOnce(config(DSN));
+      expect((await get()).body).toEqual({ dsn: DSN });
+      // Ya conocido: más GET no vuelven a WordPress.
+      await get();
+      expect(wpFetch).toHaveBeenCalledTimes(1);
+
+      // El operador guarda otro DSN: WordPress revalida `site-config`, que vacía la copia.
+      wpFetch.mockResolvedValueOnce(config(NEW_DSN));
+      clearSentryDsnCache();
+
+      expect((await get()).body).toEqual({ dsn: NEW_DSN });
+      expect(wpFetch).toHaveBeenCalledTimes(2);
+
+      // El túnel sigue al nuevo: el envelope del viejo ya no se reenvía.
+      const fetchSpy = stubUpstream();
+      expect((await POST(request({ dsn: DSN }))).status).toBe(403);
+      expect((await POST(request({ dsn: NEW_DSN }))).status).toBe(200);
+      expect(fetchSpy.mock.calls[0][0]).toBe(
+        "https://o1.ingest.de.sentry.io/api/99/envelope/",
+      );
+      expect(wpFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("un SENTRY_DSN autoalojado (http y puerto) se publica y el túnel reenvía a él", async () => {
+      const SELF = "http://clave@sentry.interno:9000/2";
+      vi.stubEnv("SENTRY_DSN", SELF);
+      const fetchSpy = stubUpstream();
+
+      expect((await get()).body).toEqual({ dsn: SELF });
+      expect((await POST(request({ dsn: SELF }))).status).toBe(200);
+      expect(fetchSpy.mock.calls[0][0]).toBe(
+        "http://sentry.interno:9000/api/2/envelope/",
+      );
     });
 
     it("un DSN del CMS que no es de sentry.io no se publica", async () => {

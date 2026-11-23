@@ -43,6 +43,20 @@ const RELATIVE_URL_QUERY_PATTERN = /(^|[\s"'(=:,])(\/[^\s"'<>`?#]*)[?#][^\s"'<>`
 const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 /** Siete o más dígitos seguidos: teléfonos, documentos y números largos. */
 const DIGITS_PATTERN = /\d{7,}/g;
+/**
+ * Teléfono con separadores habituales: grupos de 2–4 dígitos separados por
+ * espacio, guion o punto, con prefijo de país (`+57`) y prefijo entre paréntesis
+ * opcionales: «300 123 4567», «(601) 555-1234», «+57 300-123-4567». Solo se
+ * redacta si suma 7 o más dígitos y no es una fecha (`2026-11-23`). No empieza ni
+ * acaba pegado a letras o a otro número, así que no toca ids hexadecimales, UUID,
+ * versiones (`10.76.2`) ni fechas ISO con hora.
+ */
+const PHONE_PATTERN =
+  /(?<![\w.+-])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?\d{2,4}(?:[\s.-]\d{2,4}){1,4}(?!\w|[.-]\d)/g;
+/** Fecha `aaaa-mm-dd` (o con `/` o `.`): parece un teléfono por los dígitos y no lo es. */
+const DATE_LIKE = /^\d{4}([-/.])\d{1,2}\1\d{1,2}$/;
+/** Tope de texto al aplanar lo que supera la profundidad máxima. */
+const MAX_FLATTENED_CHARS = 2_000;
 /** `token=…`, `api_key: …`, `password=…`, `key=…`: el nombre de la clave y su valor. */
 const TOKEN_PAIR_PATTERN =
   /\b(token|access_token|refresh_token|id_token|api_?key|key|order_key|secret|password|passwd|pwd|signature|sig|authorization|csrf|otp|recovery_code|session|nonce)\b(\s*[:=]\s*)(?!(?:Bearer|Basic)\s)([^\s&,;?#"'`]{3,})/gi;
@@ -103,13 +117,56 @@ export function scrubText(text: string): string {
   out = out.replace(WC_ORDER_KEY_PATTERN, "[redactado]");
   out = out.replace(EMAIL_PATTERN, "[correo]");
   out = out.replace(OPAQUE_TOKEN_PATTERN, "[redactado]");
+  out = out.replace(PHONE_PATTERN, (match) =>
+    match.replace(/\D/g, "").length >= 7 && !DATE_LIKE.test(match) ? "[numero]" : match,
+  );
   out = out.replace(DIGITS_PATTERN, "[numero]");
   return out;
 }
 
+/**
+ * Lo que supera la profundidad máxima no sale sin limpiar: se aplana a texto
+ * (JSON, con tope de longitud y sin ciclos) y se limpia como texto. Si ni eso es
+ * posible, se redacta entero.
+ */
+function flattenAndScrub(value: unknown): unknown {
+  if (value === null || typeof value === "boolean" || value === undefined) return value;
+  if (typeof value === "string") return scrubText(value);
+  if (typeof value === "number") return value;
+  try {
+    const seen = new WeakSet<object>();
+    const text = JSON.stringify(value, (_key, child: unknown) => {
+      if (child !== null && typeof child === "object") {
+        if (seen.has(child)) return "[ciclo]";
+        seen.add(child);
+      }
+      return child;
+    });
+    if (typeof text !== "string") return "[redactado]";
+    return scrubText(text.slice(0, MAX_FLATTENED_CHARS));
+  } catch {
+    return "[redactado]";
+  }
+}
+
+/**
+ * Claves cuyo valor numérico es un dato personal (un teléfono o un documento
+ * guardado como número). Los demás números (tamaños, marcas de tiempo, contadores)
+ * no se tocan: Sentry los valida por tipo y no identifican a nadie.
+ */
+const PERSONAL_NUMBER_KEYS =
+  /(phone|tel[eé]fono|^tel$|celular|m[oó]vil|mobile|whatsapp|documento|document|dni|nit|c[eé]dula|nif|cpf|rut)/i;
+
+/** Un número de 7+ cifras se redacta. */
+function scrubNumber(value: number): number | string {
+  return Number.isFinite(value) && Math.abs(Math.trunc(value)).toString().length >= 7
+    ? "[numero]"
+    : value;
+}
+
 /** Copia limpia de un valor (nunca muta el original). */
 function scrubValue(value: unknown, depth = 0): unknown {
-  if (depth > MAX_DEPTH) return value;
+  if (depth > MAX_DEPTH) return flattenAndScrub(value);
   if (typeof value === "string") return scrubText(value);
   if (Array.isArray(value)) {
     return value.slice(0, MAX_ITEMS).map((item) => scrubValue(item, depth + 1));
@@ -121,6 +178,8 @@ function scrubValue(value: unknown, depth = 0): unknown {
         out[key] = child;
       } else if (URL_KEYS.test(key) && typeof child === "string") {
         out[key] = stripUrlQueryAndFragment(child);
+      } else if (typeof child === "number" && PERSONAL_NUMBER_KEYS.test(key)) {
+        out[key] = scrubNumber(child);
       } else {
         out[key] = scrubValue(child, depth + 1);
       }

@@ -7,6 +7,10 @@ import {
 } from "@/lib/api/body";
 import { revalidateTag } from "next/cache";
 import { clearPaymentSettingsCache } from "@/lib/payments/credentials";
+import {
+  clearSentryDsnCache,
+  refreshServerSentryDsn,
+} from "@/lib/observability/sentry-server-dsn";
 import { verifyHmacSignature, verifyWooWebhook } from "@/lib/security/webhook";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { getClientIp } from "@/lib/http/request-ip";
@@ -136,7 +140,13 @@ export async function POST(request: Request) {
     revalidateTag(tag, "max");
     // Guardar el Control Center cambia también la pasarela y sus credenciales,
     // que viven en memoria del proceso (nunca en la Data Cache): se olvidan.
-    if (tag === "site-config") clearPaymentSettingsCache();
+    if (tag === "site-config") {
+      clearPaymentSettingsCache();
+      // El DSN de Sentry también vive en memoria: se olvida y se relee ya, para que
+      // el túnel, `GET /monitoring` y el SDK del servidor sigan al panel sin esperar.
+      clearSentryDsnCache();
+      void refreshServerSentryDsn();
+    }
     logger.info({ event: "revalidate.hwe", tag }, "Tag HWE revalidado");
     return NextResponse.json({ revalidated: true, tag, now: Date.now() });
   }
