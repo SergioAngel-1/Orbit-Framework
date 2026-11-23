@@ -85,6 +85,7 @@ final class SentryDsnTest extends TestCase
             'sentry.io a secas'               => ['https://0123456789abcdef0123456789abcdef@sentry.io/42'],
             'ingesta de la UE'                => ['https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/99'],
             'barra final opcional'            => ['https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/99/'],
+            'ids largos de organización y proyecto' => ['https://0123456789abcdef0123456789abcdef@o4500000000000000.ingest.us.sentry.io/4500000000000001'],
         ];
     }
 

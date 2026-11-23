@@ -10,6 +10,12 @@ const KEY = "0123456789abcdef0123456789abcdef";
 const DSN = `https://${KEY}@o0.ingest.us.sentry.io/1234567`;
 
 describe("sentry-dsn", () => {
+  it("admite los ids largos de organización y proyecto de sentry.io (16 cifras)", () => {
+    const dsn = `https://${KEY}@o4500000000000000.ingest.us.sentry.io/4500000000000001`;
+    expect(parseSentryDsn(dsn)?.projectId).toBe("4500000000000001");
+    expect(parseSentryDsn(dsn, { saasOnly: true })?.host).toBe("o4500000000000000.ingest.us.sentry.io");
+  });
+
   it("parsea un DSN de la nube con host, clave y proyecto", () => {
     expect(parseSentryDsn(DSN)).toEqual({
       protocol: "https",

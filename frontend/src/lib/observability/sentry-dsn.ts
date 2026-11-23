@@ -82,7 +82,8 @@ export function parseSentryDsn(
 
   const segments = url.pathname.replace(/\/+$/, "").split("/");
   const projectId = segments.pop() ?? "";
-  if (!/^\d{1,12}$/.test(projectId)) return null;
+  // Los ids de proyecto de sentry.io ya pasan de 12 cifras (p. ej. 16 en 2026): se admite hasta 20.
+  if (!/^\d{1,20}$/.test(projectId)) return null;
   const path = segments.join("/");
 
   if (options.saasOnly) {

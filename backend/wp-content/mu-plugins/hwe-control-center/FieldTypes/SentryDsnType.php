@@ -59,7 +59,7 @@ final class SentryDsnType implements FieldType {
     /** ¿Tiene la forma de un DSN de Sentry con host de `sentry.io`? */
     public static function isValid(string $dsn): bool {
         return (bool) preg_match(
-            '#^https://[a-f0-9]{32}@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*sentry\.io/\d{1,12}/?$#i',
+            '#^https://[a-f0-9]{32}@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*sentry\.io/\d{1,20}/?$#i',
             $dsn
         );
     }
