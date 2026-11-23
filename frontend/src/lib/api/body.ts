@@ -63,17 +63,19 @@ export function assertBodyWithinLimit(request: Request, maxBytes: number): void 
 }
 
 /**
- * Lee el cuerpo como texto con un tope duro de bytes. Corta en cuanto se pasa,
- * cancela el stream (no se sigue descargando) y lanza `BodyTooLarge`.
+ * Lee el cuerpo como bytes con un tope duro. Corta en cuanto se pasa, cancela el
+ * stream (no se sigue descargando) y lanza `BodyTooLarge`. Es la base de
+ * `readTextBody`; el túnel de Sentry la usa directa porque un envelope puede
+ * traer partes binarias que no sobreviven a un paso por texto.
  */
-export async function readTextBody(
+export async function readBytesBody(
   request: Request,
   maxBytes: number = MAX_JSON_BODY_BYTES,
-): Promise<string> {
+): Promise<Buffer> {
   assertBodyWithinLimit(request, maxBytes);
 
   const stream = request.body;
-  if (!stream) return "";
+  if (!stream) return Buffer.alloc(0);
 
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
@@ -94,7 +96,18 @@ export async function readTextBody(
     reader.releaseLock();
   }
 
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Lee el cuerpo como texto con un tope duro de bytes. Corta en cuanto se pasa,
+ * cancela el stream (no se sigue descargando) y lanza `BodyTooLarge`.
+ */
+export async function readTextBody(
+  request: Request,
+  maxBytes: number = MAX_JSON_BODY_BYTES,
+): Promise<string> {
+  return (await readBytesBody(request, maxBytes)).toString("utf8");
 }
 
 /**

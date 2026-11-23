@@ -69,6 +69,15 @@ trait Integrations {
                         'public'      => true,
                         'description' => 'Solo el número. El frontend carga el script de seguimiento en todas las páginas, solo con el consentimiento del sitio. Vacío = desactivado.',
                     ],
+                    // Monitorización técnica de errores (no analítica ni publicidad): no pide
+                    // consentimiento de cookies y no comparte datos con los servicios de medición.
+                    // El DSN es público por diseño de Sentry y el navegador lo necesita.
+                    'sentry_dsn' => [
+                        'type'        => 'sentry_dsn',
+                        'label'       => 'Sentry — DSN (monitorización de errores)',
+                        'public'      => true,
+                        'description' => 'Cópialo de Sentry → Settings → Client Keys (DSN); tiene la forma https://<clave>@<organización>.ingest.sentry.io/<proyecto>. Vacío = desactivado. Al guardarlo, los errores del navegador y del servidor empiezan a llegar a Sentry sin reconstruir ni redesplegar. Un valor que no tenga esa forma no se guarda (se conserva el anterior y se avisa). Solo errores técnicos: sin cookies, sin datos del visitante y sin URLs con parámetros. Un Sentry autoalojado se configura con la variable SENTRY_DSN del despliegue.',
+                    ],
                     // Mapas: integración genérica que usa el servidor (el módulo de envío la
                     // consume para calcular distancias y geocodificar). Nada sale al navegador.
                     'maps_provider' => [

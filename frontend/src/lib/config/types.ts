@@ -159,6 +159,11 @@ export interface SiteConfig {
     meta_pixel_id: string;
     tiktok_pixel_id: string;
     hubspot_portal_id: string;
+    /**
+     * DSN de Sentry (público por diseño: el navegador lo necesita). Vacío = Sentry
+     * apagado. Se edita en el Control Center y se aplica sin reconstruir la imagen.
+     */
+    sentry_dsn: string;
   };
   seo: {
     title_template: string;

@@ -10,6 +10,7 @@ import { CartDrawer } from "@/components/cart/cart-drawer";
 import { AnalyticsProvider } from "@/components/analytics/analytics-provider";
 import { ColorSchemeHead, colorSchemeHtmlProps } from "@/components/ui/color-scheme";
 import { ThemeTokens } from "@/components/ui/theme-tokens";
+import { SentryRuntimeConfig } from "@/components/ui/sentry-runtime-config";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { getSiteConfig } from "@/lib/config";
@@ -150,6 +151,8 @@ export default async function LocaleLayout({
       <head>
         {/* Evita FOUC: esquema fijo o script que aplica .dark antes del primer paint */}
         <ColorSchemeHead scheme={colorScheme} />
+        {/* DSN de Sentry para el SDK del navegador (ahorra el GET /monitoring). */}
+        <SentryRuntimeConfig cmsDsn={config.integrations.sentry_dsn} />
       </head>
       <body className="min-h-screen bg-[--background] font-sans text-[--foreground] antialiased">
         {/* Design tokens dinámicos desde el panel de configuración */}

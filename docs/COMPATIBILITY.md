@@ -59,7 +59,7 @@ base se renueva con `docker compose build --pull`.
 | zod | `4.6.7` | Validación de entrada en el BFF (API top-level `z.email()`/`z.url()`). |
 | isomorphic-dompurify | `^3.23.0` | Saneado de HTML del CMS. |
 | pino | `^10.3.1` | Logging estructurado. |
-| @sentry/nextjs | `^10.76.2` | Captura de errores (opcional, vía `SENTRY_DSN`). |
+| @sentry/nextjs | `^10.76.2` | Captura de errores (opcional: DSN del Control Center o `SENTRY_DSN`). |
 
 ### Dev / tests
 

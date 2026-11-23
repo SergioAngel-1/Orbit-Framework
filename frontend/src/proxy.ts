@@ -548,6 +548,10 @@ export const config = {
   // (`icon/`, `apple-icon/`) cubren además `/icon/<id>` y `/apple-icon/<id>`,
   // que sirve `generateImageMetadata`. La exclusión es por ruta completa: una
   // página llamada `/icon-guide` (o `/en/icon/…`) sigue pasando por el proxy.
+  // `/monitoring` es el túnel de Sentry: endpoint de máquina, sin idioma, sin
+  // sesión ni CSRF (ver `app/monitoring/route.ts`).
   // /api/* sí entra (para la barrera de Origin y el refresh).
-  matcher: ["/((?!_next|.*\\..*|icon$|icon/|apple-icon$|apple-icon/).*)"],
+  matcher: [
+    "/((?!_next|.*\\..*|icon$|icon/|apple-icon$|apple-icon/|monitoring$|monitoring/).*)",
+  ],
 };

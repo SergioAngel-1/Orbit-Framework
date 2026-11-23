@@ -6,9 +6,16 @@
 //  páginas, incluso sin DSN (`enabled: false` ahorraba peticiones, no bytes).
 //
 //  Reglas de este módulo:
-//   - Sin `NEXT_PUBLIC_SENTRY_DSN` no se importa nada de Sentry: cero bytes.
+//   - Sin DSN (ni `NEXT_PUBLIC_SENTRY_DSN` ni el del Control Center) no se importa
+//     nada de Sentry: cero bytes del SDK. Si la página no trae el bloque de datos
+//     del DSN (layout de una instancia), se hace UNA petición `GET /monitoring` en
+//     el camino diferido para saberlo; ninguna más.
 //   - Con DSN, el SDK se carga por import dinámico cuando el navegador queda
 //     inactivo (o en la primera navegación del App Router, si llega antes).
+//   - Sin almacenamiento en el navegador: el SDK solo escribe en tres casos y
+//     ninguno está activo por defecto — `browserTracingIntegration` con
+//     `linkPreviousTrace: "session-storage"` (aquí se fija `"off"`), el transporte
+//     offline (IndexedDB; no se usa) y Replay (`sessionStorage`; opt-in).
 //   - Replay es opt-in (`NEXT_PUBLIC_SENTRY_REPLAY=true`); por defecto no se
 //     registra la integración.
 //   - Los errores de la ventana previa a la carga se guardan en un buffer y se
@@ -17,10 +24,19 @@
 //     los errores de recursos que el navegador no expone como `ErrorEvent.error`
 //     (se envía el mensaje).
 //
-//  Los DSN NO son secretos: Sentry los diseña para viajar en el navegador. El
-//  proyecto activa el cliente con `NEXT_PUBLIC_SENTRY_DSN` y, si no existe,
-//  `next.config.mjs` reutiliza `SENTRY_DSN` para no romper despliegues previos.
+//  Los DSN NO son secretos: Sentry los diseña para viajar en el navegador. El DSN
+//  puede venir horneado con `NEXT_PUBLIC_SENTRY_DSN` (manda); si no, del bloque de
+//  datos del `<head>` (`sentry-runtime-config.ts`) o, sin él, de `GET /monitoring`
+//  en el camino diferido. Así el operador de la tienda lo activa desde HWE Control
+//  Center sin reconstruir, y sin que la instancia toque su layout.
+//  Los eventos salen por el túnel `/monitoring` (mismo origen): así la CSP no
+//  necesita autorizar el dominio de ingesta y el navegador no habla con Sentry.
 // ============================================================================
+
+import { beforeBreadcrumb, beforeSend, beforeSendTransaction } from "./sentry-privacy";
+import { sentryTracesSampleRate } from "./sentry-sample-rate";
+import { isValidSentryDsn } from "./sentry-dsn";
+import { readRuntimeSentryDsn } from "./sentry-runtime-config";
 
 export type SentrySdk = typeof import("@sentry/nextjs");
 
@@ -30,10 +46,41 @@ const BUFFER_LIMIT = 20;
 /** Tope de espera del `requestIdleCallback` (ms). */
 const IDLE_TIMEOUT_MS = 3000;
 
-/** DSN público del cliente. Next solo inlinea el acceso literal. */
+/** Túnel propio (mismo origen): ver `app/monitoring/route.ts`. */
+export const SENTRY_TUNNEL_PATH = "/monitoring";
+
+type SentryIntegration = ReturnType<SentrySdk["browserTracingIntegration"]>;
+
+/**
+ * Integraciones del cliente sobre las de por defecto de `@sentry/nextjs`:
+ *
+ *  · `BrowserTracing` se sustituye por una con `linkPreviousTrace: "off"`. El valor
+ *    por defecto del SDK es `"in-memory"` (tampoco escribe), pero se fija explícito
+ *    para que ninguna actualización ni ajuste la cambie a `"session-storage"`, que
+ *    sí escribiría en `sessionStorage`. Se conserva la integración porque es la que
+ *    instrumenta las navegaciones del App Router (`captureRouterTransitionStart`).
+ *  · Replay solo si se activó de forma explícita (usa `sessionStorage`).
+ */
+export function clientSentryIntegrations(
+  sdk: Pick<SentrySdk, "browserTracingIntegration" | "replayIntegration">,
+  defaults: SentryIntegration[],
+  replay: boolean,
+): SentryIntegration[] {
+  return [
+    ...defaults.filter((integration) => integration.name !== "BrowserTracing"),
+    sdk.browserTracingIntegration({ linkPreviousTrace: "off" }),
+    ...(replay ? [sdk.replayIntegration() as SentryIntegration] : []),
+  ];
+}
+
+/**
+ * DSN público del cliente. `NEXT_PUBLIC_SENTRY_DSN` se inlinea al construir; si no
+ * está, se lee el del Control Center del `<script>` de runtime del layout.
+ */
 export function readClientSentryDsn(): string | undefined {
   const value = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim();
-  return value ? value : undefined;
+  if (value) return value;
+  return readRuntimeSentryDsn() ?? undefined;
 }
 
 /** Replay es opt-in explícito; cualquier otro valor (incluido `1`) es «no». */
@@ -42,7 +89,7 @@ export function clientSentryReplayEnabled(): boolean {
 }
 
 export interface ClientSentryOptions {
-  /** DSN; `null` fuerza «sin Sentry». Por defecto, el público del build. */
+  /** DSN; `null` fuerza «sin Sentry». Por defecto, el de entorno o el del layout. */
   dsn?: string | null;
   /** Registra replay. Por defecto, `NEXT_PUBLIC_SENTRY_REPLAY`. */
   replay?: boolean;
@@ -50,10 +97,45 @@ export interface ClientSentryOptions {
   defer?: (run: () => void) => void;
   /**
    * Cargador del SDK. Obligatorio para inicializar: el import dinámico vive en
-   * `instrumentation-client.ts` (entry), donde la condición de DSN se puede
-   * plegar en el build y el chunk no entra si no hay Sentry.
+   * `instrumentation-client.ts` (entry) y solo se pide cuando hay DSN, así que el
+   * chunk de Sentry no se descarga en una visita sin monitorización.
    */
   loadSdk?: () => Promise<SentrySdk>;
+  /**
+   * Pide el DSN al núcleo (`GET /monitoring`) cuando la página no trae el bloque de
+   * datos. Por defecto, `fetchRuntimeSentryDsn` (una petición por carga de página).
+   */
+  fetchDsn?: () => Promise<string | null>;
+}
+
+/** Petición única por carga de página: el resultado se guarda en memoria. */
+let runtimeDsnRequest: Promise<string | null> | null = null;
+
+/**
+ * DSN público efectivo pedido al núcleo (`GET /monitoring`), para las páginas cuyo
+ * layout (de la instancia) no pinta el bloque de datos. Sin cookies
+ * (`credentials: "omit"`); cualquier fallo o respuesta sin DSN válido es «sin
+ * Sentry». Se hace UNA vez por carga de página aunque se llame varias.
+ */
+export function fetchRuntimeSentryDsn(): Promise<string | null> {
+  runtimeDsnRequest ??= fetch(SENTRY_TUNNEL_PATH, {
+    method: "GET",
+    credentials: "omit",
+    headers: { accept: "application/json" },
+  })
+    .then((response) => (response.ok ? (response.json() as Promise<unknown>) : null))
+    .then((body) => {
+      const value =
+        body && typeof body === "object" ? (body as { dsn?: unknown }).dsn : null;
+      return typeof value === "string" && isValidSentryDsn(value) ? value.trim() : null;
+    })
+    .catch(() => null);
+  return runtimeDsnRequest;
+}
+
+/** Solo tests: olvida la petición en memoria. */
+export function resetRuntimeSentryDsnRequestForTests(): void {
+  runtimeDsnRequest = null;
 }
 
 export interface ClientSentry {
@@ -95,9 +177,11 @@ function scheduleWhenIdle(run: () => void): void {
  * los tests crean los suyos con el cargador y el programador inyectados.
  */
 export function createClientSentry(options: ClientSentryOptions = {}): ClientSentry {
-  const dsn = options.dsn === undefined ? readClientSentryDsn() : options.dsn;
   const replay = options.replay ?? clientSentryReplayEnabled();
-  const enabled = typeof dsn === "string" && dsn.length > 0;
+  // Se fijan al resolver el DSN (al crear o, si el `<head>` aún se parseaba, en
+  // `DOMContentLoaded`): ver `resolveDsn` más abajo.
+  let dsn: string | null = null;
+  let enabled = false;
 
   const loadSdk: (() => Promise<SentrySdk>) | null = options.loadSdk ?? null;
 
@@ -154,14 +238,23 @@ export function createClientSentry(options: ClientSentryOptions = {}): ClientSen
         loaded.init({
           dsn: dsn as string,
           environment: process.env.NODE_ENV,
-          tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 0,
           enabled: true,
+          // Monitorización de errores, no analítica: sin datos personales.
+          sendDefaultPii: false,
+          // Trazas solo con variable explícita; por defecto 0 (solo errores).
+          tracesSampleRate: sentryTracesSampleRate(
+            process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE,
+          ),
+          beforeSend,
+          beforeSendTransaction,
+          beforeBreadcrumb,
+          // Los envelopes salen por nuestro túnel: mismo origen (CSP intacta) y el
+          // navegador no habla directamente con Sentry.
+          tunnel: SENTRY_TUNNEL_PATH,
+          integrations: (defaults) =>
+            clientSentryIntegrations(loaded, defaults, replay),
           ...(replay
-            ? {
-                replaysSessionSampleRate: 0.1,
-                replaysOnErrorSampleRate: 1.0,
-                integrations: [loaded.replayIntegration()],
-              }
+            ? { replaysSessionSampleRate: 0.1, replaysOnErrorSampleRate: 1.0 }
             : {}),
         });
 
@@ -188,39 +281,109 @@ export function createClientSentry(options: ClientSentryOptions = {}): ClientSen
     return sdkPromise;
   };
 
-  if (enabled) {
-    installErrorBuffer();
-
+  const schedule = (run: () => void) => {
     if (options.defer) {
-      options.defer(() => {
-        void ensureSdk().finally(resolveReady);
-      });
+      options.defer(run);
     } else if (typeof window !== "undefined") {
-      scheduleWhenIdle(() => {
-        void ensureSdk().finally(resolveReady);
-      });
+      scheduleWhenIdle(run);
     } else {
       // Importado en el servidor (tests, SSR accidental): no cargar el SDK.
       resolveReady();
     }
+  };
+
+  const begin = (resolved: string) => {
+    dsn = resolved;
+    enabled = true;
+    installErrorBuffer();
+    schedule(() => {
+      void ensureSdk().finally(resolveReady);
+    });
+  };
+
+  // Sin bloque de datos en el `<head>` (el layout de la instancia no lo pinta): el
+  // DSN se pide al núcleo, pero SOLO en el camino diferido (inactividad o primera
+  // navegación), nunca en el arranque. Sin DSN, ni SDK ni más peticiones.
+  const fetchDsn = options.fetchDsn ?? fetchRuntimeSentryDsn;
+  let pendingRemote = false;
+  let remoteRequest: Promise<void> | null = null;
+
+  const resolveRemote = (): Promise<void> => {
+    remoteRequest ??= fetchDsn()
+      .catch(() => null)
+      .then((remote) => {
+        pendingRemote = false;
+        if (!remote) {
+          removeErrorBuffer();
+          bufferedErrors.length = 0;
+          bufferedTransitions.length = 0;
+          return;
+        }
+        dsn = remote;
+        enabled = true;
+        return ensureSdk().then(() => undefined);
+      })
+      .finally(resolveReady);
+    return remoteRequest;
+  };
+
+  const beginRemote = () => {
+    if (!options.defer && typeof window === "undefined") {
+      resolveReady();
+      return;
+    }
+    pendingRemote = true;
+    // Los errores de la espera no se pierden si al final hay DSN.
+    installErrorBuffer();
+    schedule(() => {
+      void resolveRemote();
+    });
+  };
+
+  // Resolución del DSN. El `<script>` de runtime vive en el `<head>`, que llega en
+  // el primer trozo del HTML, pero los scripts de Next son `async`: si este módulo
+  // se evalúa antes de que el parser lo alcance, se vuelve a mirar en
+  // `DOMContentLoaded` antes de recurrir al GET.
+  if (options.dsn !== undefined) {
+    if (options.dsn) begin(options.dsn);
+    else resolveReady();
   } else {
-    resolveReady();
+    const now = readClientSentryDsn();
+    if (now) {
+      begin(now);
+    } else if (typeof document !== "undefined" && document.readyState === "loading") {
+      document.addEventListener(
+        "DOMContentLoaded",
+        () => {
+          const later = readClientSentryDsn();
+          if (later) begin(later);
+          else beginRemote();
+        },
+        { once: true },
+      );
+    } else {
+      beginRemote();
+    }
   }
 
   return {
     ready,
-    enabled,
+    get enabled() {
+      return enabled;
+    },
     onRouterTransitionStart(href, navigationType) {
-      if (!enabled) return;
       if (sdk) {
         sdk.captureRouterTransitionStart(href, navigationType);
         return;
       }
+      if (!enabled && !pendingRemote) return;
 
       if (bufferedTransitions.length >= BUFFER_LIMIT) bufferedTransitions.shift();
       bufferedTransitions.push({ href, navigationType });
-      // Una navegación es actividad real: adelanta la carga si el idle no llegó.
-      void ensureSdk().finally(resolveReady);
+      // Una navegación es actividad real: adelanta la carga (o la consulta del DSN)
+      // si el idle no llegó.
+      if (enabled) void ensureSdk().finally(resolveReady);
+      else void resolveRemote();
     },
   };
 }

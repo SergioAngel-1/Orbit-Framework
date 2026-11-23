@@ -20,6 +20,7 @@ namespace HWE\ControlCenter;
  *   'select'   → desplegable; requiere 'options' => ['value' => 'Etiqueta'].
  *   'boolean'  → checkbox (true/false).
  *   'secret'   → cifrado en BD; nunca aparece en la API pública.
+ *   'sentry_dsn' → DSN de Sentry; solo se guarda con forma válida (ver SentryDsnType).
  *
  * Atributos de campo:
  *   'label'       → etiqueta legible para humanos en la UI de admin.

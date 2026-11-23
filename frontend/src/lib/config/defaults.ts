@@ -203,6 +203,7 @@ export const CONFIG_DEFAULTS: SiteConfig = {
     meta_pixel_id: "",
     tiktok_pixel_id: "",
     hubspot_portal_id: "",
+    sentry_dsn: "",
   },
   seo: {
     title_template: "%s · %site%",

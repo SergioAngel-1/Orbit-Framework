@@ -564,6 +564,37 @@ docker exec <prefijo>_wp_cron wp --allow-root redis status | grep -i client   # 
 - **Modo híbrido** (WordPress nativo): sin la extensión en el PHP del sistema, sigue con Predis; con ella
   (`pecl install redis` o el paquete de la distribución), con PhpRedis.
 
+## 3.13 Sentry desde el Control Center, sin publicar (nota de actualización)
+
+Campo nuevo `integrations.sentry_dsn` (Servicios y privacidad → Monitorización de errores): con él, Sentry se
+activa en el navegador y en el servidor sin reconstruir (`docs/OBSERVABILITY.md` §2.1–2.5).
+
+- **Funciona sin tocar el layout de la instancia.** `app/[locale]/` es de la instancia y no recibe cambios al
+  actualizar; por eso el navegador no depende de él: si la página no trae el DSN, lo pide al núcleo con
+  `GET /monitoring` (una petición por carga de página, en el camino diferido, después de que la página quede
+  inactiva; nunca en el arranque). Sin DSN no se carga el SDK.
+- **Opcional, para ahorrar esa petición:** añade el bloque de datos de núcleo en el `<head>` de tu layout:
+
+  ```tsx
+  import { SentryRuntimeConfig } from "@/components/ui/sentry-runtime-config";
+  // …
+  <head>
+    {/* … */}
+    <SentryRuntimeConfig />
+  </head>
+  ```
+
+  Si el layout ya lee la config, pásale el valor (`<SentryRuntimeConfig cmsDsn={config.integrations.sentry_dsn} />`)
+  para no repetir la lectura (de todos modos está memoizada por petición). El starter ya lo incluye.
+- **Despliegues que ya usaban `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`:** siguen igual; la variable manda sobre el
+  panel. Cambian dos cosas: las trazas pasan a 0 por defecto (antes 0,1 en producción; vuelve a activarlas con
+  `SENTRY_TRACES_SAMPLE_RATE` / `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`) y el túnel `/monitoring` ya no lo crea
+  `withSentryConfig`, sino una ruta de núcleo.
+- **Ruta reservada:** `/monitoring` es del núcleo. Una página de la instancia en `/monitoring` (sin prefijo de
+  idioma) quedaría tapada; `/en/monitoring` y `/monitoring-…` no se ven afectadas.
+- **Privacidad:** no requiere consentimiento de cookies; añade a la política de privacidad el párrafo de
+  `docs/OBSERVABILITY.md` §2.4 si activas Sentry.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

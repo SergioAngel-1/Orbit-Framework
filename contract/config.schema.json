@@ -745,6 +745,11 @@
                     "type": "string",
                     "x-hwe-type": "text",
                     "description": "HubSpot — ID del portal (Hub ID)"
+                },
+                "sentry_dsn": {
+                    "type": "string",
+                    "x-hwe-type": "sentry_dsn",
+                    "description": "Sentry — DSN (monitorización de errores)"
                 }
             }
         },

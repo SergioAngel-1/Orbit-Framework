@@ -126,7 +126,7 @@ Todo el SEO técnico ya viene hecho (metadatos, canónicas, hreflang, JSON-LD, s
 - [ ] Backups activados (contenedor `backup` o cron) y copiándose **fuera del servidor**.
 - [ ] **Restore probado** en staging con `backend/scripts/restore.sh` (ver `docs/RUNBOOK.md`).
 - [ ] Sondas configuradas en tu orquestador: liveness `/api/health/live`, readiness `/api/health?ready=1`.
-- [ ] `SENTRY_DSN` (opcional) y revisión de logs (`pino`).
+- [ ] Sentry (opcional): DSN en Control Center → Servicios y privacidad (o `SENTRY_DSN`), párrafo de Sentry en la política de privacidad (`docs/OBSERVABILITY.md` §2.4) y revisión de logs (`pino`).
 
 ## 8. Endurecimiento opcional (probarlo en staging antes)
 

@@ -2,6 +2,7 @@ import "server-only";
 import type { SiteConfig } from "./types";
 import { CONFIG_DEFAULTS } from "./defaults";
 import { logger } from "@/lib/observability/logger";
+import { applySiteSentryDsn } from "@/lib/observability/sentry-server-dsn";
 import { wpBaseUrl, wpFetch } from "@/lib/wordpress/internal-fetch";
 
 // ============================================================================
@@ -200,9 +201,14 @@ export async function fetchRemoteConfig(): Promise<SiteConfig> {
           "Config del sitio recuperada tras reintentar",
         );
       }
-      return withBrandUrlDefault(deepMerge(CONFIG_DEFAULTS, result.data) as SiteConfig);
+      const config = withBrandUrlDefault(
+        deepMerge(CONFIG_DEFAULTS, result.data) as SiteConfig,
+      );
+      // El DSN de Sentry del Control Center llega con la config: activarlo aquí
+      // evita un fetch extra y hace que el primer error capturable ya tenga SDK.
+      applySiteSentryDsn(config.integrations.sentry_dsn);
+      return config;
     }
-
     lastReason = result.reason;
     if (!result.retryable || i === MAX_ATTEMPTS - 1) break;
     await sleep(250 * 2 ** i); // 250 ms, 500 ms

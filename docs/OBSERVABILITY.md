@@ -48,24 +48,146 @@ Clientes WP (graphql-client / woocommerce/client / store-client)
 - **Eventos estructurados:** cada log lleva un campo `event` estable (p. ej.
   `payments.webhook.paid`, `guard.blocked`, `orders.get.idor`). Filtra por `event`.
 - **Errores no controlados:** `src/instrumentation.ts` (`onRequestError`) los registra
-  y, si `SENTRY_DSN` está definido, los envía a **Sentry**
-  (`sentry.server.config.ts` y `sentry.edge.config.ts`).
+  y, si hay un DSN de Sentry (del Control Center o de `SENTRY_DSN`), los envía a
+  **Sentry** (`sentry.server.config.ts`; el edge, `sentry.edge.config.ts`, solo con
+  `SENTRY_DSN`).
 
-### 2.1 Sentry en el navegador
+### 2.1 Sentry: activarlo desde el panel
 
-- **Sin DSN público no se carga nada.** `src/instrumentation-client.ts` solo importa
-  `lib/observability/client-sentry.ts`, que hace un import **dinámico** de
-  `@sentry/nextjs`; el SDK (~178 kB gz con replay) ya no viaja en el bundle inicial
-  de todas las páginas. Para activarlo define `NEXT_PUBLIC_SENTRY_DSN` (o `SENTRY_DSN`,
-  que `next.config.mjs` reexpone como público) **en el build**: Next inlinea el valor.
+**Lo normal:** HWE Control Center → **Servicios y privacidad → Monitorización de errores**
+(campo `integrations.sentry_dsn`). Se pega el DSN que da Sentry en *Settings → Client Keys
+(DSN)* y se guarda. No hace falta reconstruir ni redesplegar: el guardado revalida la config
+del frontend como cualquier otro campo, y desde ahí empiezan a llegar a Sentry los errores
+del navegador y del servidor Next. Vacío = apagado (también sin reiniciar).
+
+- **Validación al guardar:** solo se guarda un DSN con forma
+  `https://<clave>@<organización>.ingest.sentry.io/<proyecto>` (clave pública de 32
+  caracteres hexadecimales, host `sentry.io` o un subdominio suyo, sin puerto, proyecto
+  numérico). Un valor distinto no se guarda: se conserva el anterior y el panel avisa del
+  motivo (en `wp hwe setup`, un `Warning`). El host se limita a `sentry.io` porque el túnel
+  reenvía al host del DSN: aceptar cualquiera desde el panel abriría peticiones a la red
+  interna. **Un Sentry autoalojado** se configura con `SENTRY_DSN` en el despliegue.
+- **Prioridad:** la variable de entorno manda. `SENTRY_DSN` (o `NEXT_PUBLIC_SENTRY_DSN`)
+  en tiempo de ejecución sustituye al del panel en el servidor, el túnel y el navegador (el
+  layout publica el DSN efectivo); `NEXT_PUBLIC_SENTRY_DSN` horneado en el build manda en
+  el navegador.
+- **Cómo llega al navegador:** por un canal de **núcleo**, independiente del layout de la instancia
+  (`app/[locale]/` es de la instancia y no se actualiza). Dos vías:
+  1. **Bloque de datos en el `<head>`** (optimización): el componente de núcleo
+     `<SentryRuntimeConfig />` (`components/ui/sentry-runtime-config.tsx`) pinta
+     `<script type="application/json" id="hwe-sentry-runtime">` con el DSN efectivo. El starter lo incluye;
+     una instancia lo añade con una línea. Al ser un bloque de datos no se ejecuta y la CSP no cambia.
+  2. **`GET /monitoring`** si la página no trae el bloque: devuelve solo `{"dsn": "…"}` (o `""`) con
+     `Cache-Control: public, max-age=60`, sin cookies ni sesión. El cliente lo pide **una vez por carga de
+     página** y solo en el camino diferido (al quedar inactivo el navegador o en la primera navegación),
+     nunca en el arranque: no afecta al LCP. Si la respuesta no trae DSN, no se carga el SDK ni se hace
+     ninguna otra petición.
+
+  `instrumentation-client.ts` mira primero el bloque (y, si el `<head>` aún se está parseando, otra vez en
+  `DOMContentLoaded`) y solo después recurre al GET.
+- **Cómo llega al servidor:** cada lectura correcta de la config (`fetchRemoteConfig`)
+  aplica el DSN que traiga: aparece → `Sentry.init`; se vacía → los eventos se descartan
+  desde ese momento. Al arrancar, si no hay variable, el servidor pide la config **en
+  segundo plano con 2 s de timeout** (el arranque nunca espera a WordPress). Si no llega,
+  se reintenta **como mucho una vez por minuto**, en el primer error capturado o en la
+  primera petición al túnel. **Cambiar a otro proyecto** con el proceso en marcha: el
+  navegador y el túnel siguen al nuevo al instante, pero el SDK de Node no admite cambiar
+  de DSN en caliente, así que el servidor deja de enviar (evento
+  `sentry.dsn_changed` en el log) hasta reiniciar el contenedor; no hay que reconstruir.
+  El estado vive en `globalThis` porque Next empaqueta `instrumentation.ts` y las rutas por
+  separado (`lib/observability/sentry-server-dsn.ts`).
+
+### 2.2 Sentry en el navegador: carga diferida
+
+- **Sin DSN no se carga nada:** ni el SDK en el JS inicial ni peticiones.
+  `src/instrumentation-client.ts` solo importa `lib/observability/client-sentry.ts`, y el
+  SDK (~178 kB gz) vive en un chunk aparte que solo se pide con DSN.
 - **Carga diferida:** el SDK se importa cuando el navegador queda inactivo
   (`requestIdleCallback`, con tope de 3 s) y, si el usuario navega antes, en la
   primera transición del App Router (`onRouterTransitionStart`). Los errores de la
   ventana previa se guardan en un buffer (20) y se envían al inicializar. Lo que se
   pierde: lo ocurrido antes de que se ejecute el script de arranque de Next.
-- **Session Replay es opt-in:** `NEXT_PUBLIC_SENTRY_REPLAY=true`. Por defecto no se
-  registra `replayIntegration()` (graba la sesión del comprador y pesa). Con replay
-  activo, muestreo de sesión 10 % y 100 % en error.
+- **Session Replay es opt-in:** `NEXT_PUBLIC_SENTRY_REPLAY=true` (en el build). Por
+  defecto no se registra `replayIntegration()`. No hay forma de activarlo desde el panel.
+- **Trazas de rendimiento a 0** por defecto (solo errores). Se activan solo con
+  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` (build) o `SENTRY_TRACES_SAMPLE_RATE`
+  (servidor), con un valor entre 0 y 1.
+
+### 2.3 El túnel `/monitoring`
+
+`GET /monitoring` es el canal del DSN (§2.1). Para los eventos, el navegador no habla con Sentry: envía los
+*envelopes* a `POST /monitoring` (mismo origen, así
+que `connect-src 'self'` basta y la CSP no cambia) y el servidor los reenvía
+(`app/monitoring/route.ts`). Siempre existe, pero sin DSN el `POST` responde `204` y no reenvía nada.
+
+- Solo acepta el cuerpo de un envelope (`text/plain`, que es como lo manda el SDK, o
+  `application/x-sentry-envelope`); otro tipo → `415`.
+- El DSN de la cabecera del envelope tiene que ser del **mismo host y proyecto** que el
+  configurado; si no → `403`. No sirve de proxy abierto.
+- Cuerpo de 512 KiB como máximo (`413`) y 60 envíos por IP y minuto (`429`; la IP solo se
+  usa para contar, con el mismo Redis que el BFF).
+- Reenvía solo a la ingesta del DSN configurado, con cabeceras construidas desde cero:
+  **ni la IP del visitante (`X-Forwarded-For` y similares), ni cookies, ni
+  `Authorization`**. No sigue redirecciones; devuelve el `429` de Sentry y oculta sus otros
+  fallos tras un `502`.
+- Está fuera del matcher de `proxy.ts` (sin i18n, sesión ni CSRF: es un endpoint de
+  máquina).
+
+### 2.4 Privacidad: qué se envía y qué no
+
+Objetivo: que la monitorización **no necesite consentimiento de cookies** ni cambiar el aviso
+de cookies de la instancia. Por eso Sentry **no** figura entre los servicios con
+consentimiento de `lib/analytics/services.ts`: es monitorización técnica de errores,
+necesaria para mantener el servicio, no analítica ni publicidad.
+
+**Se envía:** el tipo y el mensaje del error (limpios), la traza de la pila, la ruta de la
+página **sin parámetros**, el entorno y las migas técnicas previas al error (navegaciones,
+peticiones y consola, también limpias). Como se quitan todas las cabeceras, tampoco viaja el
+`User-Agent`: Sentry no sabrá el navegador del visitante salvo por la propia traza.
+
+**No se envía** (lo garantiza el código, `lib/observability/sentry-privacy.ts`, en
+`beforeSend`, `beforeSendTransaction` y `beforeBreadcrumb` de navegador, servidor y edge;
+no depende de la configuración del proyecto en Sentry):
+
+- usuario: ni id, ni correo, ni IP (`sendDefaultPii: false` y se borra `event.user`); el
+  túnel tampoco reenvía la IP del visitante;
+- cookies y **todas** las cabeceras de la petición;
+- query string y fragmento de **cualquier** URL (la del evento, las de las migas, las de
+  las peticiones y las de los marcos de la pila): las URLs de pedido y de pago llevan claves;
+- correos, números de 7 o más dígitos seguidos (teléfonos, documentos) y valores tipo token
+  (`token=…`, `Bearer …`, JWT, claves de pedido `wc_order_…`, cadenas opacas largas) en
+  mensajes, excepciones, etiquetas y datos extra se sustituyen por marcadores.
+
+**Sin cookies ni almacenamiento.** Revisado en el SDK instalado (`@sentry/*` 10.76): solo
+escriben almacenamiento `browserTracingIntegration` con `linkPreviousTrace:
+"session-storage"` (aquí se fija `"off"` de forma explícita), el transporte offline
+(IndexedDB; no se usa) y Replay (`sessionStorage`; opt-in). Ninguno escribe cookies. Lo
+fija `lib/observability/sentry-storage.test.ts`, que arranca el SDK real con trazas al 100 %
+y comprueba que no hay escrituras (con un control que demuestra que las detectaría).
+
+**Para la política de privacidad de la instancia** (texto orientativo, adáptalo):
+
+> Para detectar y corregir fallos técnicos de la tienda usamos Sentry (Functional Software,
+> Inc.), que actúa como encargado del tratamiento. Cuando se produce un error, se envía a
+> Sentry un informe técnico (tipo de error, página donde ocurrió sin parámetros y los
+> pasos técnicos previos). No incluye tu nombre, correo, teléfono ni dirección IP, no usa cookies ni
+> almacena nada en tu navegador. La base es nuestro interés legítimo en mantener el
+> servicio seguro y operativo. Sentry puede tratar estos datos fuera del Espacio Económico
+> Europeo con las garantías de su acuerdo de tratamiento de datos.
+
+Revisa con quien asesore a la instancia la región de datos del proyecto de Sentry (UE o
+EE. UU.) y firma su DPA.
+
+### 2.5 Source maps (opcional, al construir)
+
+Con `SENTRY_ORG`, `SENTRY_PROJECT` y `SENTRY_AUTH_TOKEN` en el build, `next.config.mjs`
+envuelve la config con `withSentryConfig`: sube los source maps y **los borra del build**
+(`deleteSourcemapsAfterUpload`) para no servirlos en público. Sin las tres, el build es el
+mismo y no avisa. Llegan como build args opcionales (`frontend/Dockerfile`,
+`docker-compose.prod.yml`). **El token es un secreto:** solo en el `.env` del servidor de
+build; en el Dockerfile es un `ARG` sin `ENV` (no queda en la imagen final), y nunca va en
+el Control Center ni en el bundle. El CD de GitHub no lo pasa: añadirlo como build arg lo
+expondría en los metadatos del build; si lo necesitas, usa un secreto de BuildKit.
 
 ## 3. Eventos que merecen alerta
 

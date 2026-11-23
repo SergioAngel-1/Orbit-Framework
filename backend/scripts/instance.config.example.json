@@ -143,6 +143,7 @@
     "meta_pixel_id": "",
     "tiktok_pixel_id": "",
     "hubspot_portal_id": "",
+    "sentry_dsn": "",
     "consent_retention_years": "5"
   },
 

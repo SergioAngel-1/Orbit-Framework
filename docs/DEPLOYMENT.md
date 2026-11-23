@@ -342,7 +342,7 @@ Al integrar una pasarela de pago, configúrala para enviar eventos a:
 ## Observabilidad
 
 - **Logs**: pino emite JSON estructurado por stdout → Docker Compose → tu plataforma (Loki, Datadog, CloudWatch).
-- **Errores**: cablea Sentry en `frontend/src/instrumentation.ts` (`SENTRY_DSN`).
+- **Errores**: pega el DSN de Sentry en Control Center → Servicios y privacidad (o define `SENTRY_DSN`); ver `docs/OBSERVABILITY.md` §2.1.
 - **Uptime**: monitoriza `GET /api/health` desde un servicio externo (UptimeRobot, Better Uptime).
 
 ---

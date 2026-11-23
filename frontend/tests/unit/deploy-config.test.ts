@@ -716,15 +716,26 @@ describe("next.config.mjs: sus variables llegan al build de la imagen", () => {
     expect(read).toContain("NEXT_IMAGE_MIN_CACHE_TTL");
   });
 
+  // Secretos de build: llegan como ARG (los RUN de la etapa los ven) pero NUNCA como
+  // ENV, que quedaría en los metadatos de la etapa.
+  const secretBuildArgs = new Set(["SENTRY_AUTH_TOKEN"]);
+
+  it.each([...secretBuildArgs])("%s (secreto) es ARG pero nunca ENV", (name) => {
+    expect(dockerfile).toMatch(new RegExp(`^ARG ${name}$`, "m"));
+    expect(dockerfile).not.toContain(`${name}=$${name}`);
+  });
+
   it.each([...new Set(read)])(
     "%s es un ARG del Dockerfile y un build arg del compose",
     (name) => {
       expect(dockerfile, `ARG ${name} en frontend/Dockerfile`).toMatch(
         new RegExp(`^ARG ${name}$`, "m"),
       );
-      expect(dockerfile, `ENV ${name}=$${name} en frontend/Dockerfile`).toContain(
-        `${name}=$${name}`,
-      );
+      if (!secretBuildArgs.has(name)) {
+        expect(dockerfile, `ENV ${name}=$${name} en frontend/Dockerfile`).toContain(
+          `${name}=$${name}`,
+        );
+      }
       expect(
         service(prod, "frontend"),
         `build.args ${name} en docker-compose.prod.yml`,

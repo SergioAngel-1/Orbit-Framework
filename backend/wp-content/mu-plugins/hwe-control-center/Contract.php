@@ -39,6 +39,7 @@ final class Contract {
         'image'    => 'string',
         'file'     => 'string',
         'pairs'    => 'string',
+        'sentry_dsn' => 'string',
         'product_multiselect' => 'string',
     ];
 

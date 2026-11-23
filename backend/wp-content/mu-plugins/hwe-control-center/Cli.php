@@ -105,6 +105,9 @@ class Cli {
         // Modo *sparse*: el JSON trae solo lo que la instancia quiere fijar; lo que no
         // trae se omite (no se sanea a vacío), así un JSON parcial no borra el resto.
         [$publicData, $secretData] = AdminSave::sanitizeAndSplit(Schema::get(), $data, [], true);
+        foreach (SaveNotices::pull() as $message) {
+            \WP_CLI::warning($message);
+        }
 
         // Módulos opcionales: solo si el JSON trae la clave. `activate_plugin` vive en
         // wp-admin/includes/plugin.php, que WP-CLI no siempre tiene cargado.

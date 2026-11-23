@@ -53,11 +53,19 @@ final class AdminSave {
             ));
         }
 
+        SaveNotices::pull(); // Avisos de un guardado anterior en la misma petición: fuera.
         [$publicData, $secretData] = self::sanitizeAndSplit($schema, $raw);
 
         self::persist($publicData, $secretData, $raw);
 
-        return AdminNotices::notice('success', __('Configuración guardada correctamente.', 'hwe'));
+        // Un campo que descartó lo recibido (p. ej. un DSN mal pegado) conserva su valor
+        // anterior y explica por qué aquí, junto al aviso de guardado.
+        $warnings = '';
+        foreach (SaveNotices::pull() as $message) {
+            $warnings .= AdminNotices::notice('warning', $message);
+        }
+
+        return AdminNotices::notice('success', __('Configuración guardada correctamente.', 'hwe')) . $warnings;
     }
 
     /**

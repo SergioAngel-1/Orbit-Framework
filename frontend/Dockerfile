@@ -64,9 +64,17 @@ COPY --from=deps /app/node_modules ./node_modules
 #     orígenes https a esa misma CSP (audiencias de Google Ads, Conversions API,
 #     CDN propia…). Aditivas y validadas (`frontend/csp-extra-hosts.mjs`); sin
 #     ellas la cabecera es idéntica. También se leen al construir.
-#   - SENTRY_DSN: activa el wrap de `withSentryConfig` (túnel `/monitoring`) y,
-#     si no hay `NEXT_PUBLIC_SENTRY_DSN`, se reexpone como DSN público del
-#     cliente. `NEXT_PUBLIC_SENTRY_REPLAY=true` activa replay (opt-in).
+#   - SENTRY_DSN / NEXT_PUBLIC_SENTRY_DSN: OPCIONALES. Lo normal es pegar el DSN
+#     en HWE Control Center → Integraciones, que se aplica sin reconstruir. Si
+#     se hornean aquí, mandan sobre el del panel (el público se inlinea en el JS
+#     del cliente). `NEXT_PUBLIC_SENTRY_REPLAY=true` activa replay (opt-in) y
+#     `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` (0–1) las trazas del navegador
+#     (por defecto 0: solo errores).
+#   - SENTRY_ORG / SENTRY_PROJECT / SENTRY_AUTH_TOKEN: OPCIONALES. Con las tres,
+#     el build sube los source maps a Sentry y los borra del artefacto (no se
+#     sirven en público). Sin ellas el build no cambia ni avisa. El token es un
+#     secreto: va solo como ARG (lo ven los RUN de esta etapa; nunca un ENV, ni
+#     llega a la imagen final, que es otra etapa).
 #   - Ritmo y paciencia del prerender (solo afectan al BUILD, no al artefacto):
 #     sin valor, Next y el cliente GraphQL usan sus defaults.
 #   - NEXT_ROUTER_STALE_DYNAMIC: opt-in, segundos que el router del cliente
@@ -91,6 +99,14 @@ ARG CSP_EXTRA_IMG_SRC
 ARG SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_REPLAY
+ARG NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE
+ARG SENTRY_ORG
+ARG SENTRY_PROJECT
+# Token de Sentry para subir source maps (opcional, secreto). Solo ARG, a propósito
+# SIN su línea en el ENV de abajo: Docker expone los ARG como variables de entorno a
+# los RUN de esta etapa (`npm run build` lo ve) y no queda en ningún ENV ni en la
+# imagen final, que es otra etapa.
+ARG SENTRY_AUTH_TOKEN
 ARG NEXT_STATIC_GENERATION_MAX_CONCURRENCY
 ARG NEXT_STATIC_GENERATION_MIN_PAGES_PER_WORKER
 ARG NEXT_STATIC_PAGE_GENERATION_TIMEOUT
@@ -110,6 +126,9 @@ ENV WORDPRESS_PUBLIC_URL=$WORDPRESS_PUBLIC_URL \
     SENTRY_DSN=$SENTRY_DSN \
     NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
     NEXT_PUBLIC_SENTRY_REPLAY=$NEXT_PUBLIC_SENTRY_REPLAY \
+    NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=$NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE \
+    SENTRY_ORG=$SENTRY_ORG \
+    SENTRY_PROJECT=$SENTRY_PROJECT \
     NEXT_STATIC_GENERATION_MAX_CONCURRENCY=$NEXT_STATIC_GENERATION_MAX_CONCURRENCY \
     NEXT_STATIC_GENERATION_MIN_PAGES_PER_WORKER=$NEXT_STATIC_GENERATION_MIN_PAGES_PER_WORKER \
     NEXT_STATIC_PAGE_GENERATION_TIMEOUT=$NEXT_STATIC_PAGE_GENERATION_TIMEOUT \

@@ -100,6 +100,8 @@ final class Registry {
             'slug'     => new SlugType(),
             'lines'    => new LinesType(),
             'pairs'    => new PairsType(),
+            // DSN de Sentry: https + clave pública + host + proyecto numérico.
+            'sentry_dsn' => new SentryDsnType(),
             'product_multiselect' => new ProductMultiselectType(),
             'product_fields_list' => new ProductFieldsListType(),
         ];

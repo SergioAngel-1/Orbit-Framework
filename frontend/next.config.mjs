@@ -147,11 +147,15 @@ const catalogAliases = Object.fromEntries(
 );
 
 // ----------------------------------------------------------------------------
-//  DSN público de Sentry para el cliente. Next solo inlinea los accesos
-//  literales a `process.env.NEXT_PUBLIC_*`; si la instancia solo define
-//  `SENTRY_DSN` (como hasta ahora), se reexpone con el nombre público para que
-//  el navegador lo vea. Un DSN NO es un secreto: el SDK de navegador lo publica
-//  por diseño. `NEXT_PUBLIC_SENTRY_DSN` tiene prioridad.
+//  DSN público de Sentry para el cliente (compatibilidad con despliegues que ya
+//  lo hornean). Next solo inlinea los accesos literales a `process.env.NEXT_PUBLIC_*`;
+//  si la instancia solo define `SENTRY_DSN`, se reexpone con el nombre público.
+//  Un DSN NO es un secreto: el SDK de navegador lo publica por diseño.
+//  `NEXT_PUBLIC_SENTRY_DSN` tiene prioridad.
+//
+//  NO es la única vía: el DSN del Control Center llega en tiempo de ejecución por
+//  un `<script>` del layout y el SDK se carga igual, sin reconstruir la imagen.
+//  La variable de entorno, si existe, manda sobre el del CMS.
 // ----------------------------------------------------------------------------
 const publicSentryDsn =
   process.env.NEXT_PUBLIC_SENTRY_DSN || process.env.SENTRY_DSN || "";
@@ -160,19 +164,19 @@ const clientSentryEnv = {
   ...(process.env.NEXT_PUBLIC_SENTRY_REPLAY
     ? { NEXT_PUBLIC_SENTRY_REPLAY: process.env.NEXT_PUBLIC_SENTRY_REPLAY }
     : {}),
+  ...(process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE
+    ? {
+        NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE:
+          process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE,
+      }
+    : {}),
 };
 
-// Sin DSN no hay nada que instrumentar EN EL NAVEGADOR: el SDK de cliente se
-// resuelve a un no-op y no viaja en el build. La condición `browser` deja el
-// SDK real en servidor/edge (ahí no se inicializa sin DSN, pero un despliegue
-// puede activarlo sin reconstruir la imagen).
-const sentryAliases = publicSentryDsn
-  ? {}
-  : {
-      "@sentry/nextjs": {
-        browser: "./src/lib/observability/sentry-noop.ts",
-      },
-    };
+// El SDK de navegador NO se sustituye por un stub cuando no hay DSN de build: el
+// DSN puede llegar del Control Center en tiempo de ejecución. El SDK sigue fuera
+// del JS inicial —`instrumentation-client.ts` solo importa un módulo ligero y el
+// cargador es un import dinámico que se pide cuando hay DSN—, así que una visita
+// sin monitorización no descarga ni un byte de Sentry.
 const turbopackAliases = {
   ...Object.fromEntries(
     OPTIONAL_CATALOGS.map(({ specifier }) => [
@@ -180,13 +184,12 @@ const turbopackAliases = {
       "./src/i18n/messages/es.json",
     ]),
   ),
-  ...sentryAliases,
 };
 
 const nextConfig = withNextIntl({
   // Congeladas en el bundle al construir (ver `clientSentryEnv` arriba).
   env: clientSentryEnv,
-  // Catálogos opcionales y, sin DSN, el stub de Sentry (ver arriba).
+  // Catálogos opcionales (ver arriba).
   ...(Object.keys(turbopackAliases).length > 0
     ? {
         turbopack: { resolveAlias: turbopackAliases },
@@ -316,19 +319,32 @@ const nextConfig = withNextIntl({
 
 let finalConfig = nextConfig;
 
-// Envuelve con Sentry si el SDK está disponible y hay DSN (de servidor o
-// público). El wrap aporta el túnel `/monitoring` y la subida de source maps.
-try {
-  const { withSentryConfig } = await import("@sentry/nextjs");
-  if (process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN) {
+// Source maps: SOLO si el build trae las tres variables de Sentry. `withSentryConfig`
+// sube los mapas y los borra del artefacto (`deleteSourcemapsAfterUpload`) para no
+// servirlos en público; sin ellas el build es idéntico y no avisa. El túnel ya no
+// se crea aquí: `/monitoring` es una ruta propia que funciona en tiempo de ejecución
+// (ver `app/monitoring/route.ts`), porque un túnel generado al construir solo existía
+// si el DSN estaba horneado.
+const sentrySourceMaps =
+  process.env.SENTRY_AUTH_TOKEN &&
+  process.env.SENTRY_ORG &&
+  process.env.SENTRY_PROJECT;
+if (sentrySourceMaps) {
+  try {
+    const { withSentryConfig } = await import("@sentry/nextjs");
     finalConfig = withSentryConfig(nextConfig, {
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      authToken: process.env.SENTRY_AUTH_TOKEN,
       silent: !process.env.CI,
+      // Sin telemetría del plugin hacia Sentry: solo se sube lo que pedimos.
+      telemetry: false,
       widenClientFileUpload: true,
-      tunnelRoute: "/monitoring",
+      sourcemaps: { deleteSourcemapsAfterUpload: true },
     });
+  } catch {
+    // @sentry/nextjs no instalado o no disponible — build sin source maps.
   }
-} catch {
-  // @sentry/nextjs no instalado o no disponible — config sin wrap.
 }
 
 export default finalConfig;

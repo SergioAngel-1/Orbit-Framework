@@ -118,6 +118,7 @@ describe("CONFIG_DEFAULTS", () => {
       "integrations.meta_pixel_id",
       "integrations.tiktok_pixel_id",
       "integrations.hubspot_portal_id",
+      "integrations.sentry_dsn",
       "seo.og_image",
       "seo.return_method",
       "seo.return_fees",

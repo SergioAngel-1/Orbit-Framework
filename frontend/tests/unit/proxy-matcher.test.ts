@@ -28,6 +28,14 @@ describe("matcher del proxy", () => {
     expect(matches("/apple-icon/1")).toBe(false);
   });
 
+  it("no entra en el túnel de Sentry (sin i18n, sesión ni CSRF)", () => {
+    expect(matches("/monitoring")).toBe(false);
+    expect(matches("/monitoring/")).toBe(false);
+    // Una página que solo empieza igual sigue pasando por el proxy.
+    expect(matches("/monitoring-guide")).toBe(true);
+    expect(matches("/en/monitoring")).toBe(true);
+  });
+
   it("sí entra en las páginas (con y sin prefijo de idioma)", () => {
     expect(matches("/")).toBe(true);
     expect(matches("/products")).toBe(true);

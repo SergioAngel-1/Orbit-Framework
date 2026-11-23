@@ -499,6 +499,13 @@ services:
         SENTRY_DSN:                  "${SENTRY_DSN:-}"
         NEXT_PUBLIC_SENTRY_DSN:      "${NEXT_PUBLIC_SENTRY_DSN:-}"
         NEXT_PUBLIC_SENTRY_REPLAY:   "${NEXT_PUBLIC_SENTRY_REPLAY:-}"
+        NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: "${NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE:-}"
+        # Source maps a Sentry (opcional): con las tres se suben y se borran del
+        # build. El token es secreto: solo en el `.env` del servidor de build, nunca
+        # en el Control Center ni en el bundle.
+        SENTRY_ORG:                  "${SENTRY_ORG:-}"
+        SENTRY_PROJECT:              "${SENTRY_PROJECT:-}"
+        SENTRY_AUTH_TOKEN:           "${SENTRY_AUTH_TOKEN:-}"
         # Paciencia y ritmo del prerender SOLO en el build (con WordPress cargado por
         # el propio build, los defaults se quedan cortos). Vacíos = defaults.
         GRAPHQL_TIMEOUT_MS:          "${BUILD_GRAPHQL_TIMEOUT_MS:-}"
@@ -546,6 +553,11 @@ services:
       WC_WEBHOOK_SECRET:                "${WC_WEBHOOK_SECRET}"
       REDIS_URL:                        "redis://redis:6379"
       HWE_REVALIDATION_SECRET:          "${HWE_REVALIDATION_SECRET}"
+      # Sentry del servidor: opcional y en tiempo de ejecución. Vacío = se usa el DSN
+      # del Control Center (Integraciones). Con valor, manda sobre el del panel.
+      SENTRY_DSN:                       "${SENTRY_DSN:-}"
+      # Trazas de rendimiento del servidor (0–1). Vacío = 0: solo errores.
+      SENTRY_TRACES_SAMPLE_RATE:        "${SENTRY_TRACES_SAMPLE_RATE:-}"
       # Guarda de staging: `true` saca el sitio de los buscadores (robots.txt y
       # X-Robots-Tag, en ejecución) sin tocar el Control Center. Vacía en producción.
       HWE_NOINDEX:                      "${HWE_NOINDEX:-}"

@@ -427,6 +427,11 @@ final class PanelMap {
                         'intro' => __('Cuánto tiempo se guarda la prueba de lo que aceptó cada visitante.', 'hwe'),
                         'paths' => ['integrations.consent_retention_years'],
                     ],
+                    [
+                        'title' => __('Monitorización de errores', 'hwe'),
+                        'intro' => __('Errores del navegador y del servidor en Sentry. Sin DSN no se envía nada y no hace falta reconstruir la imagen para activarlo.', 'hwe'),
+                        'paths' => ['integrations.sentry_dsn'],
+                    ],
                 ],
             ],
 

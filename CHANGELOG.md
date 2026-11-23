@@ -6,6 +6,40 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Added
+- **Observabilidad · Sentry configurable desde HWE Control Center, sin reconstruir.** Nuevo campo
+  `integrations.sentry_dsn` (Servicios y privacidad → Monitorización de errores), público como `meta_pixel_id`
+  y en el contrato (`contract/config.schema.json`, tipo `sentry_dsn`). Al guardarlo empiezan a llegar a Sentry los
+  errores del navegador y del servidor Next; vaciarlo los apaga. Solo se guarda un DSN bien formado con host
+  `sentry.io` o un subdominio (un valor inválido conserva el anterior y el panel explica por qué); un Sentry
+  autoalojado va por `SENTRY_DSN`, que manda sobre el panel. El navegador recibe el DSN en tiempo de ejecución por un
+  canal de núcleo, `GET /monitoring` (solo `{"dsn": …}`, `Cache-Control: public, max-age=60`, sin cookies), que pide
+  una vez por carga de página en su camino diferido. **Las instancias existentes no tienen que tocar su layout**;
+  opcionalmente pueden ahorrarse esa petición con el bloque de datos de núcleo
+  `<SentryRuntimeConfig />` (`components/ui/sentry-runtime-config.tsx`) en su `<head>`, que el starter ya incluye
+  (`docs/UPGRADE.md` §3.13). El servidor lo toma de cada lectura de la config y, al arrancar, lo pide en segundo
+  plano con 2 s de timeout y reintenta como mucho una vez por minuto. Cambiar de proyecto con el proceso en marcha
+  pausa los envíos del servidor hasta reiniciarlo (`docs/OBSERVABILITY.md` §2.1).
+- **Túnel propio `/monitoring`**, siempre presente e inerte (204) sin DSN: solo acepta envelopes del proyecto
+  configurado (mismo host y proyecto), con tope de 512 KiB y 60 envíos por IP y minuto, y reenvía a la ingesta de
+  ese DSN sin la IP, las cookies ni la autenticación del visitante. Fuera del matcher de `proxy.ts`; la CSP no cambia
+  (`connect-src 'self'`).
+- **Source maps opcionales:** con `SENTRY_ORG`, `SENTRY_PROJECT` y `SENTRY_AUTH_TOKEN` en el build se suben y se
+  borran del artefacto. Nuevos build args opcionales en `frontend/Dockerfile` y `docker-compose.prod.yml` (el token
+  es un `ARG` sin `ENV`); `SENTRY_DSN` y `SENTRY_TRACES_SAMPLE_RATE` pasan también al entorno del contenedor.
+
+### Changed
+- **Sentry, privacidad por defecto (sin consentimiento de cookies).** Filtro común en `beforeSend`,
+  `beforeSendTransaction` y `beforeBreadcrumb` (navegador, servidor y edge): sin usuario, sin cookies ni cabeceras,
+  sin query string ni fragmento en ninguna URL, y correos, teléfonos y valores tipo token redactados.
+  `sendDefaultPii: false`, trazas a 0 salvo `SENTRY_TRACES_SAMPLE_RATE` / `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`
+  (antes 0,1 en producción), `browserTracingIntegration` con `linkPreviousTrace: "off"` y Replay opt-in: el SDK no
+  escribe cookies ni almacenamiento. Sentry no entra en los servicios con consentimiento (es monitorización técnica).
+- **`@sentry/nextjs` ya no se sustituye por un stub en el navegador sin DSN de build** (se borra `sentry-noop.ts`):
+  el DSN puede llegar del panel. El SDK sigue fuera del JS inicial (chunk aparte, solo se pide con DSN); el JS
+  inicial de `/` pasa de 229,5 a 231,3 kB gz por el filtro y el arranque. `withSentryConfig` solo envuelve la config
+  cuando hay credenciales de source maps (ya no crea el túnel).
+
 ## [2.12.0] — 2026-11-19
 
 WordPress usa la extensión nativa PhpRedis 6.3.0 para Redis Object Cache en vez de Predis (PHP puro), que costaba

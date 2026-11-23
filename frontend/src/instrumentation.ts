@@ -8,7 +8,9 @@
 //    natural para reenviarlos a Sentry/Datadog.
 //
 //  Mantener este archivo sin dependencias pesadas: el logger es server-only y
-//  el SDK de errores se cablea aquí cuando el cliente lo configure (SENTRY_DSN).
+//  el SDK de errores se cablea aquí. El DSN de Sentry sale de `SENTRY_DSN` o,
+//  si no existe, del Control Center (`integrations.sentry_dsn`); ver
+//  `sentry.server.config.ts` y `lib/observability/sentry-server-dsn.ts`.
 // ============================================================================
 
 export async function register() {
@@ -53,14 +55,17 @@ export async function onRequestError(
     },
     "Error no controlado en una petición",
   );
-  if (process.env.SENTRY_DSN) {
-    try {
+  // El primer error es un buen momento para reintentar el DSN del CMS si al
+  // arrancar no llegó (como mucho una vez por minuto; ver `sentry-server-dsn.ts`).
+  try {
+    const { ensureServerSentry } = await import("../sentry.server.config");
+    if (await ensureServerSentry()) {
       const Sentry = await import("@sentry/nextjs");
       Sentry.captureException(error, {
         extra: { path: request?.path, method: request?.method },
       });
-    } catch {
-      // Si Sentry falla, no bloquear la respuesta.
     }
+  } catch {
+    // Si Sentry falla, no bloquear la respuesta.
   }
 }
