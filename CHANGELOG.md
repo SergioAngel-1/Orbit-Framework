@@ -6,6 +6,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.13.1] — 2026-11-23
+
+### Fixed
+- **Observabilidad · DSN de Sentry con ids largos.** El campo del Control Center y el parser del frontend aceptaban ids de proyecto de hasta 12 cifras y sentry.io ya los da de 16: un DSN real se descartaba como inválido. Ahora se admiten hasta 20.
+
 ## [2.13.0] — 2026-11-23
 
 Sentry se activa pegando el DSN en HWE Control Center (Servicios y privacidad → Monitorización de errores), sin reconstruir: el navegador lo recibe en tiempo de ejecución por `GET /monitoring` (o el bloque opcional `<SentryRuntimeConfig />`) y envía por el túnel propio `/monitoring`, y el servidor Next lo lee de la config sin bloquear el arranque. Privacidad por defecto: sin cookies ni almacenamiento del navegador, sin IP ni datos de usuario y con un filtro de URLs, correos, teléfonos y tokens. Las instancias existentes no tienen que tocar su layout (UPGRADE §3.13). Contrato: campo nuevo `integrations.sentry_dsn` (tipo `sentry_dsn`).
