@@ -6,6 +6,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.13.2] — 2026-12-02
+
+Une la línea 2.13 con los parches de seguridad de la v2.12.1 (bloque [2.12.1], más abajo): `cross-spawn`,
+`glob`, `minimatch` y `terser` en el frontend, y WooCommerce 11.3.0 y WPGraphQL 2.27.1 en `setup.sh`. Añade el
+permiso de medición por servicio en el pedido y corrige el procedimiento para subir plugins en una instancia ya
+desplegada. Sin cambios incompatibles ni de contrato. **Al actualizar:** los plugins de una instancia ya
+desplegada se suben en el servidor y se termina con `wp wc update` (`docs/UPGRADE.md` §3 y §3.14).
+
 ### Added
 - **Medición · Permiso por servicio de servidor en el pedido.** El pedido pasa a guardar el permiso
   de medición **por servicio de servidor y con su base**, no un `consent` binario, y la Conversions
