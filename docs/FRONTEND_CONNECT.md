@@ -823,10 +823,37 @@ comprueba en `frontend/tests/e2e/modules-off.spec.ts`.
   por WhatsApp no. El navegador y la Conversions API comparten `event_id = purchase_<pedido>`
   y Meta la cuenta una vez.
 - **Conversions API** (servidor): `sendPurchaseToMeta` tras el webhook de pago verificado. Solo
-  con el consentimiento que el pedido guardó al crearse (`_hwe_tracking_consent`, más cookies
-  `_fbp`/`_fbc`, IP, navegador y URL de «gracias» solo si aceptó). Token y código de prueba por
+  con **permiso de medición para `meta`** guardado en el pedido al crearse, y solo entonces las
+  cookies `_fbp`/`_fbc`, la IP, el navegador y la URL de «gracias». Token y código de prueba por
   el canal interno `hwe/v1/integrations/meta-capi`; correo y teléfono van con SHA-256; una vez
   por pedido (`_hwe_meta_capi_purchase_sent`).
+- **Permiso de medición por servicio** (contrato del pedido): el checkout acepta en `tracking` un
+  campo opcional `permissions` (hoy solo `{ meta }`), con **base** `opt_in` (la persona aceptó) o
+  `opt_out_default` (sin decisión, bajo un modelo opt-out). `consent` y `locale` no cambian. El
+  pedido guarda `_hwe_tracking_permissions` (JSON acotado con lista blanca de servicios y bases)
+  cuando llega el campo; `_hwe_tracking_consent` sigue siendo `accepted`/`declined` por `consent`
+  (un permiso solo publicitario sin aceptación general vale `declined`). Al leer, sin el meta nuevo
+  se deriva del antiguo (`accepted` → `meta: opt_in`); un valor corrupto o un servicio/base
+  desconocidos cuentan como **sin permiso**.
+  - **Qué base declara la instancia:** si la persona **aceptó**, la instancia declara `opt_in`;
+    `opt_out_default` es **solo** para quien **no ha decidido** (modelo opt-out por jurisdicción,
+    activo hasta que lo rechace). No son intercambiables: un «Aceptar» no se declara como
+    `opt_out_default`.
+  - **El núcleo es opt-in estricto por defecto:** sin `permissions`, todo se comporta como siempre.
+    La base `opt_out_default` **solo** la honra el servidor si la instancia la habilita
+    expresamente (variable de entorno `HWE_TRACKING_OPT_OUT_DEFAULT`; en Docker se pasa al
+    contenedor del frontend con esa misma clave, ver `docker-compose*.yml` y `.env*.example`). Con
+    el interruptor **apagado**, un `opt_out_default` recibido cuenta como **sin permiso aunque
+    `consent` sea `true`** (la base del permiso manda; una aceptación general se declara `opt_in`,
+    que sí se honra). La instancia es responsable de qué base declara y del marco legal que la
+    permite.
+  - **Base `opt_in`:** el flujo de siempre (con comprobante del registro, un `declined` posterior
+    lo impide; `unavailable` no envía). **Base `opt_out_default`:** sin comprobante se envía; con
+    comprobante, un `declined` posterior gana y `unavailable` no envía.
+  - **Limitación:** con `opt_out_default` y **sin** comprobante del registro de consentimientos, un
+    rechazo hecho entre el checkout y el envío no se puede verificar. La mitigación es de la
+    instancia: registrar un comprobante (cookie `hwe_consent`, módulo `consent-log`) antes del
+    checkout, para que la decisión vigente se compruebe antes de enviar.
 - **Formularios y HubSpot:** todo `<form>` lleva `data-hs-do-not-collect` salvo los que deben
   llegar al CRM (contacto); un test lo impone.
 - **CSP:** `CSP_ANALYTICS_PROVIDERS` (lista o `none`) estrecha los hosts autorizados; por defecto

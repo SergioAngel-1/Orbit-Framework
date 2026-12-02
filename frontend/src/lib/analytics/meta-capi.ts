@@ -11,7 +11,9 @@ import { latestConsentDecision } from "./consent-ledger";
 import { getMetaCapiCredentials } from "./meta-capi-credentials";
 import {
   ORDER_TRACKING_META,
+  optOutDefaultEnabled,
   readOrderTracking,
+  serverTrackingPermission,
   type OrderTrackingContext,
 } from "./order-tracking";
 import { countsAsPurchase } from "./purchase";
@@ -169,10 +171,14 @@ export async function sendPurchaseToMeta(order: WooOrder): Promise<PurchaseSendR
     if (!countsAsPurchase(order)) return "not_a_purchase";
     if (alreadySent(order)) return "already_sent";
     const tracking = readOrderTracking(order.meta_data);
-    if (!tracking.consent) {
+    // ¿Hay permiso para `meta`? Sin el campo nuevo se deriva del `consent`
+    // (pedidos de siempre); con él, respeta la base y el interruptor del
+    // servidor (`opt_out_default` solo si la instancia lo habilita).
+    const basis = serverTrackingPermission(tracking, "meta", optOutDefaultEnabled());
+    if (!basis) {
       logger.info(
         { event: "analytics.meta_capi.no_consent", ...log },
-        "Compra sin consentimiento: no se envía a Meta",
+        "Compra sin permiso de medición: no se envía a Meta",
       );
       return "no_consent";
     }
@@ -184,12 +190,14 @@ export async function sendPurchaseToMeta(order: WooOrder): Promise<PurchaseSendR
     const pixelId = sanitizeTrackingIds(config.integrations).meta_pixel_id;
     if (!pixelId || !credentials.accessToken) return "not_configured";
 
-    // El «Aceptar» del pedido es el del momento del checkout. Con un pago en
+    // El permiso del pedido es el del momento del checkout. Con un pago en
     // línea la confirmación llega minutos u horas después, y entre medias la
-    // persona pudo retirarlo en ese dispositivo: manda la última decisión del
-    // registro. Si no se puede comprobar, no se envía (es la prueba de un
-    // consentimiento, no un dato que se pueda suponer). Pedidos sin comprobante
-    // (anteriores al campo, sin cookie o sin el módulo) siguen con el del pedido.
+    // persona pudo decidir en ese dispositivo: manda la última decisión del
+    // registro. Un rechazo registrado después siempre gana, con cualquier base
+    // (`opt_in` u `opt_out_default`). Si no se puede comprobar, no se envía (es
+    // la prueba de un permiso, no un dato que se pueda suponer). Sin comprobante
+    // (anterior al campo, sin cookie o sin el módulo, o un `opt_out_default` sin
+    // registrar) se envía con el permiso del pedido.
     if (tracking.consentReceipt) {
       const latest = await latestConsentDecision(tracking.consentReceipt);
       if (latest.status === "unavailable") {
@@ -287,6 +295,7 @@ export async function sendPurchaseToMeta(order: WooOrder): Promise<PurchaseSendR
       {
         event: "analytics.meta_capi.sent",
         ...log,
+        basis,
         eventId: event.event_id,
         eventsReceived: body?.events_received ?? null,
         fbtraceId: body?.fbtrace_id ?? null,

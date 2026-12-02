@@ -6,6 +6,29 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Added
+- **Medición · Permiso por servicio de servidor en el pedido.** El pedido pasa a guardar el permiso
+  de medición **por servicio de servidor y con su base**, no un `consent` binario, y la Conversions
+  API de Meta lo respeta. El checkout acepta en `tracking` un campo opcional `permissions` (hoy solo
+  `{ meta }`) con base `opt_in` (la persona aceptó) u `opt_out_default` (sin decisión, bajo un modelo
+  opt-out declarado por la instancia); `consent` y `locale` no cambian. El pedido guarda
+  `_hwe_tracking_permissions` (JSON acotado con lista blanca de servicios y bases) cuando llega el
+  campo, y `_hwe_tracking_consent` sigue siendo `accepted`/`declined` por `consent` (un permiso solo
+  publicitario sin aceptación general vale `declined`). Al leer, sin el meta nuevo se deriva del
+  antiguo (`accepted` → `meta: opt_in`); un valor corrupto o un servicio/base desconocidos cuentan
+  como sin permiso.
+- **El núcleo sigue siendo opt-in estricto por defecto:** sin `permissions`, el comportamiento es
+  idéntico al anterior. La base `opt_out_default` solo la honra el servidor si la instancia la
+  habilita expresamente con la variable de entorno `HWE_TRACKING_OPT_OUT_DEFAULT` (interruptor del
+  servidor, nunca `NEXT_PUBLIC_`); sin ella, un `opt_out_default` recibido se trata como sin permiso.
+  Con `opt_in` el flujo no cambia; con `opt_out_default` se envía salvo que el registro de
+  consentimientos tenga un rechazo posterior (y no se envía si no se puede comprobar). **La instancia
+  es responsable de qué base declara y del marco legal que la permite**, y de la limitación: con
+  `opt_out_default` y sin comprobante del registro, un rechazo entre el checkout y el envío no se
+  puede verificar; la mitigación es registrar un comprobante antes del checkout
+  (`docs/FRONTEND_CONNECT.md`, sección «Medición»). Sin cambios en el contrato del BFF
+  (`contract/bff.openapi.json`).
+
 ## [2.13.1] — 2026-11-23
 
 ### Fixed

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hasOwnCatalog } from "@/i18n/messages/catalogs";
 import { storeFetch } from "@/lib/woocommerce/store-client";
 import { WooCommerceError, wcFetch } from "@/lib/woocommerce/client";
@@ -556,6 +556,102 @@ describe("contexto de medición del pedido", () => {
     const res = await POST(checkout("hwe_offline"));
 
     expect(res.status).toBe(201);
+  });
+
+  describe("permiso por servicio de servidor (campo nuevo)", () => {
+    const RECEIPT = "3f2b8c1e-9a4d-4c7e-8b1a-2d3e4f5a6b7c";
+
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("con el permiso opt_in guarda el meta de permisos y los datos", async () => {
+      cookieJar.set("_fbp", "fb.1.1727440000000.1234567890");
+
+      await POST(
+        checkout(
+          "hwe_offline",
+          {
+            tracking: { consent: true, locale: "es", permissions: { meta: "opt_in" } },
+          },
+          { "user-agent": "Mozilla/5.0", "x-forwarded-for": "203.0.113.9" },
+        ),
+      );
+
+      expect(trackingMeta()).toMatchObject({
+        _hwe_tracking_consent: "accepted",
+        _hwe_tracking_permissions: '{"meta":"opt_in"}',
+        _hwe_fbp: "fb.1.1727440000000.1234567890",
+        _hwe_client_user_agent: "Mozilla/5.0",
+      });
+    });
+
+    it("sin el campo permissions no escribe el meta nuevo (comportamiento de hoy)", async () => {
+      await POST(
+        checkout("hwe_offline", { tracking: { consent: true, locale: "es" } }),
+      );
+
+      expect(trackingMeta()).not.toHaveProperty("_hwe_tracking_permissions");
+      expect(trackingMeta()._hwe_tracking_consent).toBe("accepted");
+    });
+
+    it("opt_out_default con el interruptor del servidor: guarda datos y comprobante aunque declined", async () => {
+      vi.stubEnv("HWE_TRACKING_OPT_OUT_DEFAULT", "1");
+      cookieJar.set("_fbp", "fb.1.1727440000000.1234567890");
+      cookieJar.set("hwe_consent", RECEIPT);
+
+      await POST(
+        checkout(
+          "hwe_offline",
+          {
+            tracking: {
+              consent: false,
+              locale: "es",
+              permissions: { meta: "opt_out_default" },
+            },
+          },
+          { "user-agent": "Mozilla/5.0" },
+        ),
+      );
+
+      expect(trackingMeta()).toMatchObject({
+        _hwe_tracking_consent: "declined",
+        _hwe_tracking_permissions: '{"meta":"opt_out_default"}',
+        _hwe_fbp: "fb.1.1727440000000.1234567890",
+        _hwe_consent_receipt: RECEIPT,
+      });
+    });
+
+    it("opt_out_default sin el interruptor: sin permiso, solo constancia de declined", async () => {
+      cookieJar.set("_fbp", "fb.1.1727440000000.1234567890");
+
+      await POST(
+        checkout("hwe_offline", {
+          tracking: {
+            consent: false,
+            locale: "es",
+            permissions: { meta: "opt_out_default" },
+          },
+        }),
+      );
+
+      expect(trackingMeta()).toEqual({ _hwe_tracking_consent: "declined" });
+    });
+
+    it("una base o un servicio desconocidos son un 422 (enumeración cerrada)", async () => {
+      const badBasis = await POST(
+        checkout("hwe_offline", {
+          tracking: { consent: true, locale: "es", permissions: { meta: "siempre" } },
+        }),
+      );
+      expect(badBasis.status).toBe(422);
+
+      const badService = await POST(
+        checkout("hwe_offline", {
+          tracking: { consent: true, locale: "es", permissions: { ga4: "opt_in" } },
+        }),
+      );
+      expect(badService.status).toBe(422);
+      expect(orderPosts()).toHaveLength(0);
+    });
   });
 });
 
