@@ -60,6 +60,48 @@
         respond "Not Found" 404
     }
 
+    # Mismo cierre de `/wp-content/*` que en el dominio público (ver el Caddyfile):
+    # sin esto, el `handle` final lo mandaba a Apache, que sirve README, JSON o logs
+    # y ejecuta PHP en `uploads/`. Va dentro de un `route` para conservar el orden y
+    # ANTES de `@static`, que sirve por extensión cualquier ruta (dotfiles y
+    # carpetas privadas de uploads incluidos).
+    handle /wp-content/* {
+        route {
+            @uploads_php path_regexp uploads_php (?i)^/wp-content/uploads/.*\.php(/|$)
+            handle @uploads_php {
+                respond "Not Found" 404
+            }
+            @uploads_private path_regexp uploads_private (?i)^/wp-content/uploads/((.*/)?\.|(wc-logs|woocommerce_uploads|woocommerce_transient_files|wc-imports)(/|$))
+            handle @uploads_private {
+                respond "Not Found" 404
+            }
+            @wp_asset {
+                path *.css *.js *.mjs *.map *.png *.jpg *.jpeg *.gif *.webp *.avif *.svg *.ico *.woff *.woff2 *.ttf *.otf *.eot *.mp4 *.webm *.mp3 *.ogg /wp-content/plugins/woocommerce/sample-data/sample_tax_rates.csv
+                not path_regexp wp_dotfile /\.
+            }
+            handle @wp_asset {
+                root * /var/www/html
+                file_server
+                header >Cache-Control "public, max-age=31536000, stale-while-revalidate=86400"
+                header >X-Frame-Options "SAMEORIGIN"
+            }
+            # Los .php (endpoints de plugins), también con PATH_INFO (`x.php/algo`),
+            # y el resto de la medioteca siguen yendo a Apache, como antes. En
+            # `uploads/` el PATH_INFO ya lo cerró `@uploads_php`.
+            @wp_apache path *.php *.php/* /wp-content/uploads/*
+            handle @wp_apache {
+                header >X-Frame-Options "SAMEORIGIN"
+                header >Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+                header >X-Content-Type-Options "nosniff"
+                header >Referrer-Policy "strict-origin-when-cross-origin"
+                reverse_proxy wordpress:80
+            }
+            handle {
+                respond "Not Found" 404
+            }
+        }
+    }
+
     # Estáticos del panel servidos por CADDY, no por Apache: un wp-admin con la
     # medioteca abierta lanza decenas de peticiones de .js/.css/imágenes, y cada
     # una ocupaba un worker de Apache mientras PHP —el polling del propio panel—

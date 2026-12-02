@@ -6,6 +6,30 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+Endurecimiento de `/wp-content/*` en Caddy. **Al actualizar:** recrear el contenedor `caddy`, volver a copiar
+`caddy/admin.caddy.example` si se usa el panel en su propio host y revisar que no haya `.php` inesperados en
+`uploads/` (`docs/UPGRADE.md` §3.15). Sin cambios de contrato.
+
+### Security
+- **Caddy · El 404 de los `.php` en `uploads/` no se estaba aplicando.** Caddy reordena los `handle` hermanos
+  por longitud de ruta y compilaba `handle /wp-content/*` antes que `@uploads_php` y que
+  `handle /wp-content/uploads/*`, aunque en el fichero fueran después: un `.php` dentro de `uploads/` llegaba a
+  Apache, y la medioteca salía con una hora de caché en vez de un año. Las reglas van ahora en un `route`
+  dentro de un único `handle /wp-content/*`, que conserva el orden escrito. El 404 cubre también `.PHP` y el
+  PATH_INFO (`x.php/algo`), que Apache ejecuta igual.
+- **Caddy · Fuera de `uploads/`, `/wp-content/*` solo publica assets de navegador.** `file_server` servía
+  cualquier fichero que no fuera `.php` (README de plugins, fixtures JSON, `composer.json`, `phpunit.xml.dist`,
+  `debug.log`…). Ahora hay una lista blanca (`css js mjs map png jpg jpeg gif webp avif svg ico woff woff2 ttf
+  otf eot mp4 webm mp3 ogg`, más el CSV de ejemplo que WooCommerce enlaza en el importador de impuestos) y el
+  resto, incluidos los dotfiles y las carpetas, responde **404**. Los `.php` siguen yendo a Apache.
+- **Caddy · Carpetas privadas de `uploads/` cerradas.** `wc-logs/`, `woocommerce_uploads/`,
+  `woocommerce_transient_files/`, `wc-imports/` y los dotfiles responden **404**: WooCommerce las protege con
+  `.htaccess`, que Caddy no lee, así que se servían a quien acertara el nombre. El resto de la medioteca no
+  cambia. Con el método de descarga «Solo redirigir», los productos descargables dejan de bajar: usa «Forzar
+  descargas».
+- **Panel en su propio host.** `caddy/admin.caddy.example` aplica lo mismo; antes mandaba a Apache todo lo que
+  no fuera un estático, `.php` de `uploads/` incluidos.
+
 ## [2.13.2] — 2026-12-02
 
 Une la línea 2.13 con los parches de seguridad de la v2.12.1 (bloque [2.12.1], más abajo): `cross-spawn`,

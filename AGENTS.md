@@ -263,7 +263,9 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
 - **Producción**: `docker-compose.prod.yml` + `Caddyfile` (TLS, HTTP/3). Servicios con
   `security_opt: no-new-privileges`. GraphQL público restringido a POST/OPTIONS en Caddy.
   Caddy sirve `/wp-content/*` desde disco (volumen del núcleo en solo lectura; los `.php` van a
-  Apache); `wp-cron` ejecuta los eventos programados por WP-CLI (`DISABLE_WP_CRON`); el
+  Apache). Fuera de `uploads/` solo publica una lista blanca de assets de navegador y responde 404 al
+  resto; en `uploads/` cierra los `.php`, los dotfiles y las carpetas privadas de WooCommerce (el
+  `route` fija el orden: `docs/DEPLOYMENT.md`, «Qué publica `/wp-content/*`»). `wp-cron` ejecuta los eventos programados por WP-CLI (`DISABLE_WP_CRON`); el
   `Dockerfile` del frontend **congela** `WORDPRESS_PUBLIC_URL` (CSP + `remotePatterns`) y falla
   pronto sin ella. WordPress y el BFF comparten Redis: WordPress usa prefijo + flush selectivo,
   o un `wp cache flush` borraría las listas de revocación. Sitios opcionales de Caddy (panel en

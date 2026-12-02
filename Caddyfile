@@ -179,38 +179,86 @@
     # medioteca del panel. Caddy los sirve del mismo volumen (montado en solo
     # lectura, ver docker-compose.prod.yml), en paralelo y sin tocar PHP.
     #
-    # Los .php bajo wp-content SÍ siguen yendo a Apache: algún plugin los usa como
-    # endpoint, y servirlos como texto plano sería además una fuga de código.
-    #
-    # EXCEPCIÓN: nada de `uploads/`. Ese directorio lo escriben los usuarios y los
-    # plugins; un `.php` que acabe ahí (subida mal validada, plugin comprometido) se
-    # ejecutaría como código. Se responde 404 antes de llegar a Apache.
-    @uploads_php path_regexp uploads_php ^/wp-content/uploads/.*\.php$
-    handle @uploads_php {
-        respond "Not Found" 404
-    }
-
-    # `uploads/` es INMUTABLE (WordPress versiona los nombres: foto-1.png), así que
-    # un año de caché es correcto. El resto de `/wp-content` (CSS/JS de temas y
-    # plugins) puede cambiar sin cambiar de URL: se cachea una hora y se revalida,
-    # o un asset actualizado quedaría obsoleto en los navegadores durante un año.
-    handle /wp-content/uploads/* {
-        root * /var/www/html
-        file_server
-        header >Cache-Control "public, max-age=31536000, stale-while-revalidate=86400"
-        header >X-Frame-Options "SAMEORIGIN"
-    }
-
+    # TODO el reparto va dentro de UN `handle` y de un `route`. Entre `handle`
+    # hermanos Caddy NO respeta el orden escrito: los de una sola ruta se ordenan por
+    # longitud, y con ellos como hermanos `/wp-content/*` se compilaba ANTES que el
+    # 404 de los `.php` de uploads, que quedaba muerto (y con él el año de caché).
+    # `route` conserva el orden: gana la primera regla que casa.
+    # (tests/unit/caddyfile.test.ts comprueba el orden.)
     handle /wp-content/* {
-        @php path *.php
-        handle @php {
-            reverse_proxy wordpress:80
-        }
-        handle {
-            root * /var/www/html
-            file_server
-            header >Cache-Control "public, max-age=3600, must-revalidate"
-            header >X-Frame-Options "SAMEORIGIN"
+        route {
+            # Nada de PHP en `uploads/`: ese directorio lo escriben los usuarios y
+            # los plugins; un `.php` que acabe ahí (subida mal validada, plugin
+            # comprometido) se ejecutaría como código. Se responde 404 antes de
+            # llegar a Apache. `(?i)`: tampoco `.PHP`. `(/|$)`: tampoco por PATH_INFO
+            # (`x.php/algo`), que Apache ejecuta igual.
+            @uploads_php path_regexp uploads_php (?i)^/wp-content/uploads/.*\.php(/|$)
+            handle @uploads_php {
+                respond "Not Found" 404
+            }
+
+            # Dentro de `uploads/` NO hay lista blanca: la medioteca admite PDF,
+            # JSON, ZIP, vídeo… y WooCommerce publica ahí sus feeds
+            # (`product-feeds/`). Solo se cierra lo que no es público: los dotfiles
+            # y las carpetas que WooCommerce protege con `.htaccess` (`deny from
+            # all`), que Caddy no lee: logs, descargables de pago e informes CSV,
+            # ficheros temporales y CSV importados. Con el método de descarga
+            # «Solo redirigir» de WooCommerce los descargables dejan de bajar por
+            # aquí: usa «Forzar descargas» (el valor por defecto).
+            @uploads_private path_regexp uploads_private (?i)^/wp-content/uploads/((.*/)?\.|(wc-logs|woocommerce_uploads|woocommerce_transient_files|wc-imports)(/|$))
+            handle @uploads_private {
+                respond "Not Found" 404
+            }
+
+            # Los .php SÍ siguen yendo a Apache: algún plugin los usa como endpoint,
+            # y servirlos como texto plano sería además una fuga de código. Nada de
+            # `uploads/` entra aquí: aunque la regla de arriba dejara pasar algo, el
+            # bloque siguiente lo sirve como fichero, sin ejecutarlo.
+            @php {
+                path *.php
+                not path /wp-content/uploads/*
+            }
+            handle @php {
+                reverse_proxy wordpress:80
+            }
+
+            # `uploads/` es INMUTABLE (WordPress versiona los nombres: foto-1.png),
+            # así que un año de caché es correcto.
+            @uploads path /wp-content/uploads/*
+            handle @uploads {
+                root * /var/www/html
+                file_server
+                header >Cache-Control "public, max-age=31536000, stale-while-revalidate=86400"
+                header >X-Frame-Options "SAMEORIGIN"
+            }
+
+            # Fuera de uploads, LISTA BLANCA de assets de navegador. En `wp-content`
+            # hay mucho que no lo es: README, `composer.json`, fixtures de tests,
+            # `phpunit.xml.dist`, `debug.log` (hwe-log-manager lo deja en la raíz)…
+            # Las traducciones JSON, los `block.json` y las plantillas `.html` los
+            # lee PHP desde disco, no el navegador. `mp4 webm mp3 ogg`: lo que un
+            # `<video>`/`<audio>` de un tema o plugin puede enlazar. El CSV es el
+            # ejemplo que WooCommerce enlaza en el importador de impuestos: va por
+            # ruta exacta, sin abrir `*.csv`. Un dotfile no es un asset aunque acabe
+            # en `.js`. La copia del host del panel lleva la misma lista.
+            @wp_asset {
+                path *.css *.js *.mjs *.map *.png *.jpg *.jpeg *.gif *.webp *.avif *.svg *.ico *.woff *.woff2 *.ttf *.otf *.eot *.mp4 *.webm *.mp3 *.ogg /wp-content/plugins/woocommerce/sample-data/sample_tax_rates.csv
+                not path_regexp wp_dotfile /\.
+            }
+            # CSS/JS de temas y plugins pueden cambiar sin cambiar de URL: se cachean
+            # una hora y se revalidan, o un asset actualizado quedaría obsoleto en
+            # los navegadores durante un año.
+            handle @wp_asset {
+                root * /var/www/html
+                file_server
+                header >Cache-Control "public, max-age=3600, must-revalidate"
+                header >X-Frame-Options "SAMEORIGIN"
+            }
+
+            # Todo lo demás no se publica.
+            handle {
+                respond "Not Found" 404
+            }
         }
     }
 
