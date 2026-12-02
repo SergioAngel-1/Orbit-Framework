@@ -418,6 +418,9 @@ services:
       HWE_REVALIDATION_SECRET: "${HWE_REVALIDATION_SECRET:-changeme-hwe-revalidation-secret}"
       # Conexión a Redis por la red interna de Docker.
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      # Permiso de medición opt-out por defecto: `true` honra la base `opt_out_default`
+      # del pedido. Vacía = opt-in estricto (para probar el modelo opt-out en local).
+      HWE_TRACKING_OPT_OUT_DEFAULT: "${HWE_TRACKING_OPT_OUT_DEFAULT:-}"
       WATCHPACK_POLLING: "true" # hot-reload fiable en volúmenes montados (Windows/WSL)
     volumes:
       - ./frontend:/app

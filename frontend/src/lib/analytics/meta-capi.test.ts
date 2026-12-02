@@ -343,4 +343,82 @@ describe("sendPurchaseToMeta", () => {
       expect(latestConsentDecisionMock).not.toHaveBeenCalled();
     });
   });
+
+  describe("permiso por servicio (campo nuevo)", () => {
+    const RECEIPT = "3f2b8c1e-9a4d-4c7e-8b1a-2d3e4f5a6b7c";
+
+    /** Pedido con permiso opt_out_default y SIN aceptación general. */
+    const optOut = (extraMeta: { key: string; value: string }[] = []) =>
+      order({
+        meta_data: [
+          { key: "_hwe_tracking_consent", value: "declined" },
+          { key: "_hwe_tracking_permissions", value: '{"meta":"opt_out_default"}' },
+          { key: "_hwe_fbp", value: FBP },
+          { key: "_hwe_client_ip", value: "181.50.1.2" },
+          { key: "_hwe_client_user_agent", value: "Mozilla/5.0" },
+          ...extraMeta,
+        ],
+      });
+
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("opt_out_default sin comprobante y con el interruptor on: envía", async () => {
+      vi.stubEnv("HWE_TRACKING_OPT_OUT_DEFAULT", "1");
+
+      expect(await sendPurchaseToMeta(optOut())).toBe("sent");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(latestConsentDecisionMock).not.toHaveBeenCalled();
+    });
+
+    it("opt_out_default con el interruptor off: sin permiso, no envía", async () => {
+      expect(await sendPurchaseToMeta(optOut())).toBe("no_consent");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("opt_out_default con comprobante retirado: no envía (el rechazo gana)", async () => {
+      vi.stubEnv("HWE_TRACKING_OPT_OUT_DEFAULT", "true");
+      latestConsentDecisionMock.mockResolvedValue({
+        status: "found",
+        decision: "declined",
+      });
+
+      expect(
+        await sendPurchaseToMeta(
+          optOut([{ key: "_hwe_consent_receipt", value: RECEIPT }]),
+        ),
+      ).toBe("no_consent");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("opt_out_default con comprobante no comprobable: no envía ni marca", async () => {
+      vi.stubEnv("HWE_TRACKING_OPT_OUT_DEFAULT", "yes");
+      latestConsentDecisionMock.mockResolvedValue({ status: "unavailable" });
+
+      expect(
+        await sendPurchaseToMeta(
+          optOut([{ key: "_hwe_consent_receipt", value: RECEIPT }]),
+        ),
+      ).toBe("failed");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(wcFetchMock).not.toHaveBeenCalled();
+    });
+
+    it("un pedido antiguo (solo _hwe_tracking_consent) se comporta igual que hoy", async () => {
+      // Sin el meta nuevo, el permiso se deriva del consentimiento aceptado.
+      expect(await sendPurchaseToMeta(order())).toBe("sent");
+    });
+
+    it("permiso solo publicitario explícito opt_in sin aceptación general: envía", async () => {
+      expect(
+        await sendPurchaseToMeta(
+          order({
+            meta_data: [
+              { key: "_hwe_tracking_consent", value: "declined" },
+              { key: "_hwe_tracking_permissions", value: '{"meta":"opt_in"}' },
+            ],
+          }),
+        ),
+      ).toBe("sent");
+    });
+  });
 });

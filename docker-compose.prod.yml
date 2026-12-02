@@ -561,6 +561,9 @@ services:
       # Guarda de staging: `true` saca el sitio de los buscadores (robots.txt y
       # X-Robots-Tag, en ejecución) sin tocar el Control Center. Vacía en producción.
       HWE_NOINDEX:                      "${HWE_NOINDEX:-}"
+      # Permiso de medición opt-out por defecto: `true` honra la base `opt_out_default`
+      # del pedido (modelo opt-out declarado por la instancia). Vacía = opt-in estricto.
+      HWE_TRACKING_OPT_OUT_DEFAULT:     "${HWE_TRACKING_OPT_OUT_DEFAULT:-}"
       # IndexNow (Bing, Yandex…): clave de 8–128 caracteres; vacía = apagado.
       INDEXNOW_KEY:                     "${INDEXNOW_KEY:-}"
       # Sin valor por defecto: producción sin pasarela decidida falla cerrada

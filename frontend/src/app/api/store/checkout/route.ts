@@ -30,8 +30,11 @@ import { routing } from "@/i18n/routing";
 import { checkoutReturnUrl } from "@/lib/checkout/return-url";
 import { CONSENT_RECEIPT_COOKIE } from "@/lib/analytics/consent-record";
 import {
+  effectiveTrackingPermissions,
+  optOutDefaultEnabled,
   orderTrackingMetaData,
   type OrderTrackingContext,
+  type TrackingPermissions,
 } from "@/lib/analytics/order-tracking";
 import {
   isValidIdempotencyKey,
@@ -525,7 +528,7 @@ export async function POST(request: Request) {
               ...(fixOwner ? { customer_id: ownerId } : {}),
               meta_data: [
                 ...(orderIdentity ? orderIdentityMetaData(orderIdentity) : []),
-                ...orderTrackingMetaData(context),
+                ...orderTrackingMetaData(context, optOutDefaultEnabled()),
               ],
             },
           },
@@ -799,20 +802,38 @@ class PaymentMethodUnavailableError extends Error {
 
 /**
  * Lo que necesita la Conversions API para mandar la compra cuando la pasarela
- * la confirme: el consentimiento que declara el navegador y, solo con él, las
- * cookies del píxel, la IP y el navegador del comprador (el pedido lo crea el
- * BFF, así que WooCommerce guarda la IP del servidor, no la suya) y la URL de
- * «gracias» en su idioma.
+ * la confirme: el permiso de medición que declara el navegador y, solo si algún
+ * servicio de servidor lo tiene, las cookies del píxel, la IP y el navegador del
+ * comprador (el pedido lo crea el BFF, así que WooCommerce guarda la IP del
+ * servidor, no la suya), la URL de «gracias» en su idioma y el comprobante del
+ * registro de consentimientos (con cualquier base).
+ *
+ * Por defecto (sin `permissions`) todo se comporta como siempre: solo con
+ * «Aceptar» se guarda el contexto. La base `opt_out_default` solo se honra si la
+ * instancia la habilita en el servidor (`optOutDefaultEnabled`).
  */
 async function trackingContext(
   request: Request,
-  tracking: { consent: boolean; locale: (typeof routing.locales)[number] } | undefined,
+  tracking:
+    | {
+        consent: boolean;
+        locale: (typeof routing.locales)[number];
+        permissions?: TrackingPermissions;
+      }
+    | undefined,
   orderId: number,
 ): Promise<OrderTrackingContext> {
-  if (!tracking?.consent) return { consent: false };
+  if (!tracking) return { consent: false };
+  const base: OrderTrackingContext = {
+    consent: tracking.consent,
+    ...(tracking.permissions ? { permissions: tracking.permissions } : {}),
+  };
+  const hasPermission =
+    Object.keys(effectiveTrackingPermissions(base, optOutDefaultEnabled())).length > 0;
+  if (!hasPermission) return base;
   const [jar, config] = await Promise.all([cookies(), getSiteConfig()]);
   return {
-    consent: true,
+    ...base,
     fbp: jar.get("_fbp")?.value,
     fbc: jar.get("_fbc")?.value,
     ip: getClientIp(request),

@@ -1,6 +1,7 @@
 import { routing } from "@/i18n/routing";
 import { documentInputSchema, termsAcceptedField } from "./identity";
 import { locationSchema } from "./address";
+import { TRACKING_PERMISSION_BASES } from "@/lib/analytics/order-tracking";
 import { z } from "zod";
 
 // ============================================================================
@@ -152,12 +153,21 @@ export const checkoutSchema = z.object({
   /**
    * Medición: lo que declara el navegador sobre el consentimiento y el idioma
    * de la página (para la URL de «gracias» de la Conversions API). Se valida y,
-   * sin `consent`, no se guarda nada más del contexto.
+   * sin permiso, no se guarda nada más del contexto.
+   *
+   * `permissions` (opcional): permiso por servicio de servidor y su base, con
+   * enumeraciones cerradas (hoy solo `meta`). Si no viene, se deriva de
+   * `consent` (opt-in estricto). La base `opt_out_default` solo la honra el
+   * servidor si la instancia la habilita; `consent` y `locale` no cambian.
    */
   tracking: z
     .object({
       consent: z.boolean(),
       locale: z.enum(routing.locales),
+      permissions: z
+        .object({ meta: z.enum(TRACKING_PERMISSION_BASES).optional() })
+        .strict()
+        .optional(),
     })
     .optional(),
   shipping_address: addressSchema.optional(),
