@@ -6,19 +6,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-### Fixed
-- **Verificar email · el token vuelve a la URL tras `router.refresh()`.** `useScrubQueryParams` pasaba
-  `window.history.state` a `replaceState`; esa entrada lleva la marca `__NA` del App Router, que da la
-  llamada por propia y no actualiza su URL canónica. El `router.refresh()` posterior a verificar pedía
-  la URL original y volvía a escribir `?token=…` en la barra (y en lo que leen las analíticas). Ahora
-  pasa `null` y el App Router sincroniza su estado. Era una carrera latente (ya fallaba de forma
-  intermitente antes de la línea 2.13), que en CI hacía fallar el e2e `verificar email con token`.
-
 ## [2.13.2] — 2026-12-02
 
 Une la línea 2.13 con los parches de seguridad de la v2.12.1 (bloque [2.12.1], más abajo): `cross-spawn`,
 `glob`, `minimatch` y `terser` en el frontend, y WooCommerce 11.3.0 y WPGraphQL 2.27.1 en `setup.sh`. Añade el
-permiso de medición por servicio en el pedido y corrige el procedimiento para subir plugins en una instancia ya
+permiso de medición por servicio en el pedido y corrige el token de verificación que volvía a la URL y el procedimiento para subir plugins en una instancia ya
 desplegada. Sin cambios incompatibles ni de contrato. **Al actualizar:** los plugins de una instancia ya
 desplegada se suben en el servidor y se termina con `wp wc update` (`docs/UPGRADE.md` §3 y §3.14).
 
@@ -52,7 +44,12 @@ desplegada se suben en el servidor y se termina con `wp wc update` (`docs/UPGRAD
   borrarla ni instalar la nueva versión y el plugin desaparecía (con WooCommerce, la tienda caída hasta
   restaurar). Ahora se hace con `wpcli --user 0`, respaldo previo de las carpetas, `chown` a `33:33` y
   reinicio de `wordpress` y `wp-cron`, con la restauración escrita por si falla.
-
+- **Verificar email · el token vuelve a la URL tras `router.refresh()`.** `useScrubQueryParams` pasaba
+  `window.history.state` a `replaceState`; esa entrada lleva la marca `__NA` del App Router, que da la
+  llamada por propia y no actualiza su URL canónica. El `router.refresh()` posterior a verificar pedía
+  la URL original y volvía a escribir `?token=…` en la barra (y en lo que leen las analíticas). Ahora
+  pasa `null` y el App Router sincroniza su estado. Era una carrera latente (ya fallaba de forma
+  intermitente antes de la línea 2.13), que en CI hacía fallar el e2e `verificar email con token`.
 ## [2.13.1] — 2026-11-23
 
 ### Fixed
