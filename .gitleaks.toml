@@ -40,4 +40,11 @@ regexes = [
   # no son secretos, son hashes públicos para verificar el binario descargado.
   '''JWT_AUTH_SHA256="[a-f0-9]{64}"''',
   '''WOOGRAPHQL_SHA256="[a-f0-9]{64}"''',
+
+  # Tests de observabilidad (Sentry, v2.13.0): clave de DSN inventada que usan los
+  # tests del parser, la ruta /monitoring y la config del servidor, y la clave de
+  # ejemplo pública de la documentación de Stripe, con prefijo live, que el filtro de
+  # privacidad debe redactar (sentry-privacy.test.ts). Valores exactos, no rutas.
+  '''0123456789abcdef0123456789abcdef''',
+  '''sk_live_4eC39HqLyjWDarjtT1zdp7dc''',
 ]
