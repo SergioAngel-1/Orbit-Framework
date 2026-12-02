@@ -148,10 +148,24 @@ servidor, tras desplegar:
 docker compose -f docker-compose.prod.yml --env-file .env.prod pull caddy db redis
 docker compose -f docker-compose.prod.yml --env-file .env.prod build --pull wordpress wpcli wp-cron backup
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
-docker exec hwe_wp_cron wp --allow-root plugin update woocommerce --version=<fijada>
-docker exec hwe_wp_cron wp --allow-root plugin update wp-graphql --version=<fijada>
+
+# Plugins: como root (ver el aviso de abajo) y devolviendo la propiedad a www-data.
+WPROOT="docker compose -f docker-compose.prod.yml --env-file .env.prod --profile cli run --rm --no-deps -T --user 0"
+$WPROOT --entrypoint sh wpcli -c 'tar czf - -C /var/www/html/wp-content/plugins woocommerce wp-graphql' \
+    > plugins-antes.tar.gz                                    # respaldo de las carpetas
+$WPROOT --entrypoint wp wpcli --allow-root plugin update woocommerce --version=<fijada>
+$WPROOT --entrypoint wp wpcli --allow-root plugin update wp-graphql --version=<fijada>
+$WPROOT --entrypoint sh wpcli -c 'chown -R 33:33 /var/www/html/wp-content/plugins/woocommerce /var/www/html/wp-content/plugins/wp-graphql'
 docker exec hwe_wp_cron wp --allow-root wc update
+docker compose -f docker-compose.prod.yml --env-file .env.prod restart wordpress wp-cron
 ```
+
+**No actualices plugins con `docker exec hwe_wp_cron wp plugin update` ni con `wpcli` sin `--user 0`.**
+Los dos corren como `33:33` y `wp-content/plugins` es de root: WordPress vacía la carpeta del plugin,
+no puede borrarla ni poner la versión nueva («Could not remove the old plugin») y el plugin
+desaparece; con WooCommerce, la tienda se cae. Si te pasa, restaura en el acto:
+`$WPROOT --entrypoint sh wpcli -c 'cd /var/www/html/wp-content/plugins && rm -rf woocommerce wp-graphql && tar xzf - && chown -R 33:33 woocommerce wp-graphql' < plugins-antes.tar.gz`
+y reinicia `wordpress` y `wp-cron` (OPcache no revalida los ficheros).
 
 Las versiones fijadas son las de `backend/scripts/setup.sh`. Comprueba el resultado con
 `docker exec hwe_wordpress php -r 'echo PHP_VERSION;'` y la tabla de `docs/COMPATIBILITY.md`.

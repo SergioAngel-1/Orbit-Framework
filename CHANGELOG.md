@@ -29,6 +29,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   (`docs/FRONTEND_CONNECT.md`, sección «Medición»). Sin cambios en el contrato del BFF
   (`contract/bff.openapi.json`).
 
+### Fixed
+- **Docs · actualizar plugins de una instancia desplegada sin tumbarla.** El procedimiento de
+  `docs/UPGRADE.md` §3 los actualizaba con `docker exec hwe_wp_cron wp plugin update`, que corre como
+  `33:33` sobre un `wp-content/plugins` de root: WordPress vaciaba la carpeta del plugin, no podía
+  borrarla ni instalar la nueva versión y el plugin desaparecía (con WooCommerce, la tienda caída hasta
+  restaurar). Ahora se hace con `wpcli --user 0`, respaldo previo de las carpetas, `chown` a `33:33` y
+  reinicio de `wordpress` y `wp-cron`, con la restauración escrita por si falla.
+
 ## [2.13.1] — 2026-11-23
 
 ### Fixed
