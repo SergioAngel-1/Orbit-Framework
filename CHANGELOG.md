@@ -6,6 +6,19 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Security
+- **Dependencias del frontend · el gate de `npm audit` vuelve a pasar.** Dos avisos publicados el 2026-12-01 lo
+  rompían: `cross-spawn` 7.0.6 (GHSA-ghv9-86vm-4v8m, crítico: inyección de órdenes al lanzar `.bat`/`.cmd`, solo en
+  Windows) y `minimatch` 11.0.3 (GHSA-cf2h-pxjq-68xw, alto: compilación cuadrática con patrones largos, más
+  GHSA-c859-jr93-m5j4 y GHSA-hqmv-qgp3-jx75). Ninguno llegaba a producción: `cross-spawn` solo lo usa `eslint`, y
+  `glob`/`minimatch` solo corren en `next build`, bajo `@sentry/bundler-plugins`, con patrones del propio plugin. Los
+  `overrides` de `frontend/package.json` pasan a `glob` 14.0.6 (GHSA-qxr8-q827-836c), `minimatch` 11.0.8 y
+  `@isaacs/nonrecursive-glob-match` 1.1.0 (la 11.0.8 lo pide así); `cross-spawn` 7.1.0 y `terser` 5.51.3
+  (GHSA-6jpm-p5cq-9q44; solo lo usa el minimizador de webpack y el build es con Turbopack) cambian solo en el lockfile.
+  Son las versiones mínimas que arreglan cada aviso, todas con más de 72 h y del mantenedor de siempre. Sigue abierto
+  `minimatch` 10.2.5 bajo `@typescript-eslint/typescript-estree`: es moderado, solo de desarrollo, y no tiene
+  arreglo en 10.x; se cierra al subir `typescript-eslint`.
+
 ## [2.12.0] — 2026-11-19
 
 WordPress usa la extensión nativa PhpRedis 6.3.0 para Redis Object Cache en vez de Predis (PHP puro), que costaba
