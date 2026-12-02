@@ -18,6 +18,13 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   Son las versiones mínimas que arreglan cada aviso, todas con más de 72 h y del mantenedor de siempre. Sigue abierto
   `minimatch` 10.2.5 bajo `@typescript-eslint/typescript-estree`: es moderado, solo de desarrollo, y no tiene
   arreglo en 10.x; se cierra al subir `typescript-eslint`.
+- **WordPress · WooCommerce 11.3.0 y WPGraphQL 2.27.1.** `backend/scripts/setup.sh` y `docs/COMPATIBILITY.md` dejan
+  WooCommerce 11.2.1 y WPGraphQL 2.25.0. WooCommerce 11.3.0 corrige CVE-2026-125801 (condición de carrera, CVSS 6.5,
+  al alcance de cualquier cliente registrado). WPGraphQL 2.27.1 corrige CVE-2026-109703 (exposición de datos sin
+  autenticar, 5.3) y CVE-2026-123707 (Contributor+, 2.2); `hwe-bff-only` ya cerraba GraphQL a todo lo que no fuera
+  el BFF o las IPs de la integración. Son las versiones mínimas que arreglan cada aviso. Validado en una pila
+  limpia con `verify-modules.sh all` y consultas de catálogo por WooGraphQL 1.0.3. **Al actualizar:** el merge no
+  toca los plugins ya instalados; súbelos en el servidor y ejecuta `wp wc update` (`docs/UPGRADE.md` §3.13).
 
 ## [2.12.0] — 2026-11-19
 

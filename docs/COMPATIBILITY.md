@@ -86,10 +86,10 @@ Solo para las pruebas (`backend/composer.json`); nada de esto llega a producció
 
 | Plugin | Versión fijada | Variable de override | Notas |
 |--------|----------------|----------------------|-------|
-| WooCommerce | `11.2.1` | `WOOCOMMERCE_VERSION` | Tienda, Store API (carrito/checkout), wc/v3 (admin). |
-| WPGraphQL | `2.25.0` | `WPGRAPHQL_VERSION` | Lectura del catálogo/contenido (GraphQL). v2.x (monorepo). |
+| WooCommerce | `11.3.0` | `WOOCOMMERCE_VERSION` | Tienda, Store API (carrito/checkout), wc/v3 (admin). La 11.3.0 corrige CVE-2026-125801 (condición de carrera explotable por cualquier cuenta con rol Subscriber o superior, incluidos los clientes). |
+| WPGraphQL | `2.27.1` | `WPGRAPHQL_VERSION` | Lectura del catálogo/contenido (GraphQL). v2.x (monorepo). La 2.27.1 corrige CVE-2026-109703 y CVE-2026-123707 (exposición de datos); `hwe-bff-only` ya cerraba GraphQL a todo lo que no sea el BFF o las IPs de la integración. |
 | WPGraphQL JWT Authentication | `0.7.2` | — (fijada + checksum SHA256: `JWT_AUTH_SHA256`) | Tokens de sesión; el «user secret» permite `logout-all` (el mu-plugin `hwe-auth` lo hace valer). Última release. |
-| WooGraphQL (wp-graphql-woocommerce) | `1.0.3` | `WOOGRAPHQL_WPORG_VERSION` | Tipos de WooCommerce en GraphQL (compatible con WPGraphQL 2.x). Su cabecera declara «WC tested up to 10.4.3»: la combinación con WooCommerce 11.2.x está validada aquí (`verify-integration.sh`, `verify-modules.sh` y la compra de extremo a extremo de `purchase.spec.ts`). No está en wp.org: se instala del release de GitHub, con SHA-256. |
+| WooGraphQL (wp-graphql-woocommerce) | `1.0.3` | `WOOGRAPHQL_WPORG_VERSION` | Tipos de WooCommerce en GraphQL (compatible con WPGraphQL 2.x). Su cabecera declara «WC tested up to 10.4.3»: la combinación con WooCommerce 11.3.0 y WPGraphQL 2.27.1 está validada aquí con `verify-modules.sh all` (incluye `verify-integration.sh`) y consultas de catálogo por GraphQL sobre la demo; la compra de extremo a extremo de `purchase.spec.ts` se validó por última vez con WooCommerce 11.2.x. No está en wp.org: se instala del release de GitHub, con SHA-256. |
 | WPGraphQL CORS | `2.1.1` | — (fijada + `WPGRAPHQL_CORS_SHA256`) | Opcional; el mu-plugin `headless-config.php` ya cubre CORS. |
 | Redis Object Cache | `2.8.0` | `REDISCACHE_VERSION` | Caché de objetos de WordPress sobre Redis (con prefijo y flush selectivo). |
 

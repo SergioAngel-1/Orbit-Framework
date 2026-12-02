@@ -564,6 +564,17 @@ docker exec <prefijo>_wp_cron wp --allow-root redis status | grep -i client   # 
 - **Modo híbrido** (WordPress nativo): sin la extensión en el PHP del sistema, sigue con Predis; con ella
   (`pecl install redis` o el paquete de la distribución), con PhpRedis.
 
+## 3.13 Parches de seguridad de diciembre de 2026, sin publicar (nota de actualización)
+
+Sin cambios de contrato ni incompatibles. `setup.sh` fija **WooCommerce 11.3.0** (CVE-2026-125801: condición de
+carrera al alcance de cualquier cuenta con rol Subscriber o superior, es decir, de cualquier cliente registrado) y
+**WPGraphQL 2.27.1** (CVE-2026-109703 y CVE-2026-123707: exposición de datos por GraphQL; `hwe-bff-only` ya la
+dejaba fuera del alcance de internet). El merge no cambia los plugins de una instancia ya desplegada: súbelos en
+el servidor con el procedimiento de «Imágenes y plugins de una instancia ya desplegada» (§3), con copia de
+seguridad antes, y termina con `wp --allow-root wc update` para migrar la base de datos de WooCommerce. Las
+dependencias del frontend (`cross-spawn`, `glob`, `minimatch`, `terser`) llegan con la imagen del frontend que
+despliega el CD.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.
