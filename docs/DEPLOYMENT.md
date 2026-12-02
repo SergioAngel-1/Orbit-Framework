@@ -181,13 +181,31 @@ El `Caddyfile` en la raíz del repositorio enruta automáticamente:
 | `/wp-admin/*`, `/wp-login.php` | WordPress (panel de admin) |
 | `/wp-json/*` | WordPress (REST API / webhooks) |
 | `/graphql` | WordPress (GraphQL endpoint) |
-| `/wp-content/*` | WordPress (medios, con caché larga) |
+| `/wp-content/uploads/*` | Caddy desde disco (caché de un año), salvo `.php` y carpetas privadas: 404 |
+| `/wp-content/*` (resto) | Caddy desde disco solo assets de navegador; `.php` a WordPress; lo demás, 404 |
 | Todo lo demás | Next.js (frontend) |
 
 El `Caddyfile` aplica un `request_body max_size 130MB` global para las subidas de la
 medioteca, pero `/api/*` tiene su propio bloque con **1 MB**: son JSON y webhooks, no
 medios. Es una segunda red de seguridad; la aplicación ya responde **413** por encima de
 64 KiB (JSON) o 256 KiB (webhooks) con `lib/api/body.ts`.
+
+### Qué publica `/wp-content/*`
+
+Caddy lee `wp-content` del disco, así que decide él qué es público (no mira los `.htaccess`):
+
+- **Fuera de `uploads/`**, lista blanca: `css js mjs map png jpg jpeg gif webp avif svg ico woff woff2 ttf otf
+  eot mp4 webm mp3 ogg`, más `plugins/woocommerce/sample-data/sample_tax_rates.csv` (enlazado desde wp-admin).
+  Los `.php` van a Apache. Todo lo demás (`.json`, `.txt`, `.md`, `.xml`, `.log`, sin extensión, dotfiles,
+  carpetas) responde **404**.
+- **En `uploads/`** se sirve cualquier tipo de fichero, salvo `.php`, dotfiles, `wc-logs/`,
+  `woocommerce_uploads/`, `woocommerce_transient_files/` y `wc-imports/` (**404**).
+
+Si un plugin o tema necesita que el navegador pida otro tipo de fichero de su carpeta (p. ej. `.json` o
+`.wasm`), ponlo en `uploads/`, sírvelo desde PHP o añade su **ruta exacta** a `@wp_asset` en el `Caddyfile` (y
+en `caddy/conf.d/admin.caddy`). Un plugin que proteja su carpeta de `uploads/` solo con `.htaccess` no queda
+protegido: añádela a `@uploads_private`. Los `route` de esos bloques no son decorativos: entre `handle`
+hermanos Caddy no respeta el orden escrito.
 
 Variables de entorno que consume el `Caddyfile`:
 - `PUBLIC_DOMAIN` — dominio sin protocol (ej. `tienda.mi-dominio.com`).

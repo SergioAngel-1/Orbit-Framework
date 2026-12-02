@@ -26,6 +26,16 @@ público (`WP_CONTENT_URL`), así que el frontend no se reconstruye.
 Añade el host a `HEADLESS_ALLOWED_ORIGINS` solo si algo del panel hace peticiones
 cross-origin al BFF (no es lo habitual).
 
+## Qué publica `/wp-content/*`
+
+Los dos ficheros llevan el mismo cierre (`handle /wp-content/*` con un `route`; detalle en
+`docs/DEPLOYMENT.md`, «Qué publica `/wp-content/*`»): solo assets de navegador fuera de `uploads/`, y **404** a
+`.php`, dotfiles y carpetas privadas dentro. La única diferencia en el host del panel es que la medioteca que no
+es un asset (un PDF, un JSON) y los `.php` de plugins se piden a Apache, como antes.
+
+Si ya habías copiado el ejemplo a `conf.d/admin.caddy`, vuelve a copiarlo tras actualizar: sin ello ese host
+sigue publicando todo.
+
 ## Ficheros raíz de WordPress que responden 404
 
 `Caddyfile` y `caddy/admin.caddy.example` cierran los ficheros raíz de WordPress que

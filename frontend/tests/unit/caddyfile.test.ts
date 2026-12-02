@@ -194,32 +194,6 @@ describe("Caddyfile: endurecimiento de la cara pública", () => {
     expect(code).toContain("handle_errors {");
     expect(code).toMatch(/handle_errors \{[\s\S]*?Cache-Control "no-store"/);
   });
-
-  it("un .php en uploads responde 404 y no llega a Apache", () => {
-    const start = code.indexOf("handle @uploads_php {");
-    const block = code.slice(start, code.indexOf("}", start));
-
-    expect(code).toContain("@uploads_php path_regexp");
-    expect(block).toContain('respond "Not Found" 404');
-    expect(block).not.toContain("reverse_proxy");
-    // Antes del bloque genérico: en Caddy gana el primero que casa.
-    expect(start).toBeGreaterThan(-1);
-    expect(start).toBeLessThan(code.indexOf("handle /wp-content/* {"));
-  });
-
-  it("el año de caché es solo para uploads; el resto de wp-content revalida", () => {
-    const uploadsStart = code.indexOf("handle /wp-content/uploads/* {");
-    const genericStart = code.indexOf("handle /wp-content/* {");
-
-    expect(uploadsStart).toBeGreaterThan(-1);
-    expect(uploadsStart).toBeLessThan(genericStart);
-    const uploads = code.slice(uploadsStart, genericStart);
-    const generic = code.slice(genericStart);
-
-    expect(uploads).toContain("max-age=31536000");
-    expect(generic).not.toContain("max-age=31536000");
-    expect(generic).toContain("max-age=3600, must-revalidate");
-  });
 });
 
 // ============================================================================
@@ -291,7 +265,7 @@ function withoutComments(source: string): string {
 }
 
 describe.each([
-  ["Caddyfile", caddyfile, "handle /wp-content/uploads/* {"],
+  ["Caddyfile", caddyfile, "handle /wp-content/* {"],
   ["caddy/admin.caddy.example", adminCaddy, "handle @static {"],
 ] as const)("%s: ficheros raíz que el núcleo no usa", (_name, source, before) => {
   const body = withoutComments(source);
@@ -367,5 +341,234 @@ describe("Caddyfile: www → apex", () => {
       /^http:\/\/www\.\{\$PUBLIC_DOMAIN:localhost\}, https:\/\/www\.\{\$PUBLIC_DOMAIN:localhost\} \{/,
     );
     expect(block).toContain("redir https://{$PUBLIC_DOMAIN:localhost}{uri} permanent");
+  });
+});
+
+// ============================================================================
+//  `/wp-content/*`: solo estáticos de navegador (lista blanca).
+//
+//  `file_server` servía CUALQUIER fichero que no fuera `.php`: README de plugins,
+//  fixtures JSON, `composer.json`, `phpunit.xml.dist`, `debug.log`… Y el orden
+//  escrito entre `handle` no era el real: Caddy los reordena por longitud de ruta,
+//  así que `/wp-content/*` se compilaba ANTES que el 404 de los `.php` de uploads y
+//  los dos bloques de uploads quedaban muertos (el `.php` llegaba a Apache). Por eso
+//  todo vive dentro de un `route`, que conserva el orden escrito.
+// ============================================================================
+
+/** Bloque que abre `header` (incluida su llave), con llaves anidadas; "" si no existe. */
+function block(source: string, header: string): string {
+  const start = source.indexOf(header);
+  if (start === -1) return "";
+  let depth = 0;
+  for (let i = start + header.length - 1; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    if (source[i] === "}" && --depth === 0) return source.slice(start, i + 1);
+  }
+  return "";
+}
+
+/** Patrón de un matcher `path_regexp <name> <patrón>`, como RegExp de JS. */
+function pathRegexp(source: string, name: string): RegExp {
+  const match = source.match(new RegExp(`path_regexp ${name} (\\S+)`));
+  expect(match, `path_regexp ${name}`).not.toBeNull();
+  const pattern = match![1]!;
+  // RE2 admite `(?i)` en línea; JS lo pide como bandera.
+  return pattern.startsWith("(?i)")
+    ? new RegExp(pattern.slice(4), "i")
+    : new RegExp(pattern);
+}
+
+/** Argumentos de la línea `path …` del matcher con nombre `@name`. */
+function matcherPaths(source: string, name: string): string[] {
+  const line = block(source, `@${name} {`).match(/^\s*path (.+)$/m);
+  expect(line, `línea path de @${name}`).not.toBeNull();
+  return line![1]!.trim().split(/\s+/);
+}
+
+const assetExtensions = [
+  "css",
+  "js",
+  "mjs",
+  "map",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "avif",
+  "svg",
+  "ico",
+  "woff",
+  "woff2",
+  "ttf",
+  "otf",
+  "eot",
+  "mp4",
+  "webm",
+  "mp3",
+  "ogg",
+];
+
+/** El único fichero ajeno a la lista que WooCommerce enlaza desde wp-admin. */
+const taxSampleCsv = "/wp-content/plugins/woocommerce/sample-data/sample_tax_rates.csv";
+
+const allowed = [...assetExtensions.map((ext) => `*.${ext}`), taxSampleCsv];
+
+describe.each([
+  [
+    "Caddyfile",
+    caddyfile,
+    ["uploads_php", "uploads_private", "php", "uploads", "wp_asset"],
+  ],
+  [
+    "caddy/admin.caddy.example",
+    adminCaddy,
+    ["uploads_php", "uploads_private", "wp_asset", "wp_apache"],
+  ],
+] as const)("%s: /wp-content/* solo sirve estáticos", (_name, source, order) => {
+  const body = withoutComments(source);
+  const wpContent = block(body, "handle /wp-content/* {");
+  const route = block(wpContent, "route {");
+
+  it("todo va dentro de un `route`: Caddy no puede reordenar las reglas", () => {
+    expect(wpContent, "falta handle /wp-content/*").not.toBe("");
+    expect(route, "falta el route que fija el orden").not.toBe("");
+    // Un `handle` hermano para uploads se compilaría DESPUÉS de este y quedaría muerto.
+    expect(body).not.toContain("handle /wp-content/uploads");
+  });
+
+  it("evalúa las reglas en este orden y termina en 404", () => {
+    const positions = order.map((name) => route.indexOf(`handle @${name} {`));
+    const fallback = route.indexOf("handle {");
+
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(fallback).toBeGreaterThan(positions.at(-1)!);
+
+    const rest = block(route, "handle {");
+    expect(rest).toContain('respond "Not Found" 404');
+    expect(rest).not.toContain("reverse_proxy");
+    expect(rest).not.toContain("file_server");
+  });
+
+  it("la lista blanca es exactamente la acordada", () => {
+    expect(matcherPaths(route, "wp_asset").sort()).toEqual([...allowed].sort());
+    const asset = block(route, "handle @wp_asset {");
+    expect(asset).toContain("file_server");
+    expect(asset).toContain('header >X-Frame-Options "SAMEORIGIN"');
+  });
+
+  it("un dotfile con extensión permitida no es un asset", () => {
+    expect(block(route, "@wp_asset {")).toContain("not path_regexp wp_dotfile ");
+    const dotfile = pathRegexp(route, "wp_dotfile");
+
+    expect(dotfile.test("/wp-content/plugins/demo/.eslintrc.js")).toBe(true);
+    expect(dotfile.test("/wp-content/plugins/demo/.git/x.js")).toBe(true);
+    expect(dotfile.test("/wp-content/plugins/demo/app.min.js")).toBe(false);
+  });
+
+  it("un .php en uploads responde 404 y no llega a Apache", () => {
+    const regexp = pathRegexp(route, "uploads_php");
+    const handle = block(route, "handle @uploads_php {");
+
+    expect(handle).toContain('respond "Not Found" 404');
+    expect(handle).not.toContain("reverse_proxy");
+    expect(regexp.test("/wp-content/uploads/2026/12/x.php")).toBe(true);
+    expect(regexp.test("/wp-content/uploads/x.PHP")).toBe(true);
+    // Apache también ejecuta el fichero por PATH_INFO.
+    expect(regexp.test("/wp-content/uploads/x.php/algo")).toBe(true);
+    expect(regexp.test("/wp-content/plugins/demo/endpoint.php")).toBe(false);
+  });
+
+  it("en uploads, lo que WooCommerce protege con .htaccess responde 404", () => {
+    const regexp = pathRegexp(route, "uploads_private");
+    const handle = block(route, "handle @uploads_private {");
+
+    expect(handle).toContain('respond "Not Found" 404');
+    expect(handle).not.toContain("reverse_proxy");
+    for (const path of [
+      "wc-logs/fatal-errors.log",
+      "woocommerce_uploads/ebook.pdf",
+      "woocommerce_uploads/reports/pedidos.csv",
+      "woocommerce_transient_files/2026-12-02/x",
+      "wc-imports/clientes.csv",
+      "WC-LOGS/x.log",
+      "wc-logs",
+      ".htaccess",
+      "2026/12/.oculto.png",
+    ]) {
+      expect(regexp.test(`/wp-content/uploads/${path}`), path).toBe(true);
+    }
+    // La medioteca y los feeds de producto (públicos a propósito) siguen abiertos.
+    for (const path of [
+      "2026/12/foto.png",
+      "2026/12/ficha.pdf",
+      "product-feeds/feed.json",
+      "wc-logs-publico/a.png",
+      "2026/wc-logs/a.png",
+    ]) {
+      expect(regexp.test(`/wp-content/uploads/${path}`), path).toBe(false);
+    }
+  });
+});
+
+describe("Caddyfile: reparto de /wp-content/*", () => {
+  const route = block(
+    block(withoutComments(caddyfile), "handle /wp-content/* {"),
+    "route {",
+  );
+
+  it("uploads se sirve entero desde disco, con un año de caché", () => {
+    expect(route).toContain("@uploads path /wp-content/uploads/*\n");
+    const uploads = block(route, "handle @uploads {");
+
+    expect(uploads).toContain("file_server");
+    expect(uploads).toContain("max-age=31536000");
+    expect(uploads).toContain('header >X-Frame-Options "SAMEORIGIN"');
+  });
+
+  it("el año de caché es solo para uploads; el resto de wp-content revalida", () => {
+    const asset = block(route, "handle @wp_asset {");
+
+    expect(asset).toContain("max-age=3600, must-revalidate");
+    expect(asset).not.toContain("max-age=31536000");
+  });
+
+  it("los .php fuera de uploads siguen yendo a Apache; nada de uploads llega", () => {
+    const matcher = block(route, "@php {");
+
+    expect(matcher).toMatch(/^\s*path \*\.php$/m);
+    expect(matcher).toMatch(/^\s*not path \/wp-content\/uploads\/\*$/m);
+    expect(block(route, "handle @php {")).toContain("reverse_proxy wordpress:80");
+  });
+});
+
+describe("caddy/admin.caddy.example: reparto de /wp-content/*", () => {
+  const body = withoutComments(adminCaddy);
+  const route = block(block(body, "handle /wp-content/* {"), "route {");
+
+  it("los .php y el resto de uploads siguen yendo a Apache, con sus cabeceras", () => {
+    // `*.php/*` es el PATH_INFO (`plugins/demo/x.php/foo`). Con `*` en los dos extremos
+    // Caddy busca la subcadena; en `/wp-content/*.php/*` el `*` central no cruza `/` y
+    // solo casaría un `.php` colgado directamente de `wp-content`.
+    expect(route).toContain("@wp_apache path *.php *.php/* /wp-content/uploads/*\n");
+    const apache = block(route, "handle @wp_apache {");
+
+    expect(apache).toContain("reverse_proxy wordpress:80");
+    for (const header of [
+      "X-Frame-Options",
+      "Strict-Transport-Security",
+      "X-Content-Type-Options",
+      "Referrer-Policy",
+    ]) {
+      expect(apache).toContain(`header >${header} `);
+    }
+  });
+
+  it("va antes de @static, que sirve por extensión cualquier ruta", () => {
+    const wpContent = body.indexOf("handle /wp-content/* {");
+
+    expect(wpContent).toBeGreaterThanOrEqual(0);
+    expect(wpContent).toBeLessThan(body.indexOf("handle @static {"));
   });
 });

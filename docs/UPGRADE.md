@@ -623,6 +623,37 @@ seguridad antes, y termina con `wp --allow-root wc update` para migrar la base d
 dependencias del frontend (`cross-spawn`, `glob`, `minimatch`, `terser`) llegan con la imagen del frontend que
 despliega el CD.
 
+## 3.15 `/wp-content/*` solo publica estáticos, sin publicar (nota de actualización)
+
+Sin cambios de contrato. Cambian el `Caddyfile` y `caddy/admin.caddy.example` (qué se publica:
+`docs/DEPLOYMENT.md`, «Qué publica `/wp-content/*`»). Además corrige que el 404 de los `.php` de `uploads/` **no
+se estaba aplicando**. En el servidor, tras desplegar:
+
+```bash
+# Si usas el panel en su propio host: tu copia no se actualiza sola (si la personalizaste, fusiona el bloque).
+cp caddy/admin.caddy.example caddy/conf.d/admin.caddy
+
+# Recrear, no solo recargar: el Caddyfile se monta como fichero suelto y, al sustituirlo `git pull`,
+# el contenedor puede seguir viendo el anterior.
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --force-recreate caddy
+
+# Comprobación
+curl -sI https://<dominio>/wp-content/plugins/woocommerce/readme.txt                            # 404
+curl -sI https://<dominio>/wp-content/plugins/woocommerce/assets/images/placeholder-attachment.webp  # 200
+curl -sI https://<dominio>/wp-content/uploads/woocommerce-placeholder.webp                      # max-age=31536000
+
+# El 404 de uploads no estaba activo: revisa que no haya PHP que no esperas.
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec wordpress \
+    find /var/www/html/wp-content/uploads -iname '*.php'
+```
+
+- Un `index.php` vacío lo crean varios plugins; revisa su contenido y cualquier otro `.php`.
+- Lo que antes era público (p. ej. un `debug.log` en la raíz de `wp-content`) dalo por leído: si contenía
+  secretos, rótalos.
+- **Plugins o temas de la instancia** que pidan desde el navegador ficheros fuera de la lista blanca (`.json`,
+  `.wasm`, `.txt`, `.html`…) reciben ahora 404: revisa la consola y la pestaña de red.
+- WooCommerce → método de descarga «Solo redirigir»: deja de funcionar; usa «Forzar descargas».
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.
