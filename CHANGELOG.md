@@ -6,6 +6,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Fixed
+- **Verificar email · el token vuelve a la URL tras `router.refresh()`.** `useScrubQueryParams` pasaba
+  `window.history.state` a `replaceState`; esa entrada lleva la marca `__NA` del App Router, que da la
+  llamada por propia y no actualiza su URL canónica. El `router.refresh()` posterior a verificar pedía
+  la URL original y volvía a escribir `?token=…` en la barra (y en lo que leen las analíticas). Ahora
+  pasa `null` y el App Router sincroniza su estado. Era una carrera latente (ya fallaba de forma
+  intermitente antes de la línea 2.13), que en CI hacía fallar el e2e `verificar email con token`.
+
 ## [2.13.2] — 2026-12-02
 
 Une la línea 2.13 con los parches de seguridad de la v2.12.1 (bloque [2.12.1], más abajo): `cross-spawn`,
