@@ -6,6 +6,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.12.1] — 2026-12-02
+
+Parches de seguridad, sin cambios de contrato. El gate de `npm audit` vuelve a pasar: `cross-spawn`, `glob`,
+`minimatch` y `terser` suben a las versiones mínimas que arreglan los avisos del 2026-12-01 (ninguno llegaba al
+runtime: son de `eslint` y del build). `setup.sh` fija WooCommerce 11.3.0 y WPGraphQL 2.27.1. **Al actualizar:**
+el frontend llega con su imagen; los plugins de una instancia ya desplegada hay que subirlos en el servidor y
+ejecutar `wp wc update` (`docs/UPGRADE.md` §3.13).
+
 ### Security
 - **Dependencias del frontend · el gate de `npm audit` vuelve a pasar.** Dos avisos publicados el 2026-12-01 lo
   rompían: `cross-spawn` 7.0.6 (GHSA-ghv9-86vm-4v8m, crítico: inyección de órdenes al lanzar `.bat`/`.cmd`, solo en

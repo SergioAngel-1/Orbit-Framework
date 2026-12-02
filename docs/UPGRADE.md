@@ -564,7 +564,7 @@ docker exec <prefijo>_wp_cron wp --allow-root redis status | grep -i client   # 
 - **Modo híbrido** (WordPress nativo): sin la extensión en el PHP del sistema, sigue con Predis; con ella
   (`pecl install redis` o el paquete de la distribución), con PhpRedis.
 
-## 3.13 Parches de seguridad de diciembre de 2026, sin publicar (nota de actualización)
+## 3.13 v2.12.0 → v2.12.1: parches de seguridad de diciembre de 2026 (nota de actualización)
 
 Sin cambios de contrato ni incompatibles. `setup.sh` fija **WooCommerce 11.3.0** (CVE-2026-125801: condición de
 carrera al alcance de cualquier cuenta con rol Subscriber o superior, es decir, de cualquier cliente registrado) y
