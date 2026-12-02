@@ -76,6 +76,34 @@ Sentry se activa pegando el DSN en HWE Control Center (Servicios y privacidad �
   inicial de `/` pasa de 229,5 a 231,3 kB gz por el filtro y el arranque. `withSentryConfig` solo envuelve la config
   cuando hay credenciales de source maps (ya no crea el túnel).
 
+## [2.12.1] — 2026-12-02
+
+Parches de seguridad, sin cambios de contrato. El gate de `npm audit` vuelve a pasar: `cross-spawn`, `glob`,
+`minimatch` y `terser` suben a las versiones mínimas que arreglan los avisos del 2026-12-01 (ninguno llegaba al
+runtime: son de `eslint` y del build). `setup.sh` fija WooCommerce 11.3.0 y WPGraphQL 2.27.1. **Al actualizar:**
+el frontend llega con su imagen; los plugins de una instancia ya desplegada hay que subirlos en el servidor y
+ejecutar `wp wc update` (`docs/UPGRADE.md` §3.14).
+
+### Security
+- **Dependencias del frontend · el gate de `npm audit` vuelve a pasar.** Dos avisos publicados el 2026-12-01 lo
+  rompían: `cross-spawn` 7.0.6 (GHSA-ghv9-86vm-4v8m, crítico: inyección de órdenes al lanzar `.bat`/`.cmd`, solo en
+  Windows) y `minimatch` 11.0.3 (GHSA-cf2h-pxjq-68xw, alto: compilación cuadrática con patrones largos, más
+  GHSA-c859-jr93-m5j4 y GHSA-hqmv-qgp3-jx75). Ninguno llegaba a producción: `cross-spawn` solo lo usa `eslint`, y
+  `glob`/`minimatch` solo corren en `next build`, bajo `@sentry/bundler-plugins`, con patrones del propio plugin. Los
+  `overrides` de `frontend/package.json` pasan a `glob` 14.0.6 (GHSA-qxr8-q827-836c), `minimatch` 11.0.8 y
+  `@isaacs/nonrecursive-glob-match` 1.1.0 (la 11.0.8 lo pide así); `cross-spawn` 7.1.0 y `terser` 5.51.3
+  (GHSA-6jpm-p5cq-9q44; solo lo usa el minimizador de webpack y el build es con Turbopack) cambian solo en el lockfile.
+  Son las versiones mínimas que arreglan cada aviso, todas con más de 72 h y del mantenedor de siempre. Sigue abierto
+  `minimatch` 10.2.5 bajo `@typescript-eslint/typescript-estree`: es moderado, solo de desarrollo, y no tiene
+  arreglo en 10.x; se cierra al subir `typescript-eslint`.
+- **WordPress · WooCommerce 11.3.0 y WPGraphQL 2.27.1.** `backend/scripts/setup.sh` y `docs/COMPATIBILITY.md` dejan
+  WooCommerce 11.2.1 y WPGraphQL 2.25.0. WooCommerce 11.3.0 corrige CVE-2026-125801 (condición de carrera, CVSS 6.5,
+  al alcance de cualquier cliente registrado). WPGraphQL 2.27.1 corrige CVE-2026-109703 (exposición de datos sin
+  autenticar, 5.3) y CVE-2026-123707 (Contributor+, 2.2); `hwe-bff-only` ya cerraba GraphQL a todo lo que no fuera
+  el BFF o las IPs de la integración. Son las versiones mínimas que arreglan cada aviso. Validado en una pila
+  limpia con `verify-modules.sh all` y consultas de catálogo por WooGraphQL 1.0.3. **Al actualizar:** el merge no
+  toca los plugins ya instalados; súbelos en el servidor y ejecuta `wp wc update` (`docs/UPGRADE.md` §3.14).
+
 ## [2.12.0] — 2026-11-19
 
 WordPress usa la extensión nativa PhpRedis 6.3.0 para Redis Object Cache en vez de Predis (PHP puro), que costaba
