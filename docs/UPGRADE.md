@@ -700,8 +700,11 @@ caducan solas. En un host cerrado, todas las cookies llevan el prefijo `__Host-`
 - la consulta de «más vendidos» añade dos `LEFT JOIN` sobre las metas `_hwe_scope` (sin filas, el
   mismo resultado);
 - el panel muestra la caja «Tienda (ámbito)» en los productos y el campo en categorías, etiquetas y
-  marcas, y la pantalla Usuarios → Accesos (la tabla `{prefix}hwe_access_grants` se crea al abrir el
-  panel);
+  marcas, la caja «Acceso» en los productos y el campo en las categorías, y la pantalla Usuarios →
+  Accesos (las tablas `{prefix}hwe_access_grants` y `{prefix}hwe_access_grant_log`, el historial, se
+  crean al abrir el panel);
+- `hwe-memberships` consulta la ranura `hwe_memberships_product_visible` en la ficha y los precios
+  de socio (sin tiendas ni requisitos, siempre `true`);
 - los feeds de productos de WooCommerce excluyen lo que tenga `_hwe_scope` o `_hwe_access` (sin esas
   metas, nada);
 - el proxy atiende también `/favicon.ico`, `/manifest.webmanifest`, `/icon` y `/apple-icon`, que pasan

@@ -12,6 +12,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 `uploads/` (`docs/UPGRADE.md` §3.15). Sin cambios de contrato.
 
 ### Added
+- **Acceso por concesión, endurecido.** Historial de solicitudes y decisiones con autor obligatorio; campo del
+  requisito en el producto y la categoría (que heredan sus subcategorías); los medios subidos antes del
+  requisito se mueven a la carpeta restringida; ranura `hwe_memberships_product_visible`. Lo oculto tampoco
+  sale por `include`/`post__in`, `wp/v2/media` (también con `_fields`), `wp/v2/product_cat?post=`, el feed,
+  las rutas de membresías ni las lecturas con las claves de WooCommerce.
 - **Correo de una tienda enlazado a su host.** Con `HWE_HOSTS` en WordPress, `hwe_email_frontend_base()` usa
   el primer host de la tienda del pedido; la instancia lo cambia con el filtro `hwe_email_frontend_base`.
 - **Tiendas por host (`HWE_HOSTS`).** Un despliegue sirve varias tiendas, cada una en su host. El proxy
