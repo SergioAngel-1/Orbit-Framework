@@ -156,7 +156,12 @@ function hwe_access_validate_request( array $config, array $input ): array {
 		if ( ! $date || $date->format( 'Y-m-d' ) !== $birth ) {
 			return array( 'ok' => false, 'error' => 'access_birthdate_invalid' );
 		}
-		$age = (int) $date->diff( new DateTimeImmutable( 'today' ) )->y;
+		$today = new DateTimeImmutable( 'today' );
+		// `diff()->y` no tiene signo: una fecha futura daría una edad positiva.
+		if ( $date > $today ) {
+			return array( 'ok' => false, 'error' => 'access_birthdate_invalid' );
+		}
+		$age = (int) $date->diff( $today )->y;
 		if ( $age < 18 ) {
 			return array( 'ok' => false, 'error' => 'access_underage' );
 		}
@@ -173,7 +178,8 @@ function hwe_access_validate_request( array $config, array $input ): array {
 
 /**
  * Registra o renueva la solicitud de un usuario. Aprobación automática si el ámbito la tiene.
- * Una concesión aprobada no se toca; una rechazada o revocada vuelve a pendiente (o aprobada).
+ * Una concesión aprobada no se toca; una rechazada o revocada vuelve a pendiente, nunca a
+ * aprobada sola.
  *
  * @param array<string,mixed> $input
  * @return array{ok:true,grant:array}|array{ok:false,error:string}
@@ -194,7 +200,10 @@ function hwe_access_request( int $user_id, string $scope, array $input ): array 
 	if ( ! $valid['ok'] ) {
 		return $valid;
 	}
-	$status = 'auto' === $config['approval'] ? 'approved' : 'pending';
+	// Quien fue rechazado o revocado vuelve a revisión manual: la aprobación automática no
+	// deshace una decisión del equipo.
+	$decided = null !== $existing && in_array( $existing['status'], array( 'rejected', 'revoked' ), true );
+	$status  = 'auto' === $config['approval'] && ! $decided ? 'approved' : 'pending';
 	hwe_access_write( $user_id, $scope, $status, $valid['data'], '', 0 );
 	hwe_access_forget_cache();
 	$grant = hwe_access_grant_fresh( $user_id, $scope );

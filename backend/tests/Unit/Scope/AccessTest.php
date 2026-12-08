@@ -274,6 +274,26 @@ final class AccessTest extends TestCase
         $this->assertArrayNotHasKey('exclude', $query->query_vars, 'caché de relaciones común: sin filtrar');
     }
 
+    public function testAFutureBirthdateIsInvalid(): void
+    {
+        $config = ['requirement' => 'grant', 'approval' => 'manual', 'fields' => ['birthdate']];
+        $this->assertSame(['ok' => false, 'error' => 'access_birthdate_invalid'], hwe_access_validate_request($config, ['birthdate' => '2100-01-01']));
+    }
+
+    public function testARevokedOrRejectedGrantIsNeverReapprovedAutomatically(): void
+    {
+        $this->options['hwe_access_scopes'] = ['sur' => ['requirement' => 'grant', 'approval' => 'auto', 'fields' => []]];
+        foreach (['revoked', 'rejected'] as $status) {
+            $this->grant(7, 'sur', $status);
+            $result = hwe_access_request(7, 'sur', []);
+            $this->assertTrue($result['ok']);
+            $this->assertSame('pending', $this->db->rows['7|sur']['status'], $status . ': vuelve a revisión manual');
+        }
+        unset($this->db->rows['8|sur']);
+        hwe_access_request(8, 'sur', []);
+        $this->assertSame('approved', $this->db->rows['8|sur']['status'], 'la primera solicitud sí se aprueba sola');
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');
