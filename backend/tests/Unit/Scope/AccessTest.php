@@ -53,6 +53,14 @@ final class AccessTest extends TestCase
             public array $termCandidates = [];
             public array $attachmentCandidates = [];
             public array $log = [];
+            public string $terms = 'wp_terms';
+            /** @var array<string,int> slug de product_cat → term_id (sin filtros) */
+            public array $catSlugs = [];
+
+            public function get_var(string $sql)
+            {
+                return $this->catSlugs[$this->args[0] ?? ''] ?? null;
+            }
 
             public function insert(string $table, array $data): int
             {
@@ -546,6 +554,39 @@ final class AccessTest extends TestCase
         $_SERVER['HTTP_X_HWE_INTERNAL_SECRET'] = self::SECRET;
         $_SERVER['HTTP_X_HWE_ACCESS_USER'] = '7abc';
         $this->assertSame(0, hwe_access_current_user(), 'solo un id');
+    }
+
+    public function testABannerToAHiddenCategoryIsDroppedEvenThoughGetTermByIsFiltered(): void
+    {
+        // `get_term_by` pasa por los filtros de términos: una categoría oculta da false.
+        $this->termMeta[5] = ['_hwe_access' => 'grant'];
+        $this->db->catSlugs = ['restringida' => 5];
+        Functions\when('get_term_by')->justReturn(false);
+        Functions\when('wp_parse_url')->alias(static fn ($u, $c) => parse_url($u, $c));
+        Functions\when('sanitize_title')->returnArg();
+        Functions\when('get_page_by_path')->justReturn(null);
+        $this->bff();
+        $this->assertTrue(hwe_access_link_hidden('/categories/restringida'));
+        $this->assertFalse(hwe_access_link_hidden('/categories/no-existe'));
+    }
+
+    public function testTheTermTreeDoesNotRecurseWhenTheHierarchyCacheIsMissing(): void
+    {
+        // Sin la opción `product_cat_children`, get_term_children() consulta todos los términos,
+        // lo que vuelve a pasar por el filtro de términos y por este árbol.
+        $this->db->termCandidates = [5];
+        $depth = 0;
+        Functions\when('get_term_children')->alias(function (int $id) use (&$depth) {
+            if (++$depth > 3) {
+                throw new \RuntimeException('recursión');
+            }
+            $q = $this->postsQuery([]);
+            $q->query_vars = ['taxonomy' => ['product_cat'], 'get' => 'all', 'fields' => 'id=>parent'];
+            hwe_access_filter_terms($q);
+            return [6];
+        });
+        $this->bff();
+        $this->assertEqualsCanonicalizing([5, 6], hwe_access_restricted_term_tree());
     }
 
     public function testSingleReadsGraphqlAndCart(): void

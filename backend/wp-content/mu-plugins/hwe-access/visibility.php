@@ -180,6 +180,13 @@ function hwe_access_restricted_term_tree(): array {
 	if ( isset( $GLOBALS['hwe_access_term_tree'] ) ) {
 		return $GLOBALS['hwe_access_term_tree'];
 	}
+	// Sin la opción `product_cat_children`, get_term_children() consulta todos los términos, que
+	// vuelven a pasar por el filtro de términos y por aquí: mientras se calcula, sin árbol.
+	static $building = false;
+	if ( $building ) {
+		return array();
+	}
+	$building = true;
 	global $wpdb;
 	$ids = array_map( 'intval', (array) $wpdb->get_col( "SELECT term_id FROM {$wpdb->termmeta} WHERE meta_key IN ('_hwe_access', '_hwe_scope')" ) );
 	$all = $ids;
@@ -189,6 +196,7 @@ function hwe_access_restricted_term_tree(): array {
 			$all = array_merge( $all, array_map( 'intval', $children ) );
 		}
 	}
+	$building                        = false;
 	$GLOBALS['hwe_access_term_tree'] = array_values( array_unique( $all ) );
 	return $GLOBALS['hwe_access_term_tree'];
 }
@@ -463,13 +471,21 @@ function hwe_access_link_hidden( string $link ): bool {
 		$post = get_page_by_path( $slug, OBJECT, 'product' );
 		return is_object( $post ) && ! hwe_access_product_public( (int) $post->ID );
 	}
-	$term = get_term_by( 'slug', $slug, 'product_cat' );
-	if ( ! is_object( $term ) ) {
+	// Sin filtros: `get_term_by` pasa por los de términos y una categoría oculta daría `false`
+	// (y el banner seguiría enlazándola).
+	global $wpdb;
+	$term_id = (int) $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT t.term_id FROM {$wpdb->terms} t INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_id = t.term_id WHERE t.slug = %s AND tt.taxonomy = 'product_cat' LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$slug
+		)
+	);
+	if ( $term_id <= 0 ) {
 		return false;
 	}
 	$scope_ok = ! function_exists( 'hwe_scope_of_term' ) || ! ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() )
-		|| hwe_scope_of_term( (int) $term->term_id ) === hwe_request_scope();
-	return ! $scope_ok || ! hwe_access_can_view_term( (int) $term->term_id );
+		|| hwe_scope_of_term( $term_id ) === hwe_request_scope();
+	return ! $scope_ok || ! hwe_access_can_view_term( $term_id );
 }
 
 /** Quita, en cualquier nivel de un banner, las diapositivas que enlazan a algo que no se ve. */
