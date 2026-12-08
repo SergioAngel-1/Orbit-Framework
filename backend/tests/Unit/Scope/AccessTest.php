@@ -348,6 +348,21 @@ final class AccessTest extends TestCase
         $this->assertNull(hwe_access_guard(null, null, $this->restRequest('/wp/v2/media/91')));
     }
 
+    public function testTheTermsOfAHiddenProductAreNotFoundWithoutTouchingTermQueries(): void
+    {
+        // `wp/v2/product_cat?post=<id>`: el principal no ve el producto 20 (de «sur»), así que
+        // tampoco sus categorías. Se responde antes de la consulta: la caché común no se toca.
+        $this->bff();
+        foreach (['product_cat', 'product_tag', 'product_brand'] as $taxonomy) {
+            $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest('/wp/v2/' . $taxonomy, ['post' => '20'])), $taxonomy);
+        }
+        $this->assertNull(hwe_access_guard(null, null, $this->restRequest('/wp/v2/product_cat', ['post' => '10'])));
+        $this->assertNull(hwe_access_guard(null, null, $this->restRequest('/wp/v2/product_cat')));
+        // Con solo el catálogo por ámbito (sin requisitos de acceso), igual.
+        $this->options['hwe_access_in_use'] = 0;
+        $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest('/wp/v2/product_cat', ['post' => '20'])));
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');

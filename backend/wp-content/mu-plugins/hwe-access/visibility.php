@@ -270,6 +270,18 @@ function hwe_access_guard( $result, $server = null, $request = null ) {
 	if ( preg_match( '#^/wp/v2/media/(\d+)$#', $route, $m ) && ! hwe_access_attachment_visible( (int) $m[1] ) ) {
 		return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
 	}
+	// Los términos de un producto (`wp/v2/product_cat?post=<id>`, etiquetas y marcas): si el
+	// producto no se ve, 404. Se decide aquí, antes de la consulta de términos, para no partir ni
+	// escribir la caché común de relaciones (`<taxonomía>_relationships`).
+	if ( preg_match( '#^/wp/v2/(product_cat|product_tag|product_brand)$#', $route ) && method_exists( $request, 'get_param' ) ) {
+		$post = $request->get_param( 'post' );
+		$ids  = is_array( $post ) ? $post : ( null === $post || '' === $post ? array() : explode( ',', (string) $post ) );
+		foreach ( $ids as $id ) {
+			if ( (int) $id > 0 && ! hwe_access_product_public( (int) $id ) ) {
+				return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
+			}
+		}
+	}
 	if ( ! hwe_access_active() ) {
 		return $result;
 	}
