@@ -12,6 +12,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 `uploads/` (`docs/UPGRADE.md` §3.15). Sin cambios de contrato.
 
 ### Added
+- **Correo de una tienda enlazado a su host.** Con `HWE_HOSTS` en WordPress, `hwe_email_frontend_base()` usa
+  el primer host de la tienda del pedido; la instancia lo cambia con el filtro `hwe_email_frontend_base`.
 - **Tiendas por host (`HWE_HOSTS`).** Un despliegue sirve varias tiendas, cada una en su host. El proxy
   responde 404 a los hosts desconocidos, cada tienda sirve su lista blanca (`InstanceRegistry.hosts`) y sus
   páginas se reescriben al árbol `app/hwe-scope/[locale]/[scope]/` de la instancia, que no se sirve por su URL.
@@ -39,6 +41,9 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   (`CADDY_IMAGE`, `CADDY_DNS_TOKEN`, `caddy/certs/`).
 
 ### Fixed
+- **Borrado de cookies tras la fusión de Next.** Al juntar las cookies de `cookies()` con las de la respuesta,
+  Next vuelve a parsear estas y descarta `Max-Age=0`; las opciones de borrado llevan también una fecha pasada
+  (`expires`), así que la cookie se borra en vez de quedarse como cookie de sesión vacía.
 - **Proxy · Con `COOKIE_DOMAIN`, la renovación del token dejaba una segunda cookie de acceso** solo del host y
   el borrado no alcanzaba la del dominio: `authCookie()` y `cookies.delete()` no usaban la política de cookies.
 
