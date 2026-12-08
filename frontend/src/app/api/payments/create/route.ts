@@ -6,7 +6,9 @@ import { handleApiError } from "@/lib/api/errors";
 import { getSession } from "@/lib/auth/session";
 import { canAccessOrder } from "@/lib/checkout/order-access";
 import { readGuestOrderCredential } from "@/lib/checkout/guest-order-cookie";
-import { createPaymentSchema } from "@/lib/validation/payments";
+import { createPaymentSchema, isAllowedReturnUrl } from "@/lib/validation/payments";
+import { hostMapFromEnv } from "@/lib/hosts/map";
+import { allowedOriginFor } from "@/lib/security/origin-policy";
 import { getActiveProvider } from "@/lib/payments/registry";
 import { getOrder, isOrderPaid, toMinorUnits } from "@/lib/payments/orders";
 import {
@@ -75,6 +77,24 @@ async function handlePost(request: Request) {
 
     const { reference, returnUrl } = parsed.data;
 
+    // Tiendas por host: la URL de retorno tiene que ser del propio host de la petición.
+    const hostOrigin = hostMapFromEnv().enabled
+      ? allowedOriginFor(request.headers.get("host"))
+      : null;
+    if (
+      hostMapFromEnv().enabled &&
+      returnUrl &&
+      !isAllowedReturnUrl(returnUrl, hostOrigin)
+    ) {
+      return NextResponse.json(
+        {
+          error: "Datos inválidos.",
+          details: { returnUrl: ["La URL de retorno debe apuntar a este sitio."] },
+        },
+        { status: 422 },
+      );
+    }
+
     // El pedido debe existir y ser de quien lo pide.
     const order = await getOrder(reference);
     if (!canAccessOrder(order, { userId: session?.userId, guest })) {
@@ -128,6 +148,7 @@ async function handlePost(request: Request) {
     const provider = await getActiveProvider();
     const effectiveReturnUrl =
       returnUrl ||
+      (hostOrigin ? new URL("/checkout/return", hostOrigin).toString() : null) ||
       process.env.NEXT_PUBLIC_PAYMENT_RETURN_URL ||
       new URL("/checkout/return", request.url).toString();
 

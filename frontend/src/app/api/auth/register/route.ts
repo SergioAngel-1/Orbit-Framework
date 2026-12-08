@@ -1,19 +1,21 @@
+import {
+  authCookieName,
+  refreshCookieName,
+  sessionCookieNames,
+} from "@/lib/auth/cookie-names";
+import {
+  appendSessionMigration,
+  sessionCookieOptions,
+  refreshCookieOptions,
+  expiredCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse, after } from "next/server";
 import { BodyTooLarge, bodyTooLarge, readJsonBody } from "@/lib/api/body";
 import { cookies } from "next/headers";
 import { fetchGraphQL } from "@/lib/graphql-client";
 import { REGISTER_USER_MUTATION, LOGIN_MUTATION } from "@/lib/auth/mutations";
 import { registerSchema } from "@/lib/validation/auth";
-import {
-  AUTH_COOKIE,
-  REFRESH_COOKIE,
-  REFRESH_TOKEN_MAX_AGE,
-} from "@/lib/auth/constants";
-import {
-  sessionCookieOptions,
-  refreshCookieOptions,
-  expiredCookieOptions,
-} from "@/lib/security/cookies";
+import { REFRESH_TOKEN_MAX_AGE } from "@/lib/auth/constants";
 import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import { guardMutation } from "@/lib/api/guard";
 import { syncAuthenticatedCart } from "@/lib/woocommerce/cart-session";
@@ -328,12 +330,12 @@ async function handlePost(request: Request) {
     const { authToken, refreshToken, user } = data.login;
     const store = await cookies();
     store.set(
-      AUTH_COOKIE,
+      authCookieName(),
       authToken,
       sessionCookieOptions(getTokenMaxAgeSeconds(authToken)),
     );
     store.set(
-      REFRESH_COOKIE,
+      refreshCookieName(),
       refreshToken,
       refreshCookieOptions(REFRESH_TOKEN_MAX_AGE),
     );
@@ -373,7 +375,11 @@ async function handlePost(request: Request) {
     // (módulo `consent-log`; en `after()`, no retrasa la respuesta).
     await linkConsentReceipt(request, user.databaseId);
 
-    return NextResponse.json({ user }, { status: 201 });
+    return appendSessionMigration(
+      NextResponse.json({ user }, { status: 201 }),
+      sessionCookieNames(),
+      "set",
+    );
   } catch {
     await attribution;
     logger.warn(

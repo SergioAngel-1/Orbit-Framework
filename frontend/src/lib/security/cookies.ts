@@ -1,5 +1,13 @@
 import "server-only";
-import { baseCookieOptions, type CookieOptions } from "./cookie-policy";
+import {
+  cookieOptionsFor,
+  expireAllSessionVariantHeaders,
+  staleSessionVariantHeaders,
+  type CookieHostClass,
+  type CookieKind,
+  type CookieOptions,
+} from "./cookie-policy";
+import { currentCookieHostClass } from "@/lib/hosts/cookie-host";
 
 // ============================================================================
 //  Opciones centralizadas para las cookies de la aplicación.
@@ -13,47 +21,66 @@ import { baseCookieOptions, type CookieOptions } from "./cookie-policy";
 
 export type { CookieOptions } from "./cookie-policy";
 
-/** Opciones base del framework (las mismas que usa el proxy en edge). */
-function baseOptions(): CookieOptions {
-  return baseCookieOptions();
+/** Clase del host de la petición (tiendas por host; `main` sin mapa ni ámbito). */
+function hostClass(): CookieHostClass {
+  return currentCookieHostClass();
 }
 
 /**
- * Cookie de sesión httpOnly (p. ej. el JWT de acceso). No accesible desde JS
- * del cliente -> mitiga el robo de token por XSS.
+ * Cookie de SESIÓN httpOnly (el JWT de acceso). Con tiendas por host y `COOKIE_DOMAIN`, es
+ * la única (con el refresco) que se comparte por el dominio padre; nunca en un host cerrado.
  *
  * @param maxAgeSeconds Vida de la cookie en segundos.
  */
 export function sessionCookieOptions(maxAgeSeconds: number): CookieOptions {
-  return { ...baseOptions(), maxAge: maxAgeSeconds };
+  return { ...cookieOptionsFor("session", hostClass()), maxAge: maxAgeSeconds };
 }
 
 /**
- * Cookie del refresh token. `httpOnly` (inaccesible desde JS) y disponible en
- * todo el sitio (`path: "/"`) para que el proxy pueda auto-refrescar el JWT de
- * acceso en cualquier ruta. `SameSite=Lax` evita su envío en peticiones
- * cross-site de terceros.
+ * Cookie del refresh token. `httpOnly` (inaccesible desde JS) y disponible en todo el
+ * sitio (`path: "/"`) para que el proxy pueda auto-refrescar el JWT de acceso en
+ * cualquier ruta. `SameSite=Lax` evita su envío en peticiones cross-site de terceros.
  *
  * @param maxAgeSeconds Vida de la cookie en segundos.
  */
 export function refreshCookieOptions(maxAgeSeconds: number): CookieOptions {
-  return { ...baseOptions(), maxAge: maxAgeSeconds };
+  return { ...cookieOptionsFor("session", hostClass()), maxAge: maxAgeSeconds };
 }
 
 /**
- * Cookie del token CSRF. A diferencia de las de sesión, NO es httpOnly: el
- * cliente necesita leerla para reenviarla en la cabecera `X-CSRF-Token`
- * (patrón double-submit cookie).
+ * Cookie del DISPOSITIVO en este host (carrito, pedido de invitado…): con tiendas por
+ * host nunca lleva dominio; sin mapa, la política de siempre.
+ *
+ * @param maxAgeSeconds Vida de la cookie en segundos.
+ */
+export function deviceCookieOptions(maxAgeSeconds: number): CookieOptions {
+  return { ...cookieOptionsFor("device", hostClass()), maxAge: maxAgeSeconds };
+}
+
+/**
+ * Cookie del token CSRF. A diferencia de las de sesión, NO es httpOnly: el cliente
+ * necesita leerla para reenviarla en la cabecera `X-CSRF-Token` (patrón double-submit
+ * cookie). Es del dispositivo en este host.
  *
  * @param maxAgeSeconds Vida de la cookie en segundos.
  */
 export function csrfCookieOptions(maxAgeSeconds: number): CookieOptions {
-  return { ...baseOptions(), httpOnly: false, maxAge: maxAgeSeconds };
+  return {
+    ...cookieOptionsFor("device", hostClass()),
+    httpOnly: false,
+    maxAge: maxAgeSeconds,
+  };
 }
 
-/** Opciones para BORRAR una cookie (maxAge 0). */
-export function expiredCookieOptions(path = "/"): CookieOptions {
-  return { ...baseOptions(), path, maxAge: 0 };
+/**
+ * Opciones para BORRAR una cookie (maxAge 0), con la política de su tipo: un borrado sin
+ * el dominio con el que se dejó no la alcanza.
+ */
+export function expiredCookieOptions(
+  path = "/",
+  kind: CookieKind = "device",
+): CookieOptions {
+  return { ...cookieOptionsFor(kind, hostClass()), path, maxAge: 0 };
 }
 
 /**
@@ -62,5 +89,24 @@ export function expiredCookieOptions(path = "/"): CookieOptions {
  * peticiones del propio sitio.
  */
 export function consentReceiptCookieOptions(maxAgeSeconds: number): CookieOptions {
-  return { ...baseOptions(), maxAge: maxAgeSeconds };
+  return { ...cookieOptionsFor("device", hostClass()), maxAge: maxAgeSeconds };
+}
+
+/**
+ * Migración a la sesión compartida («borrado doble»): añade a `response` las cabeceras
+ * que expiran la variante de las cookies de sesión que no se usa en este host (`set`,
+ * tras dejar la sesión) o las dos variantes (`clear`, al cerrarla). Sin mapa de hosts o
+ * sin `COOKIE_DOMAIN`, no añade nada.
+ */
+export function appendSessionMigration<R extends Response>(
+  response: R,
+  names: readonly string[],
+  mode: "set" | "clear",
+): R {
+  const lines =
+    mode === "set"
+      ? staleSessionVariantHeaders(names, hostClass())
+      : expireAllSessionVariantHeaders(names);
+  for (const line of lines) response.headers.append("Set-Cookie", line);
+  return response;
 }

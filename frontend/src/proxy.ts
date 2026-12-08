@@ -22,9 +22,19 @@ import { compileRedirects, matchRedirect } from "@/lib/instance/redirects";
 import { ENV_NOINDEX_HEADER, indexingBlockedByEnv } from "@/lib/seo/indexing";
 import { normalizeReferralCode } from "@/lib/loyalty/referral-code";
 import { REF_COOKIE, refCookieOptions } from "@/lib/loyalty/ref-cookie";
-import { baseCookieOptions } from "@/lib/security/cookie-policy";
+import {
+  cookieOptionsFor,
+  sessionCookieName,
+  staleSessionVariantHeaders,
+  type CookieHostClass,
+} from "@/lib/security/cookie-policy";
 import { resolveHost, type HostResolution } from "@/lib/hosts/map";
 import { CLOSED_ROBOTS_HEADER } from "@/lib/hosts/indexing";
+import {
+  allowedOriginFor,
+  originMatches,
+  originRestricted,
+} from "@/lib/security/origin-policy";
 import {
   isHostExempt,
   isScopeTreePath,
@@ -274,15 +284,33 @@ interface SessionCookieOps {
  *    puede ser de configuración o de BD, ver `isDefinitiveRejection`). Fallo
  *    transitorio: el siguiente request reintenta, como siempre.
  */
+/** Nombres de las cookies de sesión en esta clase de host (`__Host-…` en uno cerrado). */
+interface SessionNames {
+  auth: string;
+  refresh: string;
+  backoff: string;
+  hostClass: CookieHostClass;
+}
+
+function sessionNames(hostClass: CookieHostClass): SessionNames {
+  return {
+    auth: sessionCookieName(AUTH_COOKIE, hostClass),
+    refresh: sessionCookieName(REFRESH_COOKIE, hostClass),
+    backoff: sessionCookieName(REFRESH_BACKOFF_COOKIE, hostClass),
+    hostClass,
+  };
+}
+
 async function resolveSession(
   request: NextRequest,
+  names: SessionNames,
 ): Promise<{ newToken: string | null; ops: SessionCookieOps }> {
-  const authToken = request.cookies.get(AUTH_COOKIE)?.value;
-  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+  const authToken = request.cookies.get(names.auth)?.value;
+  const refreshToken = request.cookies.get(names.refresh)?.value;
   if (!refreshToken || (authToken && !isExpired(authToken))) {
     return { newToken: null, ops: {} };
   }
-  const backoff = request.cookies.get(REFRESH_BACKOFF_COOKIE)?.value;
+  const backoff = request.cookies.get(names.backoff)?.value;
 
   if (refreshTokenExpired(refreshToken)) {
     logEdgeWarning("proxy.refresh_expired", {});
@@ -318,18 +346,34 @@ async function resolveSession(
   return { newToken: null, ops: { clearAuth: authToken ? "delete" : undefined } };
 }
 
-function applySessionCookies(response: NextResponse, ops: SessionCookieOps): void {
-  if (ops.setAuth) response.cookies.set(authCookie(ops.setAuth));
-  if (ops.clearAuth === "delete") response.cookies.delete(AUTH_COOKIE);
-  if (ops.clearAuth === "expire") expireSessionCookie(response, AUTH_COOKIE);
-  if (ops.expireRefresh) expireSessionCookie(response, REFRESH_COOKIE);
+function applySessionCookies(
+  response: NextResponse,
+  ops: SessionCookieOps,
+  names: SessionNames,
+): void {
+  const options = cookieOptionsFor("session", names.hostClass);
+  if (ops.setAuth) {
+    response.cookies.set(names.auth, ops.setAuth, {
+      ...options,
+      maxAge: maxAgeFromToken(ops.setAuth),
+    });
+    // Sesión compartida por el dominio padre: retira la variante que ya no se usa en
+    // este host para que no convivan dos cookies con el mismo nombre.
+    for (const line of staleSessionVariantHeaders([names.auth], names.hostClass)) {
+      response.headers.append("Set-Cookie", line);
+    }
+  }
+  // Retirar el acceso es expirarlo con la misma política con la que se deja: un
+  // borrado sin el dominio de `COOKIE_DOMAIN` no alcanza la cookie del dominio.
+  if (ops.clearAuth) expireSessionCookie(response, names.auth, names.hostClass);
+  if (ops.expireRefresh) expireSessionCookie(response, names.refresh, names.hostClass);
   if (ops.setBackoff) {
-    response.cookies.set(REFRESH_BACKOFF_COOKIE, ops.setBackoff, {
-      ...baseCookieOptions(),
+    response.cookies.set(names.backoff, ops.setBackoff, {
+      ...options,
       maxAge: REFRESH_BACKOFF_SECONDS,
     });
   } else if (ops.expireBackoff) {
-    expireSessionCookie(response, REFRESH_BACKOFF_COOKIE);
+    expireSessionCookie(response, names.backoff, names.hostClass);
   }
 }
 
@@ -338,8 +382,15 @@ function applySessionCookies(response: NextResponse, ops: SessionCookieOps): voi
  * (`lib/security/cookies.ts`): con `COOKIE_DOMAIN` el borrado necesita ese
  * dominio, o el navegador conserva la cookie original.
  */
-function expireSessionCookie(response: NextResponse, name: string): void {
-  response.cookies.set(name, "", { ...baseCookieOptions(), maxAge: 0 });
+function expireSessionCookie(
+  response: NextResponse,
+  name: string,
+  hostClass: CookieHostClass,
+): void {
+  response.cookies.set(name, "", {
+    ...cookieOptionsFor("session", hostClass),
+    maxAge: 0,
+  });
 }
 
 function originBlocked(request: NextRequest): boolean {
@@ -352,43 +403,30 @@ function originBlocked(request: NextRequest): boolean {
   // Rutas públicas de máquina de la instancia: sin sesión por contrato (test).
   if (isPublicMachineRoute(pathname)) return false;
 
-  const allowed = process.env.ALLOWED_ORIGIN;
-  if (!allowed) return false;
+  // Sin tiendas por host, `ALLOWED_ORIGIN`; con ellas, el origen del propio host.
+  if (!originRestricted()) return false;
+  const allowed = allowedOriginFor(request.headers.get("host") ?? request.nextUrl.host);
 
   const origin = request.headers.get("origin");
-  if (origin) return origin !== allowed;
+  if (origin) return !originMatches(origin, allowed);
 
   const referer = request.headers.get("referer");
-  if (referer) {
-    try {
-      return new URL(referer).origin !== allowed;
-    } catch {
-      return true;
-    }
-  }
+  if (referer) return !originMatches(referer, allowed);
   return true;
 }
 
 /** Reconstruye el cookie header del request con el authToken renovado. */
-function cookieHeaderWithAuth(request: NextRequest, token: string): string {
+function cookieHeaderWithAuth(
+  request: NextRequest,
+  token: string,
+  authName: string,
+): string {
   return request.cookies
     .getAll()
-    .filter((c) => c.name !== AUTH_COOKIE)
+    .filter((c) => c.name !== authName)
     .map((c) => `${c.name}=${c.value}`)
-    .concat(`${AUTH_COOKIE}=${token}`)
+    .concat(`${authName}=${token}`)
     .join("; ");
-}
-
-function authCookie(token: string) {
-  return {
-    name: AUTH_COOKIE,
-    value: token,
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax" as const,
-    path: "/",
-    maxAge: maxAgeFromToken(token),
-  };
 }
 
 /** 404 sin cuerpo útil y no indexable (host desconocido, ruta fuera de la lista). */
@@ -475,6 +513,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/api/") && (isSignedRoute(pathname) || isHostExempt(pathname));
   if (!host.known && !exempt) return notFound(requestId);
   const hostClass = storeClass(host);
+  const names = sessionNames(hostClass ?? "main");
 
   // 1) Barrera de Origin para escrituras en la API.
   if (originBlocked(request)) {
@@ -494,17 +533,17 @@ export async function proxy(request: NextRequest) {
       if (hostClass === "closed") applyClosedHostHeaders(res);
       return res;
     }
-    const { newToken, ops } = await resolveSession(request);
+    const { newToken, ops } = await resolveSession(request, names);
     let res: NextResponse;
     if (newToken) {
       const headers = new Headers(request.headers);
-      headers.set("cookie", cookieHeaderWithAuth(request, newToken));
+      headers.set("cookie", cookieHeaderWithAuth(request, newToken, names.auth));
       headers.set(REQUEST_ID_HEADER, requestId);
       res = NextResponse.next({ request: { headers } });
     } else {
       res = NextResponse.next({ request: { headers: fwd } });
     }
-    applySessionCookies(res, ops);
+    applySessionCookies(res, ops, names);
     res.headers.set(REQUEST_ID_HEADER, requestId);
     if (hostClass === "closed") applyClosedHostHeaders(res);
     return res;
@@ -541,10 +580,10 @@ export async function proxy(request: NextRequest) {
       : null;
 
   let workingRequest = new NextRequest(request.url, { headers: fwd });
-  const session = await resolveSession(request);
+  const session = await resolveSession(request, names);
   if (session.newToken) {
     const headers = new Headers(request.headers);
-    headers.set("cookie", cookieHeaderWithAuth(request, session.newToken));
+    headers.set("cookie", cookieHeaderWithAuth(request, session.newToken, names.auth));
     headers.set(REQUEST_ID_HEADER, requestId);
     workingRequest = new NextRequest(request.url, { headers });
   }
@@ -605,7 +644,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  applySessionCookies(response, session.ops);
+  applySessionCookies(response, session.ops, names);
   // El último código que llega reemplaza al anterior; si no hay, la cookie que
   // ya tuviera el navegador se queda intacta.
   if (referralCode) response.cookies.set(REF_COOKIE, referralCode, refCookieOptions());

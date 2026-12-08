@@ -43,3 +43,8 @@ export function scopeHeaders(
 ): Record<string, string> {
   return scope ? { [SCOPE_HEADER]: scope } : {};
 }
+
+/** ¿Se fijó un ámbito para esta ejecución (`runWithScope`)? */
+export function hasScopeContext(): boolean {
+  return storage.getStore() !== undefined;
+}

@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { logger } from "@/lib/observability/logger";
-import { AUTH_COOKIE } from "./constants";
+import { requestAuthCookieName } from "./cookie-names";
 import { verifyAuthToken } from "./jwt";
 import { isTokenRevoked } from "./revocation";
 import type { Session } from "@/types/auth";
@@ -17,7 +17,7 @@ import { wpFetch } from "@/lib/wordpress/internal-fetch";
 /** Devuelve el JWT de acceso crudo desde la cookie, o null. */
 export const getAuthToken = cache(async (): Promise<string | null> => {
   const store = await cookies();
-  return store.get(AUTH_COOKIE)?.value ?? null;
+  return store.get(await requestAuthCookieName())?.value ?? null;
 });
 
 /**

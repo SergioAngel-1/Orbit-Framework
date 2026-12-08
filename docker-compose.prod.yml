@@ -76,7 +76,10 @@ x-wordpress-config-extra: &wordpress-config-extra |
   // El nombre del servicio va por la red interna, igual que el healthcheck del frontend.
   // Sobreescribible si el frontend viviera fuera de este compose.
   define( 'HEADLESS_FRONTEND_INTERNAL_URL', '${HEADLESS_FRONTEND_INTERNAL_URL:-http://frontend:3000}' );
-  define( 'HEADLESS_ALLOWED_ORIGINS', 'https://${PUBLIC_DOMAIN}' );
+  // Orígenes de frontend que WordPress acepta (CORS de GraphQL, enlaces de reseteo y de
+  // verificación). Con tiendas por host (`HWE_HOSTS`), sus orígenes van en
+  // `HEADLESS_EXTRA_ALLOWED_ORIGINS` (coma-separada); vacía, solo el dominio público.
+  define( 'HEADLESS_ALLOWED_ORIGINS', 'https://${PUBLIC_DOMAIN}${HEADLESS_EXTRA_ALLOWED_ORIGINS:+,}${HEADLESS_EXTRA_ALLOWED_ORIGINS:-}' );
   // Los MEDIOS se emiten SIEMPRE por el dominio público, donde Caddy sirve
   // /wp-content/*, aunque el panel viva en otro host (`siteurl` en
   // admin.<dominio>). Sin esto WordPress derivaría content_url() de
@@ -561,6 +564,12 @@ services:
       # Guarda de staging: `true` saca el sitio de los buscadores (robots.txt y
       # X-Robots-Tag, en ejecución) sin tocar el Control Center. Vacía en producción.
       HWE_NOINDEX:                      "${HWE_NOINDEX:-}"
+      # Tiendas por host (`lib/hosts/`): mapa JSON host → ámbito, leído en ejecución.
+      # Vacío = apagado (un solo host, como siempre). Ver docs/CONFIGURATION.md.
+      HWE_HOSTS:                        "${HWE_HOSTS:-}"
+      # Dominio padre de la SESIÓN compartida entre el principal y las tiendas (solo con
+      # `HWE_HOSTS`; nunca en un host cerrado). Vacío = sesión por host.
+      COOKIE_DOMAIN:                    "${COOKIE_DOMAIN:-}"
       # Permiso de medición opt-out por defecto: `true` honra la base `opt_out_default`
       # del pedido (modelo opt-out declarado por la instancia). Vacía = opt-in estricto.
       HWE_TRACKING_OPT_OUT_DEFAULT:     "${HWE_TRACKING_OPT_OUT_DEFAULT:-}"

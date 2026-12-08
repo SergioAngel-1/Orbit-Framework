@@ -19,14 +19,27 @@ import { z } from "zod";
  * Sin `ALLOWED_ORIGIN` (desarrollo) no se restringe, igual que `assertAllowedOrigin`;
  * en producción `secret-guard` la exige.
  */
-export function isAllowedReturnUrl(url: string): boolean {
-  const allowed = process.env.ALLOWED_ORIGIN;
+export function isAllowedReturnUrl(
+  url: string,
+  allowed: string | null | undefined = legacyAllowedOrigin(),
+): boolean {
+  // Con tiendas por host, el esquema no conoce el host de la petición: lo comprueba la
+  // ruta con `allowedOriginFor(host)` (ver `app/api/payments/create`).
+  if (allowed === DEFERRED) return true;
   if (!allowed) return true;
   try {
     return new URL(url).origin === allowed;
   } catch {
     return false;
   }
+}
+
+/** Marca: la comprobación del origen la hace la ruta (tiendas por host). */
+const DEFERRED = "\u0000deferred";
+
+function legacyAllowedOrigin(): string | undefined {
+  if ((process.env.HWE_HOSTS ?? "").trim()) return DEFERRED;
+  return process.env.ALLOWED_ORIGIN;
 }
 
 /**

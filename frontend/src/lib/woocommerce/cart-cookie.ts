@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { CART_TOKEN_COOKIE, CART_TOKEN_MAX_AGE } from "./constants";
-import { sessionCookieOptions, expiredCookieOptions } from "@/lib/security/cookies";
+import { deviceCookieOptions, expiredCookieOptions } from "@/lib/security/cookies";
 
 // ============================================================================
 //  Persistencia del Cart-Token de la Store API en una cookie httpOnly.
@@ -16,7 +16,7 @@ export async function readCartToken(): Promise<string | null> {
 export async function writeCartToken(token: string | null): Promise<void> {
   if (!token) return;
   const store = await cookies();
-  store.set(CART_TOKEN_COOKIE, token, sessionCookieOptions(CART_TOKEN_MAX_AGE));
+  store.set(CART_TOKEN_COOKIE, token, deviceCookieOptions(CART_TOKEN_MAX_AGE));
 }
 
 export async function clearCartToken(): Promise<void> {

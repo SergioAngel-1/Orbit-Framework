@@ -1,7 +1,11 @@
+import {
+  authCookieName,
+  refreshCookieName,
+  sessionCookieNames,
+} from "@/lib/auth/cookie-names";
+import { appendSessionMigration, expiredCookieOptions } from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
-import { expiredCookieOptions } from "@/lib/security/cookies";
 import { guardMutation } from "@/lib/api/guard";
 import { revokeToken } from "@/lib/auth/revocation";
 import { logger } from "@/lib/observability/logger";
@@ -26,15 +30,19 @@ async function handlePost(request: Request) {
   const store = await cookies();
 
   // Revocar el token de acceso vigente antes de borrar la cookie.
-  const currentToken = store.get(AUTH_COOKIE)?.value;
+  const currentToken = store.get(authCookieName())?.value;
   if (currentToken) {
     await revokeToken(currentToken);
   }
 
-  store.set(AUTH_COOKIE, "", expiredCookieOptions("/"));
-  store.set(REFRESH_COOKIE, "", expiredCookieOptions("/"));
+  store.set(authCookieName(), "", expiredCookieOptions("/", "session"));
+  store.set(refreshCookieName(), "", expiredCookieOptions("/", "session"));
 
   logger.info({ event: "auth.logout" }, "Sesión cerrada correctamente");
 
-  return NextResponse.json({ ok: true }, { status: 200 });
+  return appendSessionMigration(
+    NextResponse.json({ ok: true }, { status: 200 }),
+    sessionCookieNames(),
+    "clear",
+  );
 }

@@ -1,3 +1,13 @@
+import {
+  authCookieName,
+  refreshCookieName,
+  sessionCookieNames,
+} from "@/lib/auth/cookie-names";
+import {
+  appendSessionMigration,
+  sessionCookieOptions,
+  refreshCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { BodyTooLarge, bodyTooLarge, readJsonBody } from "@/lib/api/body";
 import { cookies } from "next/headers";
@@ -7,12 +17,7 @@ import { guardMutation } from "@/lib/api/guard";
 import { syncAuthenticatedCart } from "@/lib/woocommerce/cart-session";
 import { claimGuestOrder } from "@/lib/checkout/guest-order-claim";
 import { linkConsentReceipt } from "@/lib/analytics/consent-ledger";
-import {
-  AUTH_COOKIE,
-  REFRESH_COOKIE,
-  REFRESH_TOKEN_MAX_AGE,
-} from "@/lib/auth/constants";
-import { sessionCookieOptions, refreshCookieOptions } from "@/lib/security/cookies";
+import { REFRESH_TOKEN_MAX_AGE } from "@/lib/auth/constants";
 import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import {
   getPendingLogin,
@@ -193,12 +198,12 @@ async function handlePost(request: Request) {
     // Set session cookies
     const store = await cookies();
     store.set(
-      AUTH_COOKIE,
+      authCookieName(),
       session.authToken,
       sessionCookieOptions(getTokenMaxAgeSeconds(session.authToken)),
     );
     store.set(
-      REFRESH_COOKIE,
+      refreshCookieName(),
       session.refreshToken,
       refreshCookieOptions(REFRESH_TOKEN_MAX_AGE),
     );
@@ -214,7 +219,11 @@ async function handlePost(request: Request) {
     await linkConsentReceipt(request, ephemeral.userId);
 
     logger.info({ event: "2fa.verify_login.success", userId: ephemeral.userId });
-    return NextResponse.json({ ok: true }, { status: 200 });
+    return appendSessionMigration(
+      NextResponse.json({ ok: true }, { status: 200 }),
+      sessionCookieNames(),
+      "set",
+    );
   } catch (error) {
     logger.error({
       event: "2fa.verify_login.error",

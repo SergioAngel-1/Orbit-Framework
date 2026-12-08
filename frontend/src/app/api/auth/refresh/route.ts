@@ -1,9 +1,17 @@
+import {
+  authCookieName,
+  refreshCookieName,
+  sessionCookieNames,
+} from "@/lib/auth/cookie-names";
+import {
+  appendSessionMigration,
+  sessionCookieOptions,
+  expiredCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { fetchGraphQL } from "@/lib/graphql-client";
 import { REFRESH_TOKEN_MUTATION } from "@/lib/auth/mutations";
-import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
-import { sessionCookieOptions, expiredCookieOptions } from "@/lib/security/cookies";
 import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import { guardMutation } from "@/lib/api/guard";
 import { logger } from "@/lib/observability/logger";
@@ -26,7 +34,7 @@ async function handlePost(request: Request) {
   if (blocked) return blocked;
 
   const store = await cookies();
-  const refreshToken = store.get(REFRESH_COOKIE)?.value;
+  const refreshToken = store.get(refreshCookieName())?.value;
   if (!refreshToken) {
     logger.warn({ event: "auth.refresh.no_token" }, "Intento de refresh sin token");
     return NextResponse.json({ error: "Sin sesión." }, { status: 401 });
@@ -44,9 +52,13 @@ async function handlePost(request: Request) {
       "Refresh token inválido o revocado, cookies limpiadas",
     );
     // Refresh inválido/revocado: limpiamos cookies para forzar re-login.
-    store.set(AUTH_COOKIE, "", expiredCookieOptions("/"));
-    store.set(REFRESH_COOKIE, "", expiredCookieOptions("/"));
-    return NextResponse.json({ error: "Sesión expirada." }, { status: 401 });
+    store.set(authCookieName(), "", expiredCookieOptions("/", "session"));
+    store.set(refreshCookieName(), "", expiredCookieOptions("/", "session"));
+    return appendSessionMigration(
+      NextResponse.json({ error: "Sesión expirada." }, { status: 401 }),
+      sessionCookieNames(),
+      "clear",
+    );
   }
 
   const authToken = data.refreshJwtAuthToken.authToken;
@@ -59,11 +71,15 @@ async function handlePost(request: Request) {
   }
 
   store.set(
-    AUTH_COOKIE,
+    authCookieName(),
     authToken,
     sessionCookieOptions(getTokenMaxAgeSeconds(authToken)),
   );
 
   logger.info({ event: "auth.refresh.success" }, "Token refrescado correctamente");
-  return NextResponse.json({ ok: true }, { status: 200 });
+  return appendSessionMigration(
+    NextResponse.json({ ok: true }, { status: 200 }),
+    [authCookieName()],
+    "set",
+  );
 }
