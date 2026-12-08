@@ -122,7 +122,9 @@ services:
 
   # ── Caddy: reverse proxy + TLS automático ───────────────────────────────────
   caddy:
-    image: caddy:2.11-alpine
+    # Tiendas por host con certificado comodín por DNS: una imagen de Caddy con el módulo
+    # DNS de tu proveedor (`CADDY_IMAGE`, ver caddy/README.md). Vacía, la oficial.
+    image: ${CADDY_IMAGE:-caddy:2.11-alpine}
     # No se baja una imagen nueva a mitad de un despliegue: actualizar bases es un
     # paso explícito (`docker compose pull`) revisable, no una sorpresa del `up -d`.
     pull_policy: if_not_present
@@ -143,6 +145,8 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Sitios opcionales (p. ej. el panel en admin.<dominio>): ver caddy/README.md.
       - ./caddy/conf.d:/etc/caddy/conf.d:ro
+      # Certificado comodín emitido fuera de Caddy (tiendas por host): vacío, no se usa.
+      - ./caddy/certs:/etc/caddy/certs:ro
       # Los medios los sirve CADDY desde disco, no los workers de Apache (ver el
       # bloque /wp-content/* del Caddyfile). Mismo montaje, en SOLO LECTURA y en
       # el mismo orden que el servicio `wordpress`: sin el bind mount de wp-content
@@ -158,6 +162,8 @@ services:
       # `{$VAR:defecto}` distingue «sin definir» de «definida vacía»: con vacío
       # renderizaría `/` y secuestraría la raíz del sitio.
       HWE_LOGIN_SLUG: "${HWE_LOGIN_SLUG:-wp-login.php}"
+      # Credencial del módulo DNS para el comodín (solo con `CADDY_IMAGE`); vacía, nada.
+      CADDY_DNS_TOKEN: "${CADDY_DNS_TOKEN:-}"
       # Host del panel (opcional). Con valor, `/wp-admin` y el login redirigen allí;
       # el sitio del panel lo define caddy/conf.d/admin.caddy (ver caddy/README.md).
       ADMIN_DOMAIN:  "${ADMIN_DOMAIN:-}"

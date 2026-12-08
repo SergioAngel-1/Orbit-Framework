@@ -572,3 +572,92 @@ describe("caddy/admin.caddy.example: reparto de /wp-content/*", () => {
     expect(wpContent).toBeLessThan(body.indexOf("handle @static {"));
   });
 });
+
+// ============================================================================
+//  Sitios de tienda por host (`caddy/store*.caddy.example`, docs/HOSTS.md): solo el
+//  frontend; WordPress en 404; el cerrado, además, sin indexar, sin Referer, sin la
+//  marca del principal y con sus medios restringidos servidos solo allí.
+// ============================================================================
+
+function exampleCode(name: string): string {
+  return readFileSync(
+    fileURLToPath(new URL(`../../../caddy/${name}`, import.meta.url)),
+    "utf8",
+  )
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n");
+}
+
+describe.each(["store.caddy.example", "store-closed.caddy.example"])(
+  "caddy/%s: solo el frontend",
+  (name) => {
+    const site = exampleCode(name);
+
+    it("WordPress responde 404 (panel, login, REST, GraphQL y ficheros raíz)", () => {
+      const matcher = site.slice(
+        site.indexOf("@wordpress {"),
+        site.indexOf("}", site.indexOf("@wordpress {")),
+      );
+      for (const path of [
+        "/wp-admin/*",
+        "/wp-login.php",
+        "/wp-json/*",
+        "/graphql",
+        "/xmlrpc.php",
+      ]) {
+        expect(matcher, path).toContain(path);
+      }
+      expect(site.indexOf("handle @wordpress")).toBeLessThan(site.indexOf("handle {"));
+      expect(site).toMatch(/handle @wordpress \{\s*respond "Not Found" 404/);
+    });
+
+    it("solo proxya al frontend, nunca a WordPress", () => {
+      expect(site).toContain("reverse_proxy frontend:3000");
+      expect(site).not.toContain("reverse_proxy wordpress");
+    });
+  },
+);
+
+describe("caddy/store-closed.caddy.example: host cerrado", () => {
+  const site = exampleCode("store-closed.caddy.example");
+
+  it("pisa Referrer-Policy y X-Robots-Tag en toda respuesta (también errores)", () => {
+    expect(site).toContain('header >Referrer-Policy "no-referrer"');
+    expect(site).toContain('header >X-Robots-Tag "noindex, nofollow"');
+    const errors = site.slice(site.indexOf("handle_errors {"));
+    expect(errors).toContain('header >X-Robots-Tag "noindex, nofollow"');
+  });
+
+  it("no publica iconos, manifiesto, security.txt ni las tarjetas del principal", () => {
+    const brand = site.slice(
+      site.indexOf("@brand {"),
+      site.indexOf("}", site.indexOf("@brand {")),
+    );
+    for (const path of [
+      "/favicon.ico",
+      "/icon",
+      "/apple-icon",
+      "/manifest.webmanifest",
+      "/.well-known/security.txt",
+      "/api/og",
+      "/api/icon",
+    ]) {
+      expect(brand, path).toContain(path);
+    }
+    expect(site.indexOf("handle @brand")).toBeLessThan(site.indexOf("handle /api/*"));
+  });
+
+  it("sirve sus medios restringidos con noindex y cierra el resto de /wp-content", () => {
+    const block = site.slice(site.indexOf("handle /wp-content/* {"));
+    const restricted = block.indexOf(
+      "@restricted path /wp-content/uploads/hwe-restricted/",
+    );
+    const php = block.indexOf("@restricted_php");
+    const fallback = block.indexOf('respond "Not Found" 404', restricted);
+    expect(php).toBeGreaterThan(-1);
+    expect(php).toBeLessThan(restricted);
+    expect(restricted).toBeLessThan(fallback);
+    expect(block).toContain('header >X-Robots-Tag "noindex, nofollow, noimageindex"');
+  });
+});

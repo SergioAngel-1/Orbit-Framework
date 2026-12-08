@@ -1,0 +1,76 @@
+# ============================================================================
+#  Sitio de una TIENDA por host (`HWE_HOSTS`, docs/HOSTS.md). Copia este archivo a
+#  `caddy/conf.d/<ámbito>.caddy`, cambia el host y recarga Caddy. Para una tienda
+#  de clase `closed`, usa `store-closed.caddy.example`.
+#
+#  Solo sirve el FRONTEND: WordPress (/wp-admin, el login, /wp-json, /graphql y los
+#  ficheros raíz de WordPress) responde 404 en este host, y `/wp-content/*` también
+#  (los medios se sirven por el dominio público). El frontend decide qué páginas
+#  sirve la tienda (su lista blanca) y responde 404 al resto.
+# ============================================================================
+
+norte.mi-dominio.com {
+    # ── Certificado ──────────────────────────────────────────────────────────
+    # Por defecto, Caddy pide un certificado para ESTE host (queda en los registros
+    # públicos de Certificate Transparency). Para un comodín `*.mi-dominio.com`, una
+    # de estas dos (ver caddy/README.md, «Certificado comodín»):
+    #   - certificado montado en `caddy/certs/` (emitido fuera de Caddy):
+    # tls /etc/caddy/certs/comodin.crt /etc/caddy/certs/comodin.key
+    #   - imagen de Caddy con el módulo DNS de tu proveedor (`CADDY_IMAGE`):
+    # tls {
+    #     dns <proveedor> {env.CADDY_DNS_TOKEN}
+    # }
+
+    request_header X-Request-Id {http.request.uuid}
+
+    header >Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+    header >X-Content-Type-Options "nosniff"
+    header >Referrer-Policy "strict-origin-when-cross-origin"
+    header >-Server
+    header >-X-Powered-By
+
+    # WordPress no se publica en un host de tienda.
+    @wordpress {
+        path /wp-admin /wp-admin/* /wp-login.php /wp-login.php/* /wp-json /wp-json/* /graphql /graphql/* /xmlrpc.php /xmlrpc.php/* /wp-cron.php /wp-signup.php /wp-activate.php /wp-links-opml.php /wp-trackback.php /wp-mail.php /wp-comments-post.php /wp-content/*
+    }
+    handle @wordpress {
+        respond "Not Found" 404
+    }
+
+    handle /api/* {
+        request_body {
+            max_size 1MB
+        }
+        reverse_proxy frontend:3000 {
+            lb_try_duration 30s
+            lb_try_interval 250ms
+        }
+    }
+
+    handle {
+        request_body {
+            max_size 1MB
+        }
+        reverse_proxy frontend:3000 {
+            lb_try_duration 30s
+            lb_try_interval 250ms
+        }
+    }
+
+    handle_errors {
+        header >Cache-Control "no-store"
+        respond "{http.error.status_code} {http.error.status_text}" {http.error.status_code}
+    }
+
+    encode {
+        zstd {
+            level better
+        }
+        gzip 7
+    }
+
+    log {
+        output stdout
+        format json
+    }
+}
