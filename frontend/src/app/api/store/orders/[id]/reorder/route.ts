@@ -18,6 +18,7 @@ import {
 } from "@/lib/account/reorder";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart, WooOrder } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,9 @@ export const dynamic = "force-dynamic";
  * `Cart-Token` es el que usan las siguientes. Un rechazo de una línea no
  * aborta el resto.
  */
-export async function POST(
+export const POST = withHostScope(handlePost);
+
+async function handlePost(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {

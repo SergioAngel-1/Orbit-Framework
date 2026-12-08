@@ -1,4 +1,5 @@
 import "server-only";
+import { scopeHeaders } from "@/lib/hosts/scope-context";
 import { currentRequestId } from "@/lib/observability/request-context";
 import { internalSecretHeaders } from "@/lib/security/internal-secret";
 
@@ -166,6 +167,7 @@ async function wcRequest<T>(
           Accept: "application/json",
           ...(WC_FORWARD_HTTPS ? { "X-Forwarded-Proto": "https" } : {}),
           ...(rid ? { "X-Request-Id": rid } : {}),
+          ...scopeHeaders(),
           ...internalSecretHeaders(),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,

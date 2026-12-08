@@ -8,10 +8,13 @@ import { guardMutation } from "@/lib/api/guard";
 import { delPending2faSecret } from "@/lib/auth/two-factor-pending";
 import { logger } from "@/lib/observability/logger";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "2fa_activate", limit: 5, windowSeconds: 60, strict: true },
   });

@@ -16,6 +16,7 @@ import { syncDeliveryPoint } from "@/lib/shipping/delivery-point";
 import { shippingErrorText } from "@/lib/shipping/errors";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,9 @@ export const dynamic = "force-dynamic";
  * pantalla y el formulario del checkout no lo envía; WordPress lo invalida solo si cambian
  * calle, ciudad o país); `location: null` = borrarlo. Un pin sin calle no tiene huella: 422.
  */
-export async function PUT(request: Request) {
+export const PUT = withHostScope(handlePut);
+
+async function handlePut(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "shipping-destination", limit: 30, windowSeconds: 60 },
   });

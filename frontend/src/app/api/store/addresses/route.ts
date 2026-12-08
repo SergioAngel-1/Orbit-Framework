@@ -24,6 +24,7 @@ import {
 import { logger } from "@/lib/observability/logger";
 import type { WooCustomer } from "@/types/woocommerce";
 import type { SavedAddress } from "@/types/address";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,9 @@ async function syncCartDestinationWith(
   if (result) await writeCartToken(result.cartToken);
 }
 
-export async function GET() {
+export const GET = withHostScope(handleGet);
+
+async function handleGet() {
   try {
     const session = await requireSession();
     const customer = await wcFetch<WooCustomer>(`/customers/${Number(session.userId)}`);
@@ -57,7 +60,9 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "addresses", limit: 20, windowSeconds: 60 },
   });
@@ -120,7 +125,9 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PUT(request: Request) {
+export const PUT = withHostScope(handlePut);
+
+async function handlePut(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "addresses", limit: 20, windowSeconds: 60 },
   });
@@ -195,7 +202,9 @@ export async function PUT(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+export const DELETE = withHostScope(handleDelete);
+
+async function handleDelete(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "addresses", limit: 20, windowSeconds: 60 },
   });

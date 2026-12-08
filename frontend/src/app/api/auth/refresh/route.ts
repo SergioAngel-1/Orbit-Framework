@@ -8,6 +8,7 @@ import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import { guardMutation } from "@/lib/api/guard";
 import { logger } from "@/lib/observability/logger";
 import type { RefreshResponse } from "@/types/auth";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,9 @@ export const dynamic = "force-dynamic";
  * Intercambia el refresh token (cookie) por un nuevo JWT de acceso.
  * Endpoint explícito; el middleware también refresca de forma transparente.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "refresh", limit: 30, windowSeconds: 60, strict: true },
   });

@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export const GET = withHostScope(handleGet);
+
+async function handleGet() {
   let session;
   try {
     session = await requireSession();

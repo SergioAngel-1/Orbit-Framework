@@ -10,6 +10,7 @@ import { withLock } from "@/lib/security/lock";
 import { wishlistBodySchema } from "@/lib/validation/store";
 import { logger } from "@/lib/observability/logger";
 import type { WooCustomer } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,9 @@ function parseWishlist(customer: WooCustomer): number[] {
   }
 }
 
-export async function GET() {
+export const GET = withHostScope(handleGet);
+
+async function handleGet() {
   const disabled = requireFlag(await getSiteConfig(), "wishlist_enabled");
   if (disabled) return disabled;
   try {
@@ -49,7 +52,9 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const disabled = requireFlag(await getSiteConfig(), "wishlist_enabled");
   if (disabled) return disabled;
   const blocked = await guardMutation(request, {
@@ -111,7 +116,9 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+export const DELETE = withHostScope(handleDelete);
+
+async function handleDelete(request: Request) {
   const disabled = requireFlag(await getSiteConfig(), "wishlist_enabled");
   if (disabled) return disabled;
   const blocked = await guardMutation(request, {

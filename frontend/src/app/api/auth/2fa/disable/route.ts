@@ -7,6 +7,7 @@ import { disable2faBodySchema } from "@/lib/validation/auth";
 import { delPending2faSecret } from "@/lib/auth/two-factor-pending";
 import { logger } from "@/lib/observability/logger";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,9 @@ export const dynamic = "force-dynamic";
  * endpoint lo CONSUME, y el PUT de abajo lo encontraría ya gastado. Es WordPress
  * quien lo verifica y consume, una sola vez, al desactivar.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "2fa_disable", limit: 3, windowSeconds: 60, strict: true },
   });

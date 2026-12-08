@@ -11,6 +11,7 @@ import {
 import { getMembershipCard } from "@/lib/memberships/server";
 import { logger } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,9 @@ const RATE_WINDOW_SECONDS = 60;
 //  efectivo, WordPress responde 403 tipado `membership_card_unavailable`.
 // ============================================================================
 
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   // La petición no se lee: el socio sale de la sesión verificada.
   void request;
 

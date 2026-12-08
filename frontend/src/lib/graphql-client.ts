@@ -236,6 +236,18 @@ export async function fetchGraphQL<TData>(
     /* sin contexto: no añadimos cabecera */
   }
 
+  // Ámbito de la tienda (tiendas por host). En el principal no se manda nada, así que
+  // la clave de la caché de datos de Next (que incluye las cabeceras) no cambia; en
+  // una tienda, su caché queda separada de la del principal.
+  if (typeof window === "undefined") {
+    try {
+      const { scopeHeaders } = await import("@/lib/hosts/scope-context");
+      Object.assign(headers, scopeHeaders());
+    } catch {
+      /* sin contexto de servidor: ámbito principal */
+    }
+  }
+
   const init: RequestInit = {
     method: "POST",
     headers: { ...headers, ...internalSecretHeaders() },

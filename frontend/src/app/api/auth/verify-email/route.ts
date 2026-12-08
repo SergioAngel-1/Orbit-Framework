@@ -4,6 +4,7 @@ import { guardMutation } from "@/lib/api/guard";
 import { verifyEmailBodySchema } from "@/lib/validation/auth";
 import { logger } from "@/lib/observability/logger";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,9 @@ export const dynamic = "force-dynamic";
  * en otro navegador o dispositivo. WordPress identifica al usuario por el token
  * (aleatorio, 256 bits). Reabrir un enlace ya usado responde OK.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "verify_email", limit: 5, windowSeconds: 60, strict: true },
   });

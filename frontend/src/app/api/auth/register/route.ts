@@ -33,6 +33,7 @@ import { checkDocument } from "@/lib/validation/identity";
 import { attributeReferral } from "@/lib/loyalty/server";
 import { normalizeReferralCode } from "@/lib/loyalty/referral-code";
 import { REF_COOKIE } from "@/lib/loyalty/ref-cookie";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -141,7 +142,9 @@ async function attributeRegistrationReferral(
  * Crea un usuario (requiere registro habilitado en WordPress) y, si tiene éxito,
  * inicia sesión automáticamente fijando las cookies httpOnly.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "register", limit: 5, windowSeconds: 60, strict: true },
   });

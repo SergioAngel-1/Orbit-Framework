@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/api/errors";
 import { logger } from "@/lib/observability/logger";
 import type { WooOrder } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,9 @@ export const dynamic = "force-dynamic";
  * Las credenciales ck/cs son de administrador, por eso la autorización por
  * propietario es obligatoria aquí (previene IDOR).
  */
-export async function GET(
+export const GET = withHostScope(handleGet);
+
+async function handleGet(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {

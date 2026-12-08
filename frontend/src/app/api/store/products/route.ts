@@ -8,6 +8,7 @@ import { logger } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { getClientIp } from "@/lib/http/request-ip";
 import type { CatalogProduct } from "@/types/catalog";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +83,9 @@ function excludeParam(raw: string | null): number[] {
   return raw ? parseProductIds(raw).sort((a, b) => a - b) : [];
 }
 
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   // Antes de CUALQUIER trabajo contra WordPress (config, catálogo o wc/v3):
   // todo este GET consume el mismo presupuesto por IP, aunque el atacante varíe
   // `category`, `first`, `after` o no use `search`.

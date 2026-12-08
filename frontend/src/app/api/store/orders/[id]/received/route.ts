@@ -7,6 +7,7 @@ import { canConfirmReceipt, reviewableProductIds } from "@/lib/account/order-rev
 import { invalidateCachedEligibility } from "@/lib/account/review-eligibility";
 import { logger } from "@/lib/observability/logger";
 import type { WooOrder } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,9 @@ const RECEIVED_META = "_hwe_received_by_customer";
  * productos («Recibí mi producto»): en los dos casos se completa el pedido
  * ENTERO.
  */
-export async function POST(
+export const POST = withHostScope(handlePost);
+
+async function handlePost(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {

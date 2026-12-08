@@ -5,6 +5,7 @@ import { expiredCookieOptions } from "@/lib/security/cookies";
 import { guardMutation } from "@/lib/api/guard";
 import { revokeToken } from "@/lib/auth/revocation";
 import { logger } from "@/lib/observability/logger";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,9 @@ export const dynamic = "force-dynamic";
  * cookies de sesión, de modo que el token deje de servir aunque se hubiera
  * copiado. Para invalidación global usar /api/auth/logout-all.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "logout", limit: 30, windowSeconds: 60, strict: true },
   });

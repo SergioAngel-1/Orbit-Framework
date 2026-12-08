@@ -73,6 +73,7 @@ import type {
   WooCustomer,
   WooMetaData,
 } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -128,7 +129,9 @@ type CheckoutResponse = StoreCheckoutResponse & { paid_with_points: true };
  * se guarda en una cookie httpOnly: es la prueba de propiedad que luego autoriza
  * a pagarlo y ver su confirmación (`lib/checkout/order-access.ts`).
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "checkout", limit: 10, windowSeconds: 60, strict: true },
   });

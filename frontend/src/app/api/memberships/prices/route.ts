@@ -10,6 +10,7 @@ import {
 } from "@/lib/memberships/server";
 import { logger } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,9 @@ function parseIds(params: URLSearchParams): number[] {
   return ids;
 }
 
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   const config = await getSiteConfig();
 
   const moduleOff = requireModule(config, "memberships");

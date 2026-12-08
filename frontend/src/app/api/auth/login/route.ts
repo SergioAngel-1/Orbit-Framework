@@ -22,10 +22,13 @@ import { wpFetch } from "@/lib/wordpress/internal-fetch";
 import { getSiteConfig } from "@/lib/config";
 import { classifyLoginIdentifier } from "@/lib/auth/phone";
 import { resolvePhoneToLogin } from "@/lib/auth/phone-account";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "login", limit: 5, windowSeconds: 60, strict: true },
   });

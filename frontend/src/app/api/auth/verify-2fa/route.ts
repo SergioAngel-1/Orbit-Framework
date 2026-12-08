@@ -21,6 +21,7 @@ import {
 } from "@/lib/auth/pending-login";
 import { logger } from "@/lib/observability/logger";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,9 @@ async function rejectBadCode(
   return NextResponse.json({ error: message }, { status: 401 });
 }
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "verify_2fa", limit: 5, windowSeconds: 60, strict: true },
   });

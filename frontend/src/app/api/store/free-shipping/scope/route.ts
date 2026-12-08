@@ -3,6 +3,7 @@ import { getFreeShippingScope } from "@/lib/shipping";
 import { requireModule } from "@/lib/api/modules";
 import { getSiteConfig } from "@/lib/config";
 import { routing } from "@/i18n/routing";
+import { withHostScope } from "@/lib/hosts/route";
 
 /**
  * GET /api/store/free-shipping/scope?locale= — a qué aplica el envío gratis
@@ -13,7 +14,9 @@ import { routing } from "@/i18n/routing";
  * Público y sin nada del visitante: es la regla de la tienda. La frescura la da el
  * Data Cache (tags `shipping` y `site-config`); encima, una ventana HTTP corta.
  */
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   const config = await getSiteConfig();
   const off = requireModule(config, "shipping");
   if (off) return off;

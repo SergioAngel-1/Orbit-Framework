@@ -21,6 +21,7 @@ import {
   ONLINE_PAYMENT_METHOD,
   enabledPaymentChoices,
 } from "@/lib/payments/checkout-options";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,9 @@ export const dynamic = "force-dynamic";
  * checkout dejó en su cookie. El checkout es agnóstico: no sabe qué pasarela
  * hay detrás.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "payments", limit: 10, windowSeconds: 60 },
   });

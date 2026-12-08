@@ -1,4 +1,5 @@
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +86,9 @@ async function readCapped(
   return out;
 }
 
-export async function GET(
+export const GET = withHostScope(handleGet);
+
+async function handleGet(
   _request: Request,
   { params }: { params: Promise<{ path?: string[] }> },
 ): Promise<Response> {

@@ -23,6 +23,14 @@ import { ENV_NOINDEX_HEADER, indexingBlockedByEnv } from "@/lib/seo/indexing";
 import { normalizeReferralCode } from "@/lib/loyalty/referral-code";
 import { REF_COOKIE, refCookieOptions } from "@/lib/loyalty/ref-cookie";
 import { baseCookieOptions } from "@/lib/security/cookie-policy";
+import { resolveHost, type HostResolution } from "@/lib/hosts/map";
+import {
+  isHostExempt,
+  isScopeTreePath,
+  scopeTreePath,
+  storeApiAllowed,
+  storePageAllowed,
+} from "@/lib/hosts/routes";
 
 // ============================================================================
 //  Proxy compuesto (antes "middleware"; Next 16 renombró el convenio a `proxy`,
@@ -34,6 +42,10 @@ import { baseCookieOptions } from "@/lib/security/cookie-policy";
 //      navegador y al request en curso (para que el SSR vea el token fresco).
 //   5. Captura de `?ref=<código>` en páginas: deja la cookie httpOnly `hwe_ref`
 //      sin consultar WordPress ni la config (edge). La URL no cambia.
+//   6. Tiendas por host (`HWE_HOSTS`, `lib/hosts/`): con el mapa encendido, un
+//      host desconocido responde 404; un host de tienda solo sirve su lista blanca
+//      y sus páginas se reescriben al árbol interno de la instancia. Ese árbol
+//      responde 404 si se pide directamente, con o sin mapa.
 //
 //  next-intl NO debe tocar /api ni archivos (sitemap.xml, *.png…): el matcher
 //  excluye rutas con punto, y /api se gestiona en su propia rama.
@@ -378,6 +390,21 @@ function authCookie(token: string) {
   };
 }
 
+/** 404 sin cuerpo útil y no indexable (host desconocido, ruta fuera de la lista). */
+function notFound(requestId: string): NextResponse {
+  const res = new NextResponse("Not Found", {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex" },
+  });
+  res.headers.set(REQUEST_ID_HEADER, requestId);
+  return res;
+}
+
+/** Clase del host de tienda, o `null` en el principal. */
+function storeClass(host: HostResolution) {
+  return host.scope !== null && "settings" in host ? host.settings.class : null;
+}
+
 /** Parte un pathname en su prefijo de idioma y la ruta sin prefijo. */
 function splitLocale(pathname: string): {
   prefix: string;
@@ -431,6 +458,13 @@ export async function proxy(request: NextRequest) {
   const fwd = new Headers(request.headers);
   fwd.set(REQUEST_ID_HEADER, requestId);
 
+  // 0) Tiendas por host. El `Host` lo fija Caddy; sin mapa, `known` es siempre true.
+  const host = resolveHost(request.headers.get("host") ?? request.nextUrl.host);
+  const exempt =
+    pathname.startsWith("/api/") && (isSignedRoute(pathname) || isHostExempt(pathname));
+  if (!host.known && !exempt) return notFound(requestId);
+  const hostClass = storeClass(host);
+
   // 1) Barrera de Origin para escrituras en la API.
   if (originBlocked(request)) {
     const res = NextResponse.json({ error: "Origen no permitido." }, { status: 403 });
@@ -440,6 +474,9 @@ export async function proxy(request: NextRequest) {
 
   // 2) Rutas /api: sin locale. Refresh JWT salvo en /api/auth/*.
   if (pathname.startsWith("/api")) {
+    if (hostClass && !exempt && !storeApiAllowed(hostClass, pathname)) {
+      return notFound(requestId);
+    }
     if (pathname.startsWith("/api/auth/")) {
       const res = NextResponse.next({ request: { headers: fwd } });
       res.headers.set(REQUEST_ID_HEADER, requestId);
@@ -462,7 +499,11 @@ export async function proxy(request: NextRequest) {
 
   // 3) Redirecciones de la instancia (migración): antes que el idioma y que el
   //    refresh, porque la URL antigua no es una página de este sitio.
-  const legacy = matchRedirect(pathname, request.nextUrl.search, INSTANCE_REDIRECTS);
+  //    Solo en el host principal: son URLs de la web anterior de ese sitio.
+  const legacy =
+    hostClass === null
+      ? matchRedirect(pathname, request.nextUrl.search, INSTANCE_REDIRECTS)
+      : null;
   if (legacy) {
     const res = NextResponse.redirect(
       new URL(legacy.location, request.url),
@@ -480,7 +521,11 @@ export async function proxy(request: NextRequest) {
   //    consulta WordPress ni la config: el proxy corre en edge y la decisión de usarlo
   //    es del registro, que conoce el módulo y sus interruptores. Un formato inválido no toca la cookie que ya hubiera y la
   //    URL se queda como está (sin redirección para limpiar el parámetro).
-  const referralCode = normalizeReferralCode(request.nextUrl.searchParams.get("ref"));
+  //    En un host de tienda no se captura: los programas son del sitio principal.
+  const referralCode =
+    hostClass === null
+      ? normalizeReferralCode(request.nextUrl.searchParams.get("ref"))
+      : null;
 
   let workingRequest = new NextRequest(request.url, { headers: fwd });
   const session = await resolveSession(request);
@@ -499,6 +544,24 @@ export async function proxy(request: NextRequest) {
   const internalRest = toInternalPath(localePath.rest, localePath.locale);
   const publicRest = toPublicPath(localePath.rest, localePath.locale);
 
+  // El árbol interno de las tiendas nunca se sirve por su propia URL: una tienda solo
+  // se ve por su host (y así el host principal no puede mostrar la de otro).
+  if (isScopeTreePath(localePath.rest) || isScopeTreePath(internalRest)) {
+    return notFound(requestId);
+  }
+  // Host de tienda: solo su lista blanca de páginas.
+  if (hostClass && !storePageAllowed(hostClass, internalRest)) {
+    return notFound(requestId);
+  }
+  // Destino de la reescritura: el árbol de la tienda, o la carpeta interna de una
+  // ruta pública de la instancia (`publicPaths`), o ninguno.
+  const rewriteTarget =
+    host.scope !== null
+      ? scopeTreePath(localePath.locale, host.scope, internalRest)
+      : internalRest !== localePath.rest
+        ? `/${localePath.locale}${internalRest}`
+        : null;
+
   let response = intlMiddleware(workingRequest);
 
   if (internalRest === localePath.rest && publicRest !== localePath.rest) {
@@ -506,7 +569,7 @@ export async function proxy(request: NextRequest) {
     const url = new URL(request.url);
     url.pathname = `${localePath.prefix}${publicRest}`;
     response = NextResponse.redirect(url, 308);
-  } else if (internalRest !== localePath.rest) {
+  } else if (rewriteTarget !== null) {
     // URL pública → se renderiza la carpeta interna (rewrite) con el idioma que resolvió
     // next-intl (que ya ha aplicado su detección y sus redirects de prefijo).
     if (!isRedirect(response)) {
@@ -518,7 +581,7 @@ export async function proxy(request: NextRequest) {
       const url = new URL(workingRequest.url);
       // La carpeta de `app/[locale]/` necesita SIEMPRE el tramo de idioma interno (`/es/...`
       // para el principal), igual que hace next-intl con su propio rewrite.
-      url.pathname = `/${localePath.locale}${internalRest}`;
+      url.pathname = rewriteTarget;
       const rewritten = NextResponse.rewrite(url, { request: { headers } });
       for (const cookie of response.cookies.getAll()) rewritten.cookies.set(cookie);
       const alternate = response.headers.get("link");

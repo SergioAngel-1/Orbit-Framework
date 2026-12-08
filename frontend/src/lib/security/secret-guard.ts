@@ -1,4 +1,5 @@
 import "server-only";
+import { HOST_MAP_ENV, parseHostMap } from "@/lib/hosts/map";
 
 // ============================================================================
 //  Guard de arranque: impide levantar el servidor en PRODUCCIÓN con secretos
@@ -143,6 +144,10 @@ export function findSecretProblems(
       "PAYMENT_PROVIDER=noop no es válido en producción: configura una pasarela real.",
     );
   }
+
+  // Mapa de tiendas por host (`HWE_HOSTS`): mal formado, el proxy responde 404 a todo
+  // (falla cerrado). Mejor que el arranque lo diga que descubrirlo con la tienda caída.
+  problems.push(...parseHostMap(env[HOST_MAP_ENV]).problems);
 
   return problems;
 }

@@ -10,6 +10,7 @@ import { requestLocale } from "@/lib/i18n/request-locale";
 import { logger } from "@/lib/observability/logger";
 import { GEOCODE_QUERY_MAX_LENGTH, geocodeAddress } from "@/lib/shipping/geocode";
 import { geocodeErrorKey, shippingErrorText } from "@/lib/shipping/errors";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,9 @@ const searchSchema = z.object({
   query: z.string().trim().min(1).max(GEOCODE_QUERY_MAX_LENGTH),
 });
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const config = await getSiteConfig();
   const off = requireModule(config, "shipping");
   if (off) return off;

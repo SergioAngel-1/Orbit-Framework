@@ -14,6 +14,7 @@ import {
 } from "@/lib/validation/store";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,9 @@ async function readBody(request: Request): Promise<unknown> {
 }
 
 /** POST /api/store/cart/items — añade un producto al carrito. */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "cart", limit: 60, windowSeconds: 60 },
   });
@@ -85,7 +88,9 @@ export async function POST(request: Request) {
 }
 
 /** PATCH /api/store/cart/items — actualiza la cantidad de una línea. */
-export async function PATCH(request: Request) {
+export const PATCH = withHostScope(handlePatch);
+
+async function handlePatch(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "cart", limit: 60, windowSeconds: 60 },
   });
@@ -138,7 +143,9 @@ export async function PATCH(request: Request) {
 }
 
 /** DELETE /api/store/cart/items — quita una línea del carrito (por `key`). */
-export async function DELETE(request: Request) {
+export const DELETE = withHostScope(handleDelete);
+
+async function handleDelete(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "cart", limit: 60, windowSeconds: 60 },
   });

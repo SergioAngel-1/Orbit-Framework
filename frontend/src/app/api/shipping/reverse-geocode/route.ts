@@ -10,6 +10,7 @@ import { locationSchema } from "@/lib/validation/address";
 import { logger } from "@/lib/observability/logger";
 import { reverseGeocodePoint } from "@/lib/shipping/geocode";
 import { geocodeErrorKey, shippingErrorText } from "@/lib/shipping/errors";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,9 @@ export const dynamic = "force-dynamic";
 
 const RATE_LIMIT = { name: "shipping_geocode", limit: 10, windowSeconds: 60 } as const;
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const config = await getSiteConfig();
   const off = requireModule(config, "shipping");
   if (off) return off;

@@ -5,6 +5,7 @@ import { readGuestOrderCredential } from "@/lib/checkout/guest-order-cookie";
 import { canAccessOrder } from "@/lib/checkout/order-access";
 import { getOrder, isOrderPaid } from "@/lib/payments/orders";
 import { logger } from "@/lib/observability/logger";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,9 @@ export const dynamic = "force-dynamic";
  * Requiere propiedad del pedido —por sesión o, si es de invitado, por la
  * credencial `order_key` de su cookie— (no filtra estados de otros usuarios).
  */
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   try {
     const [session, guest] = await Promise.all([
       getSession(),

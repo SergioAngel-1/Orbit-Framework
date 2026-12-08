@@ -9,6 +9,7 @@ import {
 } from "@/lib/memberships/http";
 import { getMembershipProduct } from "@/lib/memberships/server";
 import { requestLocale } from "@/lib/i18n/request-locale";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,9 @@ export const dynamic = "force-dynamic";
 //  la misma URL devuelve dos formas distintas según quién la pida.
 // ============================================================================
 
-export async function GET(
+export const GET = withHostScope(handleGet);
+
+async function handleGet(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {

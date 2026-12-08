@@ -6,10 +6,13 @@ import { guardMutation } from "@/lib/api/guard";
 import { setPending2faSecret } from "@/lib/auth/two-factor-pending";
 import { twoFactorIssuer } from "@/lib/auth/two-factor-issuer";
 import { logger } from "@/lib/observability/logger";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "2fa_setup", limit: 5, windowSeconds: 60, strict: true },
   });

@@ -17,6 +17,7 @@ import { rateLimit } from "@/lib/security/rate-limit";
 import { getClientIp } from "@/lib/http/request-ip";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,9 @@ async function cartReadLimitKey(request: Request): Promise<string> {
 }
 
 /** GET /api/store/cart — devuelve el carrito actual. */
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   // Esta lectura NO pasa por `guardMutation` (no es una escritura) y cada una acaba
   // en la Store API de WordPress, sin caché: PHP pesado que ocupa uno de los pocos
   // workers de Apache. Un solo navegador en bucle (~70 lecturas por minuto) bastó
@@ -148,7 +151,9 @@ function isStoreCart(data: unknown): data is StoreCart {
 }
 
 /** DELETE /api/store/cart — vacía el carrito por completo. */
-export async function DELETE(request: Request) {
+export const DELETE = withHostScope(handleDelete);
+
+async function handleDelete(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "cart", limit: 30, windowSeconds: 60 },
   });
