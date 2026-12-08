@@ -16,6 +16,9 @@ export const CORE_ROOT_SEGMENTS: readonly string[] = [
   "checkout",
   "contact",
   "forgot-password",
+  // Árbol interno de las tiendas por host (`HOST_SCOPE_SEGMENT`, `lib/hosts/routes.ts`): una
+  // landing no puede ocuparlo, aunque nunca se sirva por su URL.
+  "hwe-scope",
   "learn",
   "legal",
   "llms.txt",

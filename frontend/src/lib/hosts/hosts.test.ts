@@ -197,3 +197,11 @@ describe("cabecera de ámbito hacia WordPress", () => {
     expect(headers["X-HWE-Scope"]).toBe("norte");
   });
 });
+
+describe("segmento interno reservado", () => {
+  it("el árbol de las tiendas está entre los tramos reservados del núcleo", async () => {
+    const { HOST_SCOPE_SEGMENT } = await import("./routes");
+    const { CORE_ROOT_SEGMENTS } = await import("@/lib/landings/core-segments");
+    expect(CORE_ROOT_SEGMENTS).toContain(HOST_SCOPE_SEGMENT);
+  });
+});
