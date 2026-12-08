@@ -463,6 +463,43 @@ final class AccessTest extends TestCase
         $this->assertTrue(hwe_access_can_view_product(30), 'con la sesión del cliente (JWT), visible');
     }
 
+    public function testThePanelSavesTheRequirementOfAProductAndOfACategory(): void
+    {
+        $saved = [];
+        Functions\when('wp_verify_nonce')->justReturn(true);
+        Functions\when('sanitize_text_field')->returnArg();
+        Functions\when('current_user_can')->justReturn(true);
+        Functions\when('update_post_meta')->alias(function (int $id, string $k, $v) use (&$saved) {
+            $saved[] = ['post', $id, $k, $v];
+            return true;
+        });
+        Functions\when('delete_post_meta')->alias(function (int $id, string $k) use (&$saved) {
+            $saved[] = ['post-delete', $id, $k];
+            return true;
+        });
+        Functions\when('update_term_meta')->alias(function (int $id, string $k, $v) use (&$saved) {
+            $saved[] = ['term', $id, $k, $v];
+            return true;
+        });
+        Functions\when('delete_term_meta')->justReturn(true);
+
+        $_POST = ['hwe_access_nonce' => 'n', 'hwe_access' => 'grant'];
+        hwe_access_product_save(10);
+        $_POST = ['hwe_access_nonce' => 'n', 'hwe_access' => 'cualquiera'];
+        hwe_access_product_save(11);
+        $_POST = ['hwe_access_nonce' => 'n', 'hwe_access' => ''];
+        hwe_access_product_save(12);
+        $_POST = ['hwe_access_term_nonce' => 'n', 'hwe_access' => 'session'];
+        hwe_access_term_save(5);
+        $_POST = [];
+
+        $this->assertSame(
+            [['post', 10, '_hwe_access', 'grant'], ['post-delete', 12, '_hwe_access'], ['term', 5, '_hwe_access', 'session']],
+            $saved,
+            'un valor desconocido no se guarda; vacío lo quita'
+        );
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');

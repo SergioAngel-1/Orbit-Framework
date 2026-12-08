@@ -125,7 +125,93 @@ function hwe_access_admin_render(): void {
 	echo '</div>';
 }
 
+// ── Requisito por producto y por categoría ───────────────────────────────────
+
+/** Opciones del requisito: '' (ninguno propio), `session` o `grant`. */
+function hwe_access_requirement_options(): array {
+	return array(
+		''        => 'Ninguno propio (hereda de la tienda y las categorías)',
+		'session' => 'Sesión iniciada',
+		'grant'   => 'Sesión y concesión aprobada',
+	);
+}
+
+function hwe_access_requirement_select( string $value ): string {
+	$html = '<select name="hwe_access" id="hwe_access" class="widefat">';
+	foreach ( hwe_access_requirement_options() as $key => $label ) {
+		$html .= '<option value="' . esc_attr( $key ) . '"' . ( $key === $value ? ' selected' : '' ) . '>' . esc_html( $label ) . '</option>';
+	}
+	return $html . '</select>';
+}
+
+function hwe_access_product_metabox(): void {
+	add_meta_box( 'hwe-access', 'Acceso', 'hwe_access_product_metabox_render', 'product', 'side' );
+}
+
+function hwe_access_product_metabox_render( $post ): void {
+	$value = is_object( $post ) ? hwe_access_meta_requirement( (string) get_post_meta( (int) $post->ID, HWE_ACCESS_META, true ) ) : '';
+	wp_nonce_field( 'hwe_access_product', 'hwe_access_nonce' );
+	echo '<p>' . hwe_access_requirement_select( $value ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo '<p class="description">Sin acceso, el producto no existe para el visitante (oculto). Gana el requisito más exigente.</p>';
+}
+
+/** Valor enviado del requisito: '' (quitar), `session`, `grant` o `null` (no válido). */
+function hwe_access_posted_requirement(): ?string {
+	$value = isset( $_POST['hwe_access'] ) ? sanitize_text_field( wp_unslash( $_POST['hwe_access'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+	return array_key_exists( $value, hwe_access_requirement_options() ) ? $value : null;
+}
+
+function hwe_access_product_save( int $post_id ): void {
+	if ( ! isset( $_POST['hwe_access_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['hwe_access_nonce'] ) ), 'hwe_access_product' ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		return;
+	}
+	$value = hwe_access_posted_requirement();
+	if ( '' === $value ) {
+		delete_post_meta( $post_id, HWE_ACCESS_META );
+	} elseif ( null !== $value ) {
+		update_post_meta( $post_id, HWE_ACCESS_META, $value );
+	}
+}
+
+function hwe_access_term_field_add(): void {
+	wp_nonce_field( 'hwe_access_term', 'hwe_access_term_nonce' );
+	echo '<div class="form-field"><label for="hwe_access">Acceso</label>' . hwe_access_requirement_select( '' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo '<p>Lo exigen sus productos y sus subcategorías.</p></div>';
+}
+
+function hwe_access_term_field_edit( $term ): void {
+	$value = is_object( $term ) ? hwe_access_meta_requirement( (string) get_term_meta( (int) $term->term_id, HWE_ACCESS_META, true ) ) : '';
+	echo '<tr class="form-field"><th scope="row"><label for="hwe_access">Acceso</label></th><td>';
+	wp_nonce_field( 'hwe_access_term', 'hwe_access_term_nonce' );
+	echo hwe_access_requirement_select( $value ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo '<p class="description">Lo exigen sus productos y sus subcategorías.</p></td></tr>';
+}
+
+function hwe_access_term_save( int $term_id ): void {
+	if ( ! isset( $_POST['hwe_access_term_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['hwe_access_term_nonce'] ) ), 'hwe_access_term' ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_product_terms' ) ) {
+		return;
+	}
+	$value = hwe_access_posted_requirement();
+	if ( '' === $value ) {
+		delete_term_meta( $term_id, HWE_ACCESS_META );
+	} elseif ( null !== $value ) {
+		update_term_meta( $term_id, HWE_ACCESS_META, $value );
+	}
+}
+
 if ( function_exists( 'add_action' ) ) {
+	add_action( 'add_meta_boxes_product', 'hwe_access_product_metabox' );
+	add_action( 'save_post_product', 'hwe_access_product_save', 10, 1 );
+	add_action( 'product_cat_add_form_fields', 'hwe_access_term_field_add' );
+	add_action( 'product_cat_edit_form_fields', 'hwe_access_term_field_edit' );
+	add_action( 'created_product_cat', 'hwe_access_term_save' );
+	add_action( 'edited_product_cat', 'hwe_access_term_save' );
 	add_action( 'admin_menu', 'hwe_access_admin_menu' );
 	add_action( 'admin_init', 'hwe_access_install' );
 }
