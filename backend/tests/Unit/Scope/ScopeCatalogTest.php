@@ -280,6 +280,14 @@ final class ScopeCatalogTest extends TestCase
         $this->assertInstanceOf(\WP_Error::class, hwe_scope_catalog_guard(null, null, $this->request('/wc/v3/products/10')));
     }
 
+    public function testTheGuardIgnoresTheCaseOfTheRoute(): void
+    {
+        $this->bff();
+        foreach (['/wp/v2/Product/20', '/WC/Store/v1/Products/20', '/wp/v2/Product_cat/6'] as $route) {
+            $this->assertInstanceOf(\WP_Error::class, hwe_scope_catalog_guard(null, null, $this->request($route)), $route);
+        }
+    }
+
     public function testAPublicRequestWithoutTheSecretIsAlwaysMain(): void
     {
         $_SERVER = ['HTTP_X_HWE_SCOPE' => 'norte'];

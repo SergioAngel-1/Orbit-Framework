@@ -500,6 +500,21 @@ final class AccessTest extends TestCase
         );
     }
 
+    public function testGuardsAndCollectionsIgnoreTheCaseOfTheRoute(): void
+    {
+        $this->postMeta[90] = ['_wp_attached_file' => 'hwe-restricted/sur/2026/12/foto-abc.jpg'];
+        $this->bff();
+        foreach ([['/wp/v2/Media/90', []], ['/wp/v2/Product_cat', ['post' => '20']], ['/wp/v2/Product/30', []]] as [$route, $params]) {
+            $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest($route, $params)), $route);
+        }
+        $response = hwe_access_filter_collections(
+            new \WP_REST_Response(['items' => [['id' => 30], ['id' => 10]]]),
+            null,
+            $this->restRequest('/HWE/v1/Best-Sellers')
+        );
+        $this->assertSame([['id' => 10]], $response->get_data()['items']);
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');

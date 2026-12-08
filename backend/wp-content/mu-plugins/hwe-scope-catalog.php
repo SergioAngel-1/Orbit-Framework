@@ -291,7 +291,7 @@ function hwe_scope_catalog_guard( $result, $server = null, $request = null ) {
 	if ( null !== $result || ! is_object( $request ) || ! method_exists( $request, 'get_route' ) || ! hwe_scope_catalog_active() ) {
 		return $result;
 	}
-	$route   = (string) $request->get_route();
+	$route   = hwe_rest_route( $request );
 	$product = hwe_scope_route_product_id( $route );
 	if ( $product > 0 && ! hwe_scope_product_visible( $product ) ) {
 		return new WP_Error( 'hwe_scope_not_found', 'No encontrado.', array( 'status' => 404 ) );

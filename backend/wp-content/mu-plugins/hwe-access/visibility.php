@@ -324,7 +324,7 @@ function hwe_access_guard( $result, $server = null, $request = null ) {
 	if ( null !== $result || ! is_object( $request ) || ! method_exists( $request, 'get_route' ) ) {
 		return $result;
 	}
-	$route = (string) $request->get_route();
+	$route = hwe_rest_route( $request );
 	// Un medio suelto (`wp/v2/media/<id>`, también con `_fields`): catálogo por ámbito o acceso.
 	if ( preg_match( '#^/wp/v2/media/(\d+)$#', $route, $m ) && ! hwe_access_attachment_visible( (int) $m[1] ) ) {
 		return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
@@ -503,7 +503,7 @@ function hwe_access_filter_collections( $response, $handler = null, $request = n
 	if ( ! $any ) {
 		return $response;
 	}
-	$route = (string) $request->get_route();
+	$route = hwe_rest_route( $request );
 	$data  = $response->get_data();
 	if ( ! is_array( $data ) ) {
 		return $response;

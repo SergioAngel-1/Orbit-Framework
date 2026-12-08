@@ -37,6 +37,16 @@ function hwe_scope_is_valid_id( string $scope ): bool {
 }
 
 /**
+ * Ruta REST de una petición en minúsculas. WordPress empareja las rutas sin distinguir
+ * mayúsculas (`@^…$@i`): un guarda que compare la ruta tal cual se salta con `/wp/v2/Product/1`.
+ *
+ * @param mixed $request
+ */
+function hwe_rest_route( $request ): string {
+	return is_object( $request ) && method_exists( $request, 'get_route' ) ? strtolower( (string) $request->get_route() ) : '';
+}
+
+/**
  * Ámbito de la petición actual: el id de la tienda, o '' para el principal.
  *
  * El filtro `hwe_request_scope` permite fijarlo en contextos sin petición del BFF

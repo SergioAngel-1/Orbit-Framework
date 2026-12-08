@@ -90,7 +90,7 @@ function hwe_scope_guard_single_order( $result, $server = null, $request = null 
 	if ( null !== $result || ! is_object( $request ) || ! method_exists( $request, 'get_route' ) ) {
 		return $result;
 	}
-	if ( ! preg_match( '#^/wc/v3/orders/(\d+)(/|$)#', (string) $request->get_route(), $m ) ) {
+	if ( ! preg_match( '#^/wc/v3/orders/(\d+)(/|$)#', hwe_rest_route( $request ), $m ) ) {
 		return $result;
 	}
 	if ( ! hwe_scope_isolated() || ! function_exists( 'wc_get_order' ) ) {
@@ -122,7 +122,7 @@ function hwe_scope_store_api_request(): bool {
 		return false;
 	}
 	$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
-	return false !== strpos( $uri, '/wc/store/' ) || false !== strpos( $uri, 'rest_route=/wc/store/' );
+	return false !== stripos( $uri, '/wc/store/' ) || false !== stripos( $uri, 'rest_route=/wc/store/' );
 }
 
 /**
@@ -223,7 +223,7 @@ function hwe_scope_customer_update( $result, $server = null, $request = null ) {
 	if ( ! in_array( $request->get_method(), array( 'PUT', 'PATCH', 'POST' ), true ) ) {
 		return $result;
 	}
-	if ( ! preg_match( '#^/wc/v3/customers/(\d+)$#', (string) $request->get_route(), $m ) ) {
+	if ( ! preg_match( '#^/wc/v3/customers/(\d+)$#', hwe_rest_route( $request ), $m ) ) {
 		return $result;
 	}
 	$scope = hwe_request_scope();

@@ -169,6 +169,15 @@ final class ScopeDataTest extends TestCase
         $this->assertNull(hwe_scope_guard_single_order(null, null, $this->request('GET', '/wc/v3/orders/6')), 'sin aislamiento (webhook), se ve');
     }
 
+    public function testTheOrderGuardIgnoresTheCaseOfTheRoute(): void
+    {
+        // WordPress empareja las rutas REST sin distinguir mayúsculas.
+        $orders = [5 => $this->order('norte')];
+        Functions\when('wc_get_order')->alias(static fn (int $id) => $orders[$id] ?? false);
+        $this->bff('', true);
+        $this->assertInstanceOf(\WP_Error::class, hwe_scope_guard_single_order(null, null, $this->request('GET', '/WC/V3/Orders/5')));
+    }
+
     public function testPersistentCartIsOffOnlyInAStore(): void
     {
         $this->bff();
