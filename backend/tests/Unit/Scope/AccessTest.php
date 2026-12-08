@@ -646,22 +646,33 @@ final class AccessTest extends TestCase
 
     public function testTheCommentQueryCacheKeyDependsOnScopeAndCustomer(): void
     {
-        // WP_Comment_Query cachea por sus variables de consulta, no por el SQL: sin separar la
-        // clave, una tienda (o un cliente con concesión) envenenaría la caché de otra.
+        // WP_Comment_Query cachea por sus variables de consulta, no por el SQL. `cache_domain`
+        // entra en la clave y no toca el SQL; `comment__not_in` pasa por absint (un centinela
+        // negativo llegaría como un id real), así que no se toca.
+        $absint = static fn (array $ids) => array_map(static fn ($v) => abs((int) $v), $ids);
         $this->bff('sur');
-        $a = $this->commentQuery(['type' => 'review']);
+        $a = $this->commentQuery(['type' => 'review', 'comment__not_in' => [3]]);
         hwe_access_filter_comment_query($a);
+        $this->assertSame([3], $absint($a->query_vars['comment__not_in']), 'comment__not_in intacto');
         $this->bff();
         $b = $this->commentQuery(['type' => 'review']);
         hwe_access_filter_comment_query($b);
-        $this->assertNotSame($a->query_vars['comment__not_in'], $b->query_vars['comment__not_in']);
+        $this->assertArrayNotHasKey('comment__not_in', $b->query_vars);
         $this->user = 7;
         $c = $this->commentQuery(['type' => 'review']);
         hwe_access_filter_comment_query($c);
-        $this->assertNotSame($b->query_vars['comment__not_in'], $c->query_vars['comment__not_in']);
-        foreach ([$a, $b, $c] as $q) {
-            $this->assertLessThan(0, $q->query_vars['comment__not_in'][0], 'un id que no existe: no excluye nada');
-        }
+        $domains = [$a->query_vars['cache_domain'], $b->query_vars['cache_domain'], $c->query_vars['cache_domain']];
+        $this->assertCount(3, array_unique($domains), 'distinta por ámbito y por cliente');
+    }
+
+    public function testTheCommentClausesWorkWithAnEmptyWhere(): void
+    {
+        $this->bff();
+        $this->db->candidates = [20];
+        $query = $this->commentQuery([]);
+        hwe_access_filter_comment_query($query);
+        $clauses = hwe_access_comment_clauses(['join' => '', 'where' => ''], $query);
+        $this->assertStringStartsWith('1=1 AND ', $clauses['where']);
     }
 
     public function testASingleReviewOfAHiddenProductIsNotFound(): void

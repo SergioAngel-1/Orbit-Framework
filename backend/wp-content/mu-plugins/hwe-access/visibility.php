@@ -287,18 +287,15 @@ function hwe_access_comments_active(): bool {
  * Comentarios y reseñas (`wp/v2/comments?type=review`, `?post=`, con `_fields`): las de un
  * producto de otro ámbito o que el visitante no puede ver salen de la CONSULTA
  * (`hwe_access_comment_clauses`). `WP_Comment_Query` cachea por sus variables de consulta, no por
- * el SQL: un id inexistente (negativo) en `comment__not_in`, distinto por ámbito y cliente, separa
- * la clave de la caché sin excluir nada.
+ * el SQL: `cache_domain` (que entra en la clave y no toca el SQL) lleva el ámbito y el cliente.
  */
 function hwe_access_filter_comment_query( $query ): void {
 	if ( ! is_object( $query ) || ! isset( $query->query_vars ) || ! hwe_access_comments_active() ) {
 		return;
 	}
-	$scope    = function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '';
-	$sentinel = -1 - ( abs( crc32( $scope . '|u' . hwe_access_current_user() ) ) % 2147483646 );
-	$current  = $query->query_vars['comment__not_in'] ?? array();
-	$current  = is_array( $current ) ? $current : wp_parse_id_list( $current );
-	$query->query_vars['comment__not_in']  = array_values( array_merge( array( $sentinel ), array_map( 'intval', $current ) ) );
+	$scope  = function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '';
+	$domain = (string) ( $query->query_vars['cache_domain'] ?? '' );
+	$query->query_vars['cache_domain']      = ( '' !== $domain ? $domain : 'core' ) . ':hwe-' . ( '' !== $scope ? $scope : 'main' ) . '-u' . hwe_access_current_user();
 	$query->query_vars['hwe_access_filter'] = true;
 }
 
@@ -315,6 +312,10 @@ function hwe_access_comment_clauses( $clauses, $query = null ) {
 	}
 	global $wpdb;
 	$comments = $wpdb->comments;
+	// Las condiciones se añaden con `AND`: con un `where` vacío, se antepone una verdadera.
+	if ( '' === trim( (string) ( $clauses['where'] ?? '' ) ) ) {
+		$clauses['where'] = '1=1';
+	}
 	if ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() ) {
 		$scope = function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '';
 		$clauses['join'] = ( $clauses['join'] ?? '' ) . " LEFT JOIN {$wpdb->posts} hwe_cp ON hwe_cp.ID = {$comments}.comment_post_ID
