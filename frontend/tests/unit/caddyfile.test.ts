@@ -565,6 +565,19 @@ describe("caddy/admin.caddy.example: reparto de /wp-content/*", () => {
     }
   });
 
+  it("uploads/hwe-restricted/ responde 404 antes de servir estáticos o ir a Apache", () => {
+    // Los medios restringidos de las tiendas (docs/HOSTS.md) solo los sirve el host de su
+    // tienda: el panel los servía como estático público (`@wp_asset`, caché de un año).
+    const restricted = route.indexOf("@uploads_restricted path_regexp");
+    expect(restricted).toBeGreaterThan(-1);
+    expect(restricted).toBeLessThan(route.indexOf("@wp_asset {"));
+    expect(restricted).toBeLessThan(route.indexOf("@wp_apache path"));
+    expect(route).toContain(
+      "@uploads_restricted path_regexp uploads_restricted (?i)^/wp-content/uploads/hwe-restricted(/|$)",
+    );
+    expect(route).toMatch(/handle @uploads_restricted \{\s*respond "Not Found" 404/);
+  });
+
   it("va antes de @static, que sirve por extensión cualquier ruta", () => {
     const wpContent = body.indexOf("handle /wp-content/* {");
 
