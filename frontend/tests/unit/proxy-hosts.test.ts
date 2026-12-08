@@ -227,3 +227,19 @@ describe("host cerrado: nunca indexable (P12)", () => {
     }
   });
 });
+
+describe("llamadas internas de WordPress con el secreto interno", () => {
+  it("pasan aunque el Host sea el interno (frontend:3000); sin secreto, 404", async () => {
+    vi.stubEnv("HWE_HOSTS", MAP);
+    vi.stubEnv("HWE_REVALIDATION_SECRET", "secreto-interno-de-prueba-0123456789");
+    const ok = await send("http://frontend:3000/api/consent-stats", {
+      headers: { "x-hwe-internal-secret": "secreto-interno-de-prueba-0123456789" },
+    });
+    expect(ok.status).not.toBe(404);
+    const wrong = await send("http://frontend:3000/api/consent-stats", {
+      headers: { "x-hwe-internal-secret": "otro" },
+    });
+    expect(wrong.status).toBe(404);
+    expect((await send("http://frontend:3000/api/consent-stats")).status).toBe(404);
+  });
+});

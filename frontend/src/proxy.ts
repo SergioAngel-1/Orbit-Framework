@@ -16,7 +16,10 @@ import {
   REQUEST_ID_HEADER,
 } from "@/lib/observability/request-id";
 import { isPublicMachineRoute, isSignedRoute } from "@/lib/security/signed-routes";
-import { internalSecretHeaders } from "@/lib/security/internal-secret";
+import {
+  hasValidInternalSecret,
+  internalSecretHeaders,
+} from "@/lib/security/internal-secret";
 import { toInternalPath, toPublicPath } from "@/lib/instance/public-paths";
 import { compileRedirects, matchRedirect } from "@/lib/instance/redirects";
 import { ENV_NOINDEX_HEADER, indexingBlockedByEnv } from "@/lib/seo/indexing";
@@ -515,8 +518,14 @@ export async function proxy(request: NextRequest) {
 
   // 0) Tiendas por host. El `Host` lo fija Caddy; sin mapa, `known` es siempre true.
   const host = resolveHost(request.headers.get("host") ?? request.nextUrl.host);
+  // Rutas que no dependen del host: las firmadas (webhooks, revalidación), la salud y las
+  // llamadas internas de WordPress con el secreto interno (p. ej. `/api/consent-stats`), que
+  // llegan por la red interna con `Host: frontend:3000`.
   const exempt =
-    pathname.startsWith("/api/") && (isSignedRoute(pathname) || isHostExempt(pathname));
+    pathname.startsWith("/api/") &&
+    (isSignedRoute(pathname) ||
+      isHostExempt(pathname) ||
+      hasValidInternalSecret(request));
   if (!host.known && !exempt) return notFound(requestId);
   const hostClass = storeClass(host);
   const names = sessionNames(hostClass ?? "main");
