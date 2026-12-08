@@ -222,4 +222,18 @@ final class ScopeCatalogTest extends TestCase
             hwe_scope_validate_add_to_cart($product);
         }
     }
+
+    public function testReviewsOfAnotherScopeAreDroppedEvenWithoutAccessRules(): void
+    {
+        $this->loadOwnFile('mu-plugins/hwe-access.php');
+        $this->bff();
+        $request = new class {
+            public function get_route(): string
+            {
+                return '/wc/store/v1/products/reviews';
+            }
+        };
+        $response = hwe_access_filter_collections(new \WP_REST_Response([['product_id' => 20], ['product_id' => 10]]), null, $request);
+        $this->assertSame([['product_id' => 10]], $response->get_data());
+    }
 }
