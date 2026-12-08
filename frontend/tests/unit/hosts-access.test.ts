@@ -78,6 +78,41 @@ describe("lecturas del catálogo en una tienda", () => {
   });
 });
 
+describe("Route Handlers de una tienda con acceso (búsqueda, listados)", () => {
+  it("withHostScope lee el catálogo con el JWT del cliente y sin caché compartida", async () => {
+    graphqlOk();
+    getSession.mockResolvedValue({ token: "jwt-cliente", userId: 7 });
+    const { withHostScope } = await import("@/lib/hosts/route");
+    const { fetchGraphQL } = await import("@/lib/graphql-client");
+    const handler = withHostScope(async (_request: Request) => {
+      await fetchGraphQL("{ ok }", { revalidate: 300 });
+      return new Response("ok");
+    });
+    await handler(
+      new Request("https://sur.tienda.example/api/store/products?search=x", {
+        headers: { host: "sur.tienda.example" },
+      }),
+    );
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      "Bearer jwt-cliente",
+    );
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("en una tienda sin acceso no se consulta la sesión", async () => {
+    graphqlOk();
+    const { withHostScope } = await import("@/lib/hosts/route");
+    const handler = withHostScope(async (_request: Request) => new Response("ok"));
+    await handler(
+      new Request("https://norte.tienda.example/api/store/products", {
+        headers: { host: "norte.tienda.example" },
+      }),
+    );
+    expect(getSession).not.toHaveBeenCalled();
+  });
+});
+
 describe("caché de precios públicos por ámbito", () => {
   it("una tienda no recibe lo que cacheó el principal", async () => {
     vi.resetModules();

@@ -1,6 +1,7 @@
 import "server-only";
 import { resolveHost, type HostResolution } from "./map";
 import { runWithScope } from "./scope-context";
+import { runInStore, storeRequiresAccess } from "./scope-session";
 
 // ============================================================================
 //  Ámbito de un Route Handler, derivado del `Host`.
@@ -36,6 +37,10 @@ export function withHostScope<H extends (...args: any[]) => unknown>(handler: H)
   const wrapped = (...args: unknown[]) => {
     const request = args[0];
     const scope = request instanceof Request ? scopeOfRequest(request) : null;
+    // En una tienda con acceso, el catálogo se lee con el JWT del cliente (búsqueda, listados),
+    // como en sus páginas (`runInStore`); en el resto no se consulta la sesión.
+    if (storeRequiresAccess(scope))
+      return runInStore(scope, async () => handler(...args));
     return runWithScope(scope, () => handler(...args));
   };
   return wrapped as H;
