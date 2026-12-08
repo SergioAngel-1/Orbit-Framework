@@ -38,3 +38,12 @@ export async function requestCookieHostClass(): Promise<CookieHostClass> {
     return "main";
   }
 }
+
+/**
+ * Nombre de una cookie del DISPOSITIVO (carrito, CSRF, consentimiento, pedido de invitado) en
+ * el host de la petición: `__Host-<base>` en un host cerrado (producción), `<base>` en el resto.
+ */
+export async function requestDeviceCookieName(base: string): Promise<string> {
+  const { deviceCookieName } = await import("@/lib/security/cookie-policy");
+  return deviceCookieName(base, await requestCookieHostClass());
+}

@@ -74,6 +74,7 @@ import type {
   WooMetaData,
 } from "@/types/woocommerce";
 import { withHostScope } from "@/lib/hosts/route";
+import { requestDeviceCookieName } from "@/lib/hosts/cookie-host";
 import { currentScope } from "@/lib/hosts/scope-context";
 import { measurementAllowed } from "@/lib/hosts/measurement";
 import { configForScope } from "@/lib/hosts/base-url";
@@ -862,6 +863,7 @@ async function trackingContext(
     ),
     // Comprobante del registro de consentimientos (módulo `consent-log`): para
     // comprobar al confirmarse el pago que no se retiró entre medias.
-    consentReceipt: jar.get(CONSENT_RECEIPT_COOKIE)?.value,
+    consentReceipt: jar.get(await requestDeviceCookieName(CONSENT_RECEIPT_COOKIE))
+      ?.value,
   };
 }

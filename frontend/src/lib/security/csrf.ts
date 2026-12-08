@@ -1,3 +1,4 @@
+import { requestDeviceCookieName } from "@/lib/hosts/cookie-host";
 import "server-only";
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
@@ -62,7 +63,11 @@ function isAuthenticToken(token: string): boolean {
 export async function issueCsrfToken(): Promise<string> {
   const token = generateCsrfToken();
   const store = await cookies();
-  store.set(CSRF_COOKIE, token, csrfCookieOptions(CSRF_TOKEN_MAX_AGE));
+  store.set(
+    await requestDeviceCookieName(CSRF_COOKIE),
+    token,
+    csrfCookieOptions(CSRF_TOKEN_MAX_AGE),
+  );
   return token;
 }
 
@@ -75,7 +80,7 @@ export async function verifyCsrf(request: Request): Promise<boolean> {
   if (!headerToken) return false;
 
   const store = await cookies();
-  const cookieToken = store.get(CSRF_COOKIE)?.value;
+  const cookieToken = store.get(await requestDeviceCookieName(CSRF_COOKIE))?.value;
   if (!cookieToken) return false;
 
   // Double-submit: cabecera y cookie deben coincidir...

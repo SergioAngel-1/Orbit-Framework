@@ -1,3 +1,4 @@
+import { requestDeviceCookieName } from "@/lib/hosts/cookie-host";
 import "server-only";
 import { cookies } from "next/headers";
 import { deviceCookieOptions } from "@/lib/security/cookies";
@@ -25,7 +26,7 @@ export async function rememberGuestOrder(
 ): Promise<void> {
   const store = await cookies();
   store.set(
-    GUEST_ORDER_COOKIE,
+    await requestDeviceCookieName(GUEST_ORDER_COOKIE),
     serializeGuestOrderCredential(credential),
     deviceCookieOptions(GUEST_ORDER_MAX_AGE),
   );
@@ -33,7 +34,9 @@ export async function rememberGuestOrder(
 
 export async function readGuestOrderCredential(): Promise<GuestOrderCredential | null> {
   const store = await cookies();
-  return parseGuestOrderCredential(store.get(GUEST_ORDER_COOKIE)?.value);
+  return parseGuestOrderCredential(
+    store.get(await requestDeviceCookieName(GUEST_ORDER_COOKIE))?.value,
+  );
 }
 
 /**
@@ -43,5 +46,9 @@ export async function readGuestOrderCredential(): Promise<GuestOrderCredential |
  */
 export async function forgetGuestOrder(): Promise<void> {
   const store = await cookies();
-  store.set(GUEST_ORDER_COOKIE, "", deviceCookieOptions(0));
+  store.set(
+    await requestDeviceCookieName(GUEST_ORDER_COOKIE),
+    "",
+    deviceCookieOptions(0),
+  );
 }
