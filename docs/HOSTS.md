@@ -61,6 +61,27 @@ responde 404 a todo (falla cerrado).
   `hwe_memberships_free_delivery_allowed`, `hwe_loyalty_event_earns`,
   `hwe_loyalty_product_bonus_allowed`).
 
+### Acceso por concesión (`hwe-access.php`)
+
+- **Requisito** `session` o `grant` (concesión aprobada) por tienda (Usuarios → Accesos,
+  `hwe_access_scopes`), por producto o por categoría (meta `_hwe_access`); gana el más exigente.
+  Un rango de membresía no da la concesión ni la concesión da un rango; si el catálogo exclusivo
+  de `memberships` también restringe un producto, hacen falta los dos.
+- **Oculto:** lo que el cliente no puede ver no existe para él en listados, lecturas sueltas,
+  GraphQL, búsqueda, reseñas, comentarios, medios, oEmbed, feeds, banners, más vendidos e
+  IndexNow, y no se puede comprar. Al revocar, sus líneas salen del carrito.
+- **Concesiones:** pendiente → aprobada, rechazada o revocada, con fecha, autor y motivo
+  (obligatorio al rechazar o revocar). Aprobación manual o automática por tienda; puede pedir fecha
+  de nacimiento (≥ 18) y una declaración. Entran en la exportación y el borrado de datos de
+  WordPress; nunca se guarda un documento.
+- **Medios:** los de un producto con acceso de una tienda van a `uploads/hwe-restricted/<ámbito>/`
+  con nombre no adivinable, se sirven solo en el host de la tienda (sitio de Caddy) y nunca por el
+  dominio público ni por `/api/media`. **Límite de la v1:** quien conozca la URL los abre sin
+  concesión; los productos con acceso del sitio principal conservan su carpeta.
+- **Página de acceso:** `/api/access` (estado y solicitud); la vista es de la instancia (el ejemplo
+  vivo trae una mínima en `hwe-scope/[scope]/access`). Responde 200 con `noindex` en un host
+  cerrado.
+
 ## 4. Qué hace la instancia
 
 - Las vistas de `app/[locale]/hwe-scope/[scope]/` (el ejemplo vivo trae una mínima). En un host

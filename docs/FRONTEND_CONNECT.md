@@ -797,6 +797,26 @@ nativo (el contenido falla suave).
 y los dos métodos de `/api/store/cart/free-delivery` responden 404. La pasada e2e sin módulos lo
 comprueba en `frontend/tests/e2e/modules-off.spec.ts`.
 
+### Tiendas por host y acceso por concesión (contrato 2.8.0)
+
+Guía completa: `docs/HOSTS.md`. Con `HWE_HOSTS` apagado nada de esto aplica.
+
+- **Ámbito:** sale del `Host` en el servidor (`withHostScope`, `runWithScope`, `runInStore`). Las
+  vistas de una tienda viven en `app/[locale]/hwe-scope/[scope]/` (instancia) y leen con
+  `runInStore(params.scope, …)`: en una tienda con `"access": true` el catálogo va con el JWT del
+  cliente y sin caché compartida.
+- **`GET /api/access`** (tienda del `Host`; en el principal, 404): `{ scope, requirement:
+  "session"|"grant"|null, approval, fields: ("birthdate"|"declaration")[], signed_in, status:
+  "none"|"pending"|"approved"|"rejected"|"revoked", reason }` (`reason` solo con `rejected` o
+  `revoked`).
+- **`POST /api/access`** (sesión, CSRF, rate-limit): `{ birthdate?: "YYYY-MM-DD", declaration?:
+  boolean }` → el mismo estado. Errores estables: `access_session_required` (401),
+  `access_birthdate_invalid`, `access_underage`, `access_declaration_required`, `invalid_request`
+  (422).
+- **Compra:** añadir al carrito algo que el cliente no puede ver responde con el código
+  `access_session_required` o `access_grant_required`.
+- **Medios restringidos:** `isRestrictedMedia(url)`; `CmsImage` los pinta sin optimizador.
+
 ### Analítica y medición
 
 - **Servicios** (`config.integrations`: `analytics_provider` + `analytics_id`, `gtm_id`,

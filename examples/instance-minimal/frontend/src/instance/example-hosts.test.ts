@@ -37,3 +37,21 @@ describe("tiendas por host del ejemplo (contrato 2.8)", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("página de acceso del ejemplo (contrato 2.8)", () => {
+  it("es dinámica y noindex en un host cerrado", async () => {
+    vi.stubEnv(
+      "HWE_HOSTS",
+      JSON.stringify({
+        main: ["tienda.example"],
+        scopes: { sur: { hosts: ["sur.tienda.example"], class: "closed", access: true } },
+      }),
+    );
+    const page = await import("@/app/[locale]/hwe-scope/[scope]/access/page");
+    expect(page.dynamic).toBe("force-dynamic");
+    const meta = await page.generateMetadata({
+      params: Promise.resolve({ locale: "es", scope: "sur" }),
+    });
+    expect(meta.robots).toMatchObject({ index: false, follow: false });
+  });
+});

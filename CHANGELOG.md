@@ -29,6 +29,12 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 - **Correos por tienda:** filtros `hwe_email_*` (base de enlaces, marca, colores y remitente).
 - **Ranuras «solo quitan»:** `hwe_memberships_discount_applies`, `hwe_memberships_free_delivery_allowed`,
   `hwe_loyalty_event_earns`, `hwe_loyalty_product_bonus_allowed`.
+- **Catálogo por ámbito** (`hwe-scope-catalog.php`): cada tienda solo lista y lee sus productos y categorías;
+  más vendidos y reclamar el pedido de invitado, también por ámbito.
+- **Acceso por concesión** (`hwe-access.php`): requisito `session` o `grant` por tienda, producto o categoría;
+  lo que no se puede ver es oculto en todas las vías y no se compra; concesiones con estados, motivo, aprobación
+  manual o automática, pantalla en el panel, exportación y borrado; `/api/access` y `runInStore` (catálogo con la
+  sesión y sin caché compartida); medios restringidos solo en el host de su tienda (`uploads/hwe-restricted/`).
 - **Caddy:** `caddy/store.caddy.example`, `caddy/store-closed.caddy.example` y comodín opcional
   (`CADDY_IMAGE`, `CADDY_DNS_TOKEN`, `caddy/certs/`).
 

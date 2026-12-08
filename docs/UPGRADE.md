@@ -674,7 +674,10 @@ Lo nuevo del contrato:
   `hwe_memberships_free_delivery_allowed`, `hwe_loyalty_event_earns` y
   `hwe_loyalty_product_bonus_allowed` (`docs/PLUGIN_DEVELOPMENT.md` §0). Los pedidos de la REST y
   de los webhooks llevan `hwe_scope` (de solo lectura).
-- **Despliegue:** `HWE_HOSTS` y `COOKIE_DOMAIN` llegan al frontend; `HEADLESS_EXTRA_ALLOWED_ORIGINS`
+- **Acceso por concesión:** mu-plugin `hwe-access.php` (tabla `{prefix}hwe_access_grants`, que
+  se crea al abrir el panel), pantalla Usuarios → Accesos, rutas `hwe/v1/access/<ámbito>` y
+  `/api/access`, `runInStore` y medios en `uploads/hwe-restricted/`. Sin requisitos, nada cambia.
+- **Despliegue:** `HWE_HOSTS` llega también a WordPress (medios restringidos); `HWE_HOSTS` y `COOKIE_DOMAIN` llegan al frontend; `HEADLESS_EXTRA_ALLOWED_ORIGINS`
   a WordPress; `CADDY_IMAGE`, `CADDY_DNS_TOKEN` y `caddy/certs/` para un comodín;
   `caddy/store.caddy.example` y `caddy/store-closed.caddy.example`.
 
