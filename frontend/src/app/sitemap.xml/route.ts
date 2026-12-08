@@ -2,6 +2,9 @@ import { getSiteConfig, isFallbackSiteConfig } from "@/lib/config";
 import { SITEMAP_SEGMENTS } from "@/lib/seo/sitemap-segments";
 import { sitemapIndexXml, xmlResponse } from "@/app/_sitemap/xml";
 import { logger } from "@/lib/observability/logger";
+import { dotRouteHost, hostNotFound } from "@/lib/hosts/dot-routes";
+import { scopeOrigin } from "@/lib/hosts/base-url";
+import { scopedSitemapSegments } from "@/app/_sitemap/entries";
 
 // ============================================================================
 //  /sitemap.xml — ÍNDICE de los sitemaps segmentados.
@@ -17,7 +20,17 @@ export const runtime = "nodejs";
 // (`s-maxage`), así que pedirlo en cada petición es barato.
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
+  // Tiendas por host: un host cerrado, desconocido o una tienda sin sitemap → 404.
+  const host = dotRouteHost(request);
+  if (host.kind === "unknown") return hostNotFound();
+  if (
+    host.kind === "store" &&
+    (host.settings.class === "closed" || !host.settings.sitemap)
+  ) {
+    return hostNotFound();
+  }
+
   const config = await getSiteConfig();
 
   // Mismo criterio que los segmentos y que robots.txt: con la config
@@ -29,6 +42,14 @@ export async function GET(): Promise<Response> {
       "sitemap index: config del sitio degradada; se emite vacío",
     );
     return xmlResponse(sitemapIndexXml([]), { cacheable: false });
+  }
+
+  if (host.kind === "store") {
+    const origin = scopeOrigin(host.scope);
+    if (!origin) return hostNotFound();
+    return xmlResponse(
+      sitemapIndexXml(scopedSitemapSegments().map((s) => `${origin}/sitemap/${s}.xml`)),
+    );
   }
 
   const base = config.brand.url.replace(/\/$/, "");

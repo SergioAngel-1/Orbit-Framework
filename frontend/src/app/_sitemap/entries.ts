@@ -21,6 +21,17 @@ import { isEntityAnnounced } from "@/lib/seo/entity-index";
 import { isSitemapPathExcluded, resolveInstanceSitemap } from "@/lib/instance/sitemap";
 import type { SitemapSegment } from "@/lib/seo/sitemap-segments";
 import { logger } from "@/lib/observability/logger";
+import { currentScope } from "@/lib/hosts/scope-context";
+import { configForScope } from "@/lib/hosts/base-url";
+import { storePageAllowed } from "@/lib/hosts/routes";
+
+/**
+ * Segmentos que publica una tienda (tiendas por host): sus páginas y su catálogo. El
+ * blog es del sitio principal.
+ */
+export function scopedSitemapSegments(): SitemapSegment[] {
+  return ["paginas", "catalogo"];
+}
 
 // ============================================================================
 //  Sitemap SEGMENTADO (índice + un fichero por tipo de contenido).
@@ -112,7 +123,10 @@ const LEGAL_SLUGS = ["privacy", "cookies", "terms", "returns"] as const;
 export async function buildSitemapEntries(
   segmento: SitemapSegment,
 ): Promise<MetadataRoute.Sitemap> {
-  const config = await getSiteConfig();
+  // En una tienda (tiendas por host), las URLs llevan su host y solo se anuncian las
+  // páginas de su lista blanca. En el principal, `scope` es null y nada cambia.
+  const scope = currentScope();
+  const config = configForScope(await getSiteConfig(), scope);
 
   // Sin config real de WordPress, `brand.url` es el default de código: TODAS
   // las URLs saldrían con un dominio que no es el nuestro, y la ventana ISR las
@@ -293,5 +307,9 @@ export async function buildSitemapEntries(
     }
   }
 
-  return announced.flatMap((entry) => expand(baseUrl, entry));
+  const published =
+    scope === null
+      ? announced
+      : announced.filter((entry) => storePageAllowed("store", entry.path));
+  return published.flatMap((entry) => expand(baseUrl, entry));
 }

@@ -1,4 +1,5 @@
 import { indexNowKey } from "@/lib/seo/indexnow";
+import { dotRouteHost, hostNotFound } from "@/lib/hosts/dot-routes";
 
 // ============================================================================
 //  /indexnow.txt — el fichero de clave de IndexNow (ver `lib/seo/indexnow.ts`).
@@ -8,7 +9,9 @@ import { indexNowKey } from "@/lib/seo/indexnow";
 
 export const dynamic = "force-dynamic";
 
-export function GET(): Response {
+export function GET(request: Request): Response {
+  // Tiendas por host: la clave solo la publica el host principal (solo él anuncia).
+  if (dotRouteHost(request).kind !== "main") return hostNotFound();
   const key = indexNowKey();
   if (!key) return new Response("Not Found", { status: 404 });
   return new Response(key, {

@@ -1,4 +1,6 @@
-import { buildSitemapEntries } from "@/app/_sitemap/entries";
+import { buildSitemapEntries, scopedSitemapSegments } from "@/app/_sitemap/entries";
+import { dotRouteHost, hostNotFound } from "@/lib/hosts/dot-routes";
+import { runWithScope } from "@/lib/hosts/scope-context";
 import { sitemapXml, xmlResponse } from "@/app/_sitemap/xml";
 import { SITEMAP_SEGMENTS, type SitemapSegment } from "@/lib/seo/sitemap-segments";
 
@@ -20,13 +22,31 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ segmento: string }> },
 ): Promise<Response> {
+  // Tiendas por host: igual que el índice (cerrado, desconocido o sin sitemap → 404).
+  const host = dotRouteHost(request);
+  if (host.kind === "unknown") return hostNotFound();
+  if (
+    host.kind === "store" &&
+    (host.settings.class === "closed" || !host.settings.sitemap)
+  ) {
+    return hostNotFound();
+  }
+
   const { segmento } = await params;
   const nombre = segmento.endsWith(".xml") ? segmento.slice(0, -4) : segmento;
   if (!SITEMAP_SEGMENTS.includes(nombre as SitemapSegment)) {
     return new Response("Not Found", { status: 404 });
+  }
+  if (host.kind === "store") {
+    // Una tienda solo publica sus segmentos, con sus datos (cabecera de ámbito).
+    if (!scopedSitemapSegments().includes(nombre as SitemapSegment))
+      return hostNotFound();
+    return runWithScope(host.scope, async () =>
+      xmlResponse(sitemapXml(await buildSitemapEntries(nombre as SitemapSegment))),
+    );
   }
   return xmlResponse(sitemapXml(await buildSitemapEntries(nombre as SitemapSegment)));
 }

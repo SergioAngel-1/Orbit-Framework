@@ -4,6 +4,7 @@ import { getSiteConfig, isFallbackSiteConfig } from "@/lib/config";
 import { logger } from "@/lib/observability/logger";
 import { indexingBlockedByEnv } from "./indexing";
 import { absoluteLocalized } from "./urls";
+import { hostMapFromEnv } from "@/lib/hosts/map";
 
 // ============================================================================
 //  IndexNow: aviso inmediato a Bing, Yandex, Naver, Seznam… (Google no lo usa)
@@ -49,6 +50,26 @@ export function productPathFromWebhook(rawBody: string): string | null {
     return slug ? `/products/${encodeURIComponent(slug)}` : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * ¿Se puede anunciar el producto del webhook? Con tiendas por host (`HWE_HOSTS`), solo
+ * si WordPress lo marcó como anunciable en el sitio principal (`hwe_announce: true`, que
+ * añade `hwe-scope.php` a la carga del webhook): un producto de otra tienda o con acceso
+ * restringido no puede salir hacia los buscadores con la URL del principal. Sin la marca,
+ * no se anuncia (falla cerrado). Sin mapa, todo se anuncia como siempre.
+ */
+export function productAnnounceable(
+  rawBody: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (!hostMapFromEnv(env).enabled) return true;
+  try {
+    const body = JSON.parse(rawBody) as { hwe_announce?: unknown };
+    return body?.hwe_announce === true;
+  } catch {
+    return false;
   }
 }
 
@@ -126,6 +147,7 @@ async function flush(): Promise<void> {
 export async function notifyProductChange(rawBody: string): Promise<void> {
   if (process.env.NODE_ENV !== "production" || indexingBlockedByEnv()) return;
   if (!indexNowKey()) return;
+  if (!productAnnounceable(rawBody)) return;
   const path = productPathFromWebhook(rawBody);
   if (!path) return;
   const config = await getSiteConfig();

@@ -3,6 +3,8 @@ import { localizedPath } from "@/lib/seo/urls";
 import { getSiteConfig, isFallbackSiteConfig } from "@/lib/config";
 import { indexingBlockedByEnv } from "@/lib/seo/indexing";
 import { logger } from "@/lib/observability/logger";
+import type { DotRouteHost } from "@/lib/hosts/dot-routes";
+import { scopeOrigin } from "@/lib/hosts/base-url";
 
 // Contenido de /robots.txt. Es un route handler de texto (en vez de la
 // convención metadata) para poder emitir la directiva Content-Signal (borrador
@@ -102,8 +104,27 @@ export function contentSignal(policy: string): string {
   }
 }
 
-/** Respuesta completa de `/robots.txt`. */
-export async function robotsResponse(): Promise<Response> {
+/**
+ * `robots.txt` de un host CERRADO (tiendas por host): todo vetado, sin ninguna línea
+ * `Allow` ni `Sitemap`, para todos los agentes. Ni la guarda `HWE_NOINDEX` (que deja
+ * pasar a los de vista previa) cambia esto: un host cerrado no se previsualiza.
+ */
+export const CLOSED_ROBOTS = "User-agent: *\nDisallow: /\n";
+
+/**
+ * Respuesta completa de `/robots.txt`. `host` (tiendas por host): un host cerrado
+ * recibe `CLOSED_ROBOTS`; una tienda, las reglas del sitio con su propio `Sitemap`
+ * solo si el ámbito lo publica. Sin `host`, el principal de siempre.
+ */
+export async function robotsResponse(
+  options: { host?: DotRouteHost } = {},
+): Promise<Response> {
+  const host = options.host ?? { kind: "main" };
+  if (host.kind === "store" && host.settings.class === "closed") {
+    const res = text(CLOSED_ROBOTS, { cacheable: false });
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return res;
+  }
   // Desarrollo: todo vetado y sin caché.
   if (process.env.NODE_ENV === "development") {
     return text("User-agent: *\nDisallow: /\n", { cacheable: false });
@@ -167,6 +188,14 @@ export async function robotsResponse(): Promise<Response> {
   const degraded = isFallbackSiteConfig(config);
   if (degraded) {
     lines.push("");
+  } else if (host.kind === "store") {
+    // Una tienda anuncia su sitemap solo si el ámbito lo publica, y con su host.
+    const origin = scopeOrigin(host.scope);
+    if (host.settings.sitemap && origin) {
+      lines.push("", `Sitemap: ${origin}/sitemap.xml`, "");
+    } else {
+      lines.push("");
+    }
   } else {
     const sitemapBase = (config.brand.url || "").replace(/\/$/, "");
     lines.push("", `Sitemap: ${sitemapBase}/sitemap.xml`, "");

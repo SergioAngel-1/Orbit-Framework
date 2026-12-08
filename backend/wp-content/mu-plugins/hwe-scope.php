@@ -65,3 +65,41 @@ function hwe_request_scope(): string {
 
 	return $scope;
 }
+
+/**
+ * ¿Se puede anunciar el producto en el sitio principal (IndexNow)? Por defecto, sí. Un
+ * módulo que separa productos por tienda o restringe su acceso devuelve `false` con el
+ * filtro `hwe_product_announceable` (bool $announce, int $product_id): solo puede
+ * QUITAR (un valor no booleano cuenta como `false`).
+ */
+function hwe_product_announceable( int $product_id ): bool {
+	if ( $product_id <= 0 ) {
+		return false;
+	}
+	if ( ! function_exists( 'apply_filters' ) ) {
+		return true;
+	}
+	return true === apply_filters( 'hwe_product_announceable', true, $product_id );
+}
+
+/**
+ * Marca `hwe_announce` en la carga de los webhooks de producto. El BFF solo anuncia en
+ * IndexNow los productos con `hwe_announce: true` cuando hay tiendas por host; sin mapa
+ * de hosts, el BFF ignora la marca.
+ *
+ * @param mixed $payload
+ * @param mixed $resource
+ * @param mixed $resource_id
+ * @return mixed
+ */
+function hwe_scope_webhook_payload( $payload, $resource = '', $resource_id = 0 ) {
+	if ( ! is_array( $payload ) || 'product' !== $resource ) {
+		return $payload;
+	}
+	$payload['hwe_announce'] = hwe_product_announceable( (int) $resource_id );
+	return $payload;
+}
+
+if ( function_exists( 'add_filter' ) ) {
+	add_filter( 'woocommerce_webhook_payload', 'hwe_scope_webhook_payload', 20, 3 );
+}
