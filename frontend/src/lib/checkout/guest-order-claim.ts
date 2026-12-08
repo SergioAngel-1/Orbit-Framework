@@ -1,3 +1,6 @@
+import { hostMapFromEnv } from "@/lib/hosts/map";
+import { orderScope } from "@/lib/hosts/measurement";
+import { currentScope } from "@/lib/hosts/scope-context";
 import "server-only";
 import { wcFetch } from "@/lib/woocommerce/client";
 import { logger } from "@/lib/observability/logger";
@@ -53,6 +56,11 @@ export async function claimGuestOrder(
     if (!guest) return "no_credential";
 
     const order = await wcFetch<WooOrder>(`/orders/${guest.orderId}`, WC_OPTIONS);
+    // Tiendas por host: solo se reclama un pedido del ámbito de la petición (WordPress ya
+    // responde 404 a otro ámbito con aislamiento; esto lo comprueba también aquí).
+    if (hostMapFromEnv().enabled && orderScope(order) !== currentScope()) {
+      return "not_claimable";
+    }
     // Ya no es de invitado (se ligó antes) o la clave no casa: la cookie no
     // abre nada. Si ya es de esta cuenta, se retira.
     if (!canAccessOrder(order, { guest })) {

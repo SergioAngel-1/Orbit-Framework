@@ -106,3 +106,30 @@ describe("claimGuestOrder", () => {
     expect(readGuestOrderCredential).not.toHaveBeenCalled();
   });
 });
+
+describe("claimGuestOrder con tiendas por host", () => {
+  const MAP = JSON.stringify({
+    main: ["tienda.example"],
+    scopes: { norte: { hosts: ["norte.tienda.example"], class: "store" } },
+  });
+
+  it("solo reclama un pedido del ámbito de la petición", async () => {
+    vi.stubEnv("HWE_HOSTS", MAP);
+    const { runWithScope } = await import("@/lib/hosts/scope-context");
+
+    wooResponds(order({ hwe_scope: "norte" }));
+    expect(await runWithScope(null, () => claimGuestOrder(USER))).toBe("not_claimable");
+    expect(putCalls()).toHaveLength(0);
+
+    wcFetch.mockReset();
+    wooResponds(order({ hwe_scope: "" }));
+    expect(await runWithScope("norte", () => claimGuestOrder(USER))).toBe(
+      "not_claimable",
+    );
+
+    wcFetch.mockReset();
+    wooResponds(order({ hwe_scope: "norte" }));
+    expect(await runWithScope("norte", () => claimGuestOrder(USER))).toBe("linked");
+    vi.unstubAllEnvs();
+  });
+});
