@@ -52,6 +52,8 @@ final class AccessTest extends TestCase
             public array $candidates = [];
             public array $termCandidates = [];
             public array $attachmentCandidates = [];
+            /** @var array<int,list<int>> término → productos */
+            public array $termObjects = [];
             public string $posts = 'wp_posts';
             /** @var array<string,array<string,mixed>> */
             public array $rows = [];
@@ -90,6 +92,13 @@ final class AccessTest extends TestCase
 
             public function get_col(string $sql): array
             {
+                if (preg_match('/tt\.term_id IN \(([\d,]+)\)/', $sql, $m)) {
+                    $ids = [];
+                    foreach (explode(',', $m[1]) as $term) {
+                        $ids = array_merge($ids, $this->termObjects[(int) $term] ?? []);
+                    }
+                    return array_merge($this->candidates, $ids);
+                }
                 if (str_contains($sql, '_wp_attached_file') || str_contains($sql, "post_type = 'attachment'")) {
                     return $this->attachmentCandidates;
                 }
@@ -377,10 +386,26 @@ final class AccessTest extends TestCase
 
         $this->termMeta[5] = ['_hwe_access' => 'grant'];
         $this->db->termCandidates = [5];
+        unset($GLOBALS['hwe_access_term_tree']); // caché por petición: los datos cambian a mitad del test
         $terms = $this->postsQuery([]);
         $terms->query_vars = ['taxonomy' => ['product_cat'], 'include' => [5, 6]];
         hwe_access_filter_terms($terms);
         $this->assertSame([6], $terms->query_vars['include']);
+    }
+
+    public function testASubcategoryOfARestrictedCategoryIsHiddenWithItsProducts(): void
+    {
+        // Categoría 5 (exige concesión) → hija 6 → producto 10 solo en la hija.
+        $this->termMeta[5] = ['_hwe_access' => 'grant'];
+        $this->db->termCandidates = [5];
+        $this->db->termObjects = [6 => [10]];
+        $this->productTerms[10] = [6];
+        Functions\when('get_ancestors')->alias(static fn (int $id) => 6 === $id ? [5] : []);
+        Functions\when('get_term_children')->alias(static fn (int $id) => 5 === $id ? [6] : []);
+        $this->bff();
+        $this->assertContains(10, hwe_access_hidden_product_ids(), 'el producto de la hija sale de los listados');
+        $this->assertFalse(hwe_access_can_view_term(6), 'la hija hereda el requisito');
+        $this->assertEqualsCanonicalizing([5, 6], hwe_access_hidden_term_ids());
     }
 
     public function testSingleReadsGraphqlAndCart(): void

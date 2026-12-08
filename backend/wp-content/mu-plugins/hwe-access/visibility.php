@@ -97,6 +97,14 @@ function hwe_access_can_view_term( int $term_id, ?int $user_id = null ): bool {
 	$scope   = function_exists( 'hwe_scope_of_term' ) ? hwe_scope_of_term( $term_id ) : '';
 	$config  = hwe_access_scope_config( $scope );
 	$req     = hwe_access_meta_requirement( (string) get_term_meta( $term_id, HWE_ACCESS_META, true ) );
+	// Una subcategoría hereda el requisito de sus ancestros.
+	$ancestors = function_exists( 'get_ancestors' ) ? (array) get_ancestors( $term_id, 'product_cat', 'taxonomy' ) : array();
+	foreach ( $ancestors as $ancestor ) {
+		$inherited = hwe_access_meta_requirement( (string) get_term_meta( (int) $ancestor, HWE_ACCESS_META, true ) );
+		if ( hwe_access_rank( $inherited ) > hwe_access_rank( $req ) ) {
+			$req = $inherited;
+		}
+	}
 	if ( null !== $config && hwe_access_rank( $config['requirement'] ) > hwe_access_rank( $req ) ) {
 		$req = $config['requirement'];
 	}
@@ -125,22 +133,48 @@ function hwe_access_hidden_product_ids(): array {
 		$in   = implode( ',', array_fill( 0, count( $scopes ), '%s' ) );
 		$sql .= $wpdb->prepare( " UNION SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_hwe_scope' AND meta_value IN ({$in})", ...$scopes ); // phpcs:ignore
 	}
-	$sql .= " UNION SELECT tr.object_id FROM {$wpdb->term_relationships} tr
-		JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
-		JOIN {$wpdb->termmeta} tm ON tm.term_id = tt.term_id AND tm.meta_key = '_hwe_access'";
+	// Productos de una categoría con requisito o de cualquiera de sus descendientes.
+	$terms = hwe_access_restricted_term_tree();
+	if ( ! empty( $terms ) ) {
+		$sql .= " UNION SELECT tr.object_id FROM {$wpdb->term_relationships} tr
+			JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+			WHERE tt.term_id IN (" . implode( ',', $terms ) . ')';
+	}
 	$candidates = array_map( 'intval', (array) $wpdb->get_col( $sql ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	$hidden     = array_values( array_filter( array_unique( $candidates ), static fn ( int $id ) => ! hwe_access_can_view_product( $id, $user ) ) );
 	$GLOBALS['hwe_access_hidden'][ $key ] = $hidden;
 	return $hidden;
 }
 
-/** Ids de las categorías que el usuario de la petición NO puede ver. */
+/**
+ * Términos con requisito de acceso o de ámbito y todos sus descendientes (una subcategoría
+ * hereda el requisito). Una vez por petición.
+ *
+ * @return list<int>
+ */
+function hwe_access_restricted_term_tree(): array {
+	if ( isset( $GLOBALS['hwe_access_term_tree'] ) ) {
+		return $GLOBALS['hwe_access_term_tree'];
+	}
+	global $wpdb;
+	$ids = array_map( 'intval', (array) $wpdb->get_col( "SELECT term_id FROM {$wpdb->termmeta} WHERE meta_key IN ('_hwe_access', '_hwe_scope')" ) );
+	$all = $ids;
+	foreach ( $ids as $term_id ) {
+		$children = function_exists( 'get_term_children' ) ? get_term_children( $term_id, 'product_cat' ) : array();
+		if ( is_array( $children ) ) {
+			$all = array_merge( $all, array_map( 'intval', $children ) );
+		}
+	}
+	$GLOBALS['hwe_access_term_tree'] = array_values( array_unique( $all ) );
+	return $GLOBALS['hwe_access_term_tree'];
+}
+
+/** Ids de las categorías que el usuario de la petición NO puede ver (con las subcategorías). */
 function hwe_access_hidden_term_ids(): array {
 	if ( ! hwe_access_active() ) {
 		return array();
 	}
-	global $wpdb;
-	$ids = array_map( 'intval', (array) $wpdb->get_col( "SELECT term_id FROM {$wpdb->termmeta} WHERE meta_key IN ('_hwe_access', '_hwe_scope')" ) );
+	$ids = hwe_access_restricted_term_tree();
 	return array_values( array_filter( array_unique( $ids ), static fn ( int $id ) => ! hwe_access_can_view_term( $id ) ) );
 }
 
