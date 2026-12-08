@@ -145,6 +145,9 @@ function hwe_bff_only_is_integration_call(): bool
 /** ¿Es una ruta REST que solo debe atender al BFF? */
 function hwe_bff_only_is_bff_rest_route(string $route): bool
 {
+    // WordPress empareja las rutas REST sin distinguir mayúsculas: `/WC/Store/v1/cart` llega a
+    // la Store API. Se compara en minúsculas.
+    $route = strtolower($route);
     return str_starts_with($route, '/wc/store')
         || str_starts_with($route, '/hwe/v1/auth/')
         || str_starts_with($route, '/hwe/v1/consent/')
