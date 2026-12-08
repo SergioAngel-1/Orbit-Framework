@@ -1,6 +1,7 @@
 import "server-only";
 import { getRedis } from "@/lib/redis/client";
 import { logRedisFailure } from "@/lib/redis/log";
+import { currentScope } from "@/lib/hosts/scope-context";
 import type { MembershipPrice } from "./types";
 
 // ============================================================================
@@ -44,18 +45,28 @@ interface CacheEntry {
 /** Mapa id → precio de una tanda; los ids sin producto no aparecen. */
 export type PublicPriceMap = Map<number, MembershipPrice>;
 
-const memory = new Map<number, CacheEntry>();
-const inFlight = new Map<number, Promise<MembershipPrice | null>>();
+const memory = new Map<string, CacheEntry>();
+const inFlight = new Map<string, Promise<MembershipPrice | null>>();
+
+/**
+ * Clave interna de un producto: su id en el sitio principal y `<ámbito>:<id>` en una tienda
+ * (tiendas por host). Lo que WordPress devuelve depende del ámbito (un producto de otra
+ * tienda no existe), así que cada ámbito tiene su caché y el principal conserva sus claves.
+ */
+function scopedId(id: number): string {
+  const scope = currentScope();
+  return scope ? `${scope}:${id}` : String(id);
+}
 
 function cacheKey(id: number): string {
-  return `${REDIS_KEY_PREFIX}${id}`;
+  return `${REDIS_KEY_PREFIX}${scopedId(id)}`;
 }
 
 function readMemory(id: number): CacheEntry | undefined {
-  const entry = memory.get(id);
+  const entry = memory.get(scopedId(id));
   if (!entry) return undefined;
   if (entry.expiresAt <= Date.now()) {
-    memory.delete(id);
+    memory.delete(scopedId(id));
     return undefined;
   }
   return entry;
@@ -78,7 +89,10 @@ function sweepMemory(): void {
 
 function writeMemory(id: number, price: MembershipPrice | null): void {
   if (memory.size >= MEMORY_MAX_ENTRIES) sweepMemory();
-  memory.set(id, { expiresAt: Date.now() + PUBLIC_PRICE_TTL_SECONDS * 1_000, price });
+  memory.set(scopedId(id), {
+    expiresAt: Date.now() + PUBLIC_PRICE_TTL_SECONDS * 1_000,
+    price,
+  });
 }
 
 /** Valida lo que llega de Redis: una entrada corrupta es un fallo de caché. */
@@ -210,7 +224,7 @@ export async function cachedPublicPrices(
   const waiting = new Map<number, Promise<MembershipPrice | null>>();
   const toFetch: number[] = [];
   for (const id of missing) {
-    const pending = inFlight.get(id);
+    const pending = inFlight.get(scopedId(id));
     if (pending) waiting.set(id, pending);
     else toFetch.push(id);
   }
@@ -232,9 +246,9 @@ export async function cachedPublicPrices(
         // La entrada se borra al resolverse, también si la lectura falla: un
         // fallo no se cachea y el siguiente intento vuelve a preguntar.
         .finally(() => {
-          if (inFlight.get(id) === tracked) inFlight.delete(id);
+          if (inFlight.get(scopedId(id)) === tracked) inFlight.delete(scopedId(id));
         });
-      inFlight.set(id, tracked);
+      inFlight.set(scopedId(id), tracked);
       waiting.set(id, tracked);
     }
   }

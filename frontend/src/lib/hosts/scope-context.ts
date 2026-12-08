@@ -21,13 +21,28 @@ import { hostMapFromEnv } from "./map";
 
 interface ScopeStore {
   scope: string | null;
+  /** JWT del cliente para las lecturas del catálogo en una tienda con acceso. */
+  authToken?: string | null;
 }
 
 const storage = new AsyncLocalStorage<ScopeStore>();
 
 /** Ejecuta `fn` con `scope` como ámbito de la petición (`null` = principal). */
-export function runWithScope<T>(scope: string | null, fn: () => T): T {
-  return storage.run({ scope }, fn);
+export function runWithScope<T>(
+  scope: string | null,
+  fn: () => T,
+  options: { authToken?: string | null } = {},
+): T {
+  return storage.run({ scope, authToken: options.authToken ?? null }, fn);
+}
+
+/**
+ * JWT del cliente fijado con `runWithScope(…, { authToken })` (tiendas con acceso por
+ * concesión): las lecturas de catálogo lo mandan para que WordPress decida qué ve ese
+ * cliente, y no se cachean entre clientes.
+ */
+export function currentScopeAuthToken(): string | null {
+  return storage.getStore()?.authToken ?? null;
 }
 
 /** Ámbito de la petición en curso; `null` = principal. */

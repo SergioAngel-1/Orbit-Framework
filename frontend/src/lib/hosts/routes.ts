@@ -45,6 +45,7 @@ export const DEFAULT_STORE_PAGES: readonly string[] = [
  * y el blog. Los webhooks y la revalidación no dependen del host (ver `isHostExempt`).
  */
 export const DEFAULT_STORE_API: readonly string[] = [
+  "/api/access",
   "/api/auth/",
   "/api/csrf",
   "/api/store/",
