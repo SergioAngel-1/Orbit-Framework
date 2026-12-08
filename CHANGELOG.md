@@ -14,7 +14,7 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 ### Added
 - **Tiendas por host (`HWE_HOSTS`).** Un despliegue sirve varias tiendas, cada una en su host. El proxy
   responde 404 a los hosts desconocidos, cada tienda sirve su lista blanca (`InstanceRegistry.hosts`) y sus
-  páginas se reescriben al árbol `app/[locale]/hwe-scope/[scope]/` de la instancia, que no se sirve por su URL.
+  páginas se reescriben al árbol `app/hwe-scope/[locale]/[scope]/` de la instancia, que no se sirve por su URL.
   El ámbito sale siempre del `Host` (también en las rutas con punto) y WordPress solo cree `X-HWE-Scope` con el
   secreto interno. La ISR del host principal no cambia.
 - **Rutas con punto por host y modo cerrado:** `robots.txt` sin ningún `Allow` en un host cerrado; sitemap,

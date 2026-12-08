@@ -7,7 +7,7 @@ import { closedPageMetadata, isClosedScope } from "@/lib/hosts/indexing";
 // ============================================================================
 //  Portada de una TIENDA por host (`HWE_HOSTS`, docs/HOSTS.md) en el ejemplo vivo.
 //
-//  El proxy reescribe `https://<host de la tienda>/` a `/<idioma>/hwe-scope/<ámbito>`;
+//  El proxy reescribe `https://<host de la tienda>/` a `/hwe-scope/<idioma>/<ámbito>`;
 //  esta vista es de la instancia. Lee el ámbito de la ruta (no de una cabecera), da
 //  404 si no está en el mapa y, en una tienda cerrada, metadatos `noindex` sin Open
 //  Graph. Con ISR: el ámbito forma parte de la ruta y, por tanto, de la clave de caché.

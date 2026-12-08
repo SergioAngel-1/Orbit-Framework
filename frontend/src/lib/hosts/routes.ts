@@ -5,12 +5,14 @@ import type { HostClass } from "./map";
 //  Rutas de un host de tienda.
 //
 //  Un host de tienda solo sirve una LISTA BLANCA de rutas; el resto responde 404.
-//  Las páginas se reescriben a un árbol interno de `app/[locale]/`:
+//  Las páginas se reescriben a un árbol interno HERMANO de `app/[locale]/`, con su
+//  propio layout raíz (no hereda la cabecera, el menú, la analítica ni el JSON-LD del
+//  sitio principal, y su layout conoce el ámbito y su clase por parámetros):
 //
 //    https://norte.tienda.example/products/vela
-//      → /es/<HOST_SCOPE_SEGMENT>/norte/products/vela
+//      → /<HOST_SCOPE_SEGMENT>/es/norte/products/vela   (app/hwe-scope/[locale]/[scope]/…)
 //
-//  Ese árbol es de la INSTANCIA (`app/[locale]/**`, `tools/boundaries.json`); el
+//  Ese árbol es de la INSTANCIA (`app/hwe-scope/**`, `tools/boundaries.json`); el
 //  núcleo solo fija el nombre del segmento y el identificador de ámbito, reescribe
 //  hacia él y responde 404 a quien lo pida directamente (desde el host principal o
 //  desde otra tienda): una tienda solo se ve por su host.
@@ -19,7 +21,7 @@ import type { HostClass } from "./map";
 //  Módulo puro (lo usa el proxy en edge).
 // ============================================================================
 
-/** Segmento interno bajo `app/[locale]/` donde la instancia monta las tiendas. */
+/** Segmento interno de `app/` donde la instancia monta las tiendas (`app/hwe-scope/[locale]/[scope]`). */
 export const HOST_SCOPE_SEGMENT = "hwe-scope";
 
 /** Páginas que sirve un host de tienda por defecto (ruta INTERNA, sin idioma). */
@@ -117,5 +119,5 @@ export function scopeTreePath(
   internalRest: string,
 ): string {
   const rest = internalRest === "/" ? "" : internalRest;
-  return `/${locale}/${HOST_SCOPE_SEGMENT}/${scope}${rest}`;
+  return `/${HOST_SCOPE_SEGMENT}/${locale}/${scope}${rest}`;
 }

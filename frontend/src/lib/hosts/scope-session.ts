@@ -8,7 +8,7 @@ import { runWithScope } from "./scope-context";
 //  con la sesión del cliente).
 //
 //  `runInStore(ámbito, fn)` es lo que usan las vistas de la instancia bajo
-//  `app/[locale]/hwe-scope/[scope]/`:
+//  `app/hwe-scope/[locale]/[scope]/`:
 //    - tienda pública: solo fija el ámbito; las lecturas siguen con ISR (el
 //      ámbito va en la ruta y en la cabecera, así que su caché es la suya);
 //    - tienda con acceso (`"access": true` en `HWE_HOSTS`): lee la sesión (la

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 //  El proxy con tiendas por host (`HWE_HOSTS`, `lib/hosts/`).
 //    - sin mapa: nada cambia (el árbol interno de las tiendas sí da 404);
 //    - con mapa: host desconocido → 404; host de tienda → solo su lista blanca, y
-//      sus páginas se reescriben al árbol interno `/<idioma>/hwe-scope/<ámbito>/…`;
+//      sus páginas se reescriben al árbol interno `/hwe-scope/<idioma>/<ámbito>/…`;
 //    - las rutas firmadas y la salud no dependen del host (las llama WordPress por
 //      la red interna con `Host: frontend:3000`).
 //  Se ejecuta el proxy REAL con `NextRequest`.
@@ -48,6 +48,9 @@ describe("proxy sin mapa de hosts", () => {
   it("el árbol interno de las tiendas no se sirve por su URL", async () => {
     expect((await send("https://tienda.example/hwe-scope/norte")).status).toBe(404);
     expect(
+      (await send("https://tienda.example/hwe-scope/es/norte/products/x")).status,
+    ).toBe(404);
+    expect(
       (await send("https://tienda.example/en/hwe-scope/norte/products/x")).status,
     ).toBe(404);
   });
@@ -87,11 +90,11 @@ describe("proxy con mapa de hosts", () => {
     vi.stubEnv("HWE_HOSTS", MAP);
     const home = await send("https://norte.tienda.example/");
     expect(home.headers.get("x-middleware-rewrite")).toBe(
-      "https://norte.tienda.example/es/hwe-scope/norte",
+      "https://norte.tienda.example/hwe-scope/es/norte",
     );
     const product = await send("https://norte.tienda.example/en/productos/vela");
     expect(product.headers.get("x-middleware-rewrite")).toBe(
-      "https://norte.tienda.example/en/hwe-scope/norte/products/vela",
+      "https://norte.tienda.example/hwe-scope/en/norte/products/vela",
     );
   });
 
@@ -211,7 +214,7 @@ describe("host cerrado: nunca indexable (P12)", () => {
     const res = await send("https://sur.tienda.example/access");
     expect(res.status).toBe(200);
     expect(res.headers.get("x-middleware-rewrite")).toBe(
-      "https://sur.tienda.example/es/hwe-scope/sur/access",
+      "https://sur.tienda.example/hwe-scope/es/sur/access",
     );
   });
 

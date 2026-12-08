@@ -664,7 +664,7 @@ BFF). Guía completa: `docs/HOSTS.md`.
 Lo nuevo del contrato:
 
 - **Frontend:** `InstanceRegistry.hosts` (listas blancas por clase de host), el árbol
-  `app/[locale]/hwe-scope/[scope]/` para las vistas de las tiendas, y `lib/hosts/`
+  `app/hwe-scope/[locale]/[scope]/` para las vistas de las tiendas, y `lib/hosts/`
   (`runWithScope`, `configForScope`, `closedPageMetadata`, `structuredDataAllowed`,
   `measurementAllowed`).
 - **WordPress:** `hwe_request_scope()`, `hwe_scope_isolated()` y los filtros

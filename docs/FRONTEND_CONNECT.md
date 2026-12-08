@@ -802,7 +802,7 @@ comprueba en `frontend/tests/e2e/modules-off.spec.ts`.
 Guía completa: `docs/HOSTS.md`. Con `HWE_HOSTS` apagado nada de esto aplica.
 
 - **Ámbito:** sale del `Host` en el servidor (`withHostScope`, `runWithScope`, `runInStore`). Las
-  vistas de una tienda viven en `app/[locale]/hwe-scope/[scope]/` (instancia) y leen con
+  vistas de una tienda viven en `app/hwe-scope/[locale]/[scope]/` (instancia) y leen con
   `runInStore(params.scope, …)`: en una tienda con `"access": true` el catálogo va con el JWT del
   cliente y sin caché compartida.
 - **`GET /api/access`** (tienda del `Host`; en el principal, 404): `{ scope, requirement:

@@ -13,7 +13,7 @@ Contrato de instancia **2.8.0** (`docs/UPGRADE.md` §3.16).
 | **Ámbito** | Identificador de una tienda (`[a-z][a-z0-9-]{0,39}`). El ámbito **principal** es el sitio de siempre (sin id). |
 | **Clase** | `store` (tienda normal) o `closed` (tienda aislada: sin indexación, sin medición, sesión propia, sin la marca del principal). |
 | **Mapa** | `HWE_HOSTS`: qué hosts son del principal y cuáles de cada tienda. Se lee en ejecución. |
-| **Árbol de la tienda** | `app/[locale]/hwe-scope/[scope]/…`: las vistas de las tiendas. Son de la **instancia**; el núcleo reescribe hacia él. |
+| **Árbol de la tienda** | `app/hwe-scope/[locale]/[scope]/…`: las vistas de las tiendas. Son de la **instancia**; el núcleo reescribe hacia él. |
 
 ## 2. El mapa (`HWE_HOSTS`)
 
@@ -37,7 +37,7 @@ responde 404 a todo (falla cerrado).
 - **Proxy:** un host fuera del mapa → 404. Un host de tienda solo sirve su lista blanca de páginas
   (`InstanceRegistry.hosts.<clase>.pages`; por defecto `DEFAULT_STORE_PAGES`) y de rutas del BFF
   (`…api`; por defecto `DEFAULT_STORE_API`), y sus páginas se reescriben a
-  `/<idioma>/hwe-scope/<ámbito>/…`. Ese árbol responde 404 si se pide por su URL, con o sin mapa.
+  `/hwe-scope/<idioma>/<ámbito>/…`. Ese árbol responde 404 si se pide por su URL, con o sin mapa.
   Las rutas firmadas (webhooks, revalidación) y `/api/health` no dependen del host.
 - **Ámbito de la petición:** sale **siempre del `Host`** (`withHostScope` en los Route Handlers,
   `runWithScope` en las páginas de la tienda). Nunca de una cabecera de la petición: las rutas con
@@ -79,12 +79,15 @@ responde 404 a todo (falla cerrado).
   dominio público ni por `/api/media`. **Límite de la v1:** quien conozca la URL los abre sin
   concesión; los productos con acceso del sitio principal conservan su carpeta.
 - **Página de acceso:** `/api/access` (estado y solicitud); la vista es de la instancia (el ejemplo
-  vivo trae una mínima en `hwe-scope/[scope]/access`). Responde 200 con `noindex` en un host
+  vivo trae una mínima en `app/hwe-scope/[locale]/[scope]/access`). Responde 200 con `noindex` en un host
   cerrado.
 
 ## 4. Qué hace la instancia
 
-- Las vistas de `app/[locale]/hwe-scope/[scope]/` (el ejemplo vivo trae una mínima). En un host
+- El árbol `app/hwe-scope/[locale]/[scope]/` es HERMANO de `app/[locale]/`, con su propio layout raíz
+  (`<html>`): no hereda la cabecera, el menú, la analítica ni el JSON-LD del sitio principal, y su layout
+  conoce el ámbito y su clase por parámetros. La ISR del principal no cambia.
+- Las vistas de `app/hwe-scope/[locale]/[scope]/` (el ejemplo vivo trae una mínima). En un host
   cerrado: `closedPageMetadata()` y nada de JSON-LD ni Open Graph de producto
   (`structuredDataAllowed()`). Para URLs absolutas, `configForScope(config, ámbito)`.
 - Su proveedor de analítica y su banner consultan `measurementAllowed`.
