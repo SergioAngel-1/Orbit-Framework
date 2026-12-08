@@ -32,18 +32,34 @@ require_once __DIR__ . '/hwe-scope.php';
 /** Meta del ámbito de un producto (post) o de una categoría (término). */
 const HWE_SCOPE_CATALOG_META = '_hwe_scope';
 
+/** Taxonomías de producto que se parten por ámbito. */
+const HWE_SCOPE_TAXONOMIES = array( 'product_cat', 'product_tag', 'product_brand' );
+
 /** Opción que dice si algún producto o categoría tiene ámbito (si no, nada que filtrar). */
 const HWE_SCOPE_CATALOG_OPTION = 'hwe_scope_catalog_in_use';
 
-/** ¿Hay que partir el catálogo en esta petición? */
-function hwe_scope_catalog_active(): bool {
+/**
+ * ¿Es una petición de administración o de integración (panel, WP-CLI, cron, o la REST con un
+ * usuario que gestiona productos, p. ej. claves de API) que NO viene del BFF? Esas ven todo el
+ * catálogo: no se parten.
+ */
+function hwe_scope_unpartitioned_request(): bool {
 	if ( defined( 'WP_CLI' ) && WP_CLI ) {
-		return false;
+		return true;
 	}
 	if ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) {
-		return false;
+		return true;
 	}
 	if ( function_exists( 'is_admin' ) && is_admin() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+		return true;
+	}
+	$from_bff = function_exists( 'hwe_bff_only_has_valid_secret' ) && hwe_bff_only_has_valid_secret();
+	return ! $from_bff && function_exists( 'current_user_can' ) && current_user_can( 'edit_products' );
+}
+
+/** ¿Hay que partir el catálogo en esta petición? */
+function hwe_scope_catalog_active(): bool {
+	if ( hwe_scope_unpartitioned_request() ) {
 		return false;
 	}
 	return function_exists( 'get_option' ) && (bool) get_option( HWE_SCOPE_CATALOG_OPTION, false );
@@ -78,12 +94,25 @@ function hwe_scope_product_visible( int $product_id ): bool {
 	return ! hwe_scope_catalog_active() || hwe_scope_of_product( $product_id ) === hwe_request_scope();
 }
 
-/** Condición de `meta_query` para el ámbito de la petición. */
+/** Condición de `meta_query` para el ámbito de la petición (términos). */
 function hwe_scope_catalog_clause(): array {
 	$scope = hwe_request_scope();
 	return '' === $scope
 		? array( 'key' => HWE_SCOPE_CATALOG_META, 'compare' => 'NOT EXISTS' )
 		: array( 'key' => HWE_SCOPE_CATALOG_META, 'value' => $scope, 'compare' => '=' );
+}
+
+/**
+ * Añade una condición a un `meta_query` sin que una `relation => OR` existente la convierta en
+ * opcional: lo anterior y la condición van en un grupo AND.
+ *
+ * @param mixed $meta_query
+ */
+function hwe_scope_and_meta_query( $meta_query, array $clause ): array {
+	if ( ! is_array( $meta_query ) || empty( $meta_query ) ) {
+		return array( $clause );
+	}
+	return array( 'relation' => 'AND', $meta_query, $clause );
 }
 
 /** ¿Puede la consulta devolver productos o variaciones? */
@@ -94,15 +123,53 @@ function hwe_scope_query_reaches_products( $query ): bool {
 	return (bool) array_intersect( array( 'product', 'product_variation', 'any' ), $list );
 }
 
-/** Parte los listados de productos por ámbito. */
-function hwe_scope_catalog_posts( $query ): void {
+/**
+ * ¿Se parte esta consulta? No las internas (`get_posts()` lleva `suppress_filters`: así se
+ * calculan las cachés comunes de WooCommerce, como los destacados o los hijos de un producto) ni
+ * las de los hijos de un producto (`post_parent`: su visibilidad la decide el padre).
+ */
+function hwe_scope_partitions_query( $query ): bool {
 	if ( ! hwe_scope_catalog_active() || ! hwe_scope_query_reaches_products( $query ) ) {
-		return;
+		return false;
 	}
-	$meta_query   = $query->get( 'meta_query' );
-	$meta_query   = is_array( $meta_query ) ? $meta_query : array();
-	$meta_query[] = hwe_scope_catalog_clause();
-	$query->set( 'meta_query', $meta_query );
+	if ( $query->get( 'suppress_filters' ) ) {
+		return false;
+	}
+	$parent = $query->get( 'post_parent' );
+	return '' === $parent || null === $parent;
+}
+
+/** Marca los listados de productos que hay que partir (lo aplica `hwe_scope_catalog_clauses`). */
+function hwe_scope_catalog_posts( $query ): void {
+	if ( hwe_scope_partitions_query( $query ) ) {
+		$query->set( 'hwe_scope_partition', hwe_request_scope() === '' ? '@main' : hwe_request_scope() );
+	}
+}
+
+/**
+ * Parte la consulta por el ámbito del PRODUCTO: el de la variación es el de su padre. Va en las
+ * cláusulas SQL (no en `meta_query`) para no depender de su `relation`.
+ *
+ * @param array<string,string> $clauses
+ * @return array<string,string>
+ */
+function hwe_scope_catalog_clauses( $clauses, $query = null ) {
+	if ( ! is_array( $clauses ) || ! is_object( $query ) ) {
+		return $clauses;
+	}
+	$scope = (string) $query->get( 'hwe_scope_partition' );
+	if ( '' === $scope ) {
+		return $clauses;
+	}
+	global $wpdb;
+	$posts = $wpdb->posts;
+	$clauses['join'] = ( $clauses['join'] ?? '' ) . " LEFT JOIN {$wpdb->postmeta} hwe_scope_pm
+		ON hwe_scope_pm.post_id = (CASE WHEN {$posts}.post_type = 'product_variation' THEN {$posts}.post_parent ELSE {$posts}.ID END)
+		AND hwe_scope_pm.meta_key = '" . HWE_SCOPE_CATALOG_META . "'";
+	$clauses['where'] = ( $clauses['where'] ?? '' ) . ( '@main' === $scope
+		? ' AND hwe_scope_pm.meta_id IS NULL'
+		: $wpdb->prepare( ' AND hwe_scope_pm.meta_value = %s', $scope ) );
+	return $clauses;
 }
 
 /** Parte los listados de categorías de producto por ámbito. */
@@ -111,13 +178,10 @@ function hwe_scope_catalog_terms( $query ): void {
 		return;
 	}
 	$taxonomy = (array) ( $query->query_vars['taxonomy'] ?? array() );
-	if ( ! in_array( 'product_cat', $taxonomy, true ) ) {
+	if ( ! array_intersect( HWE_SCOPE_TAXONOMIES, $taxonomy ) ) {
 		return;
 	}
-	$meta_query   = $query->query_vars['meta_query'] ?? array();
-	$meta_query   = is_array( $meta_query ) ? $meta_query : array();
-	$meta_query[] = hwe_scope_catalog_clause();
-	$query->query_vars['meta_query'] = $meta_query;
+	$query->query_vars['meta_query'] = hwe_scope_and_meta_query( $query->query_vars['meta_query'] ?? array(), hwe_scope_catalog_clause() );
 }
 
 /** Id del producto de una ruta REST suelta (`<id>` o `<slug>` en la Store API), o 0. */
@@ -151,7 +215,7 @@ function hwe_scope_catalog_guard( $result, $server = null, $request = null ) {
 	if ( $product > 0 && ! hwe_scope_product_visible( $product ) ) {
 		return new WP_Error( 'hwe_scope_not_found', 'No encontrado.', array( 'status' => 404 ) );
 	}
-	if ( preg_match( '#^/wp/v2/product_cat/(\d+)$#', $route, $m ) && hwe_scope_of_term( (int) $m[1] ) !== hwe_request_scope() ) {
+	if ( preg_match( '#^/wp/v2/(product_cat|product_tag|product_brand)/(\d+)$#', $route, $m ) && hwe_scope_of_term( (int) $m[2] ) !== hwe_request_scope() ) {
 		return new WP_Error( 'hwe_scope_not_found', 'No encontrado.', array( 'status' => 404 ) );
 	}
 	return $result;
@@ -186,7 +250,7 @@ function hwe_scope_graphql_private( $is_private, $model_name = '', $data = null 
 		return $is_private;
 	}
 	list( $kind, $id, $type ) = hwe_scope_model_object_id( $data );
-	if ( 'term' === $kind && 'product_cat' === $type ) {
+	if ( 'term' === $kind && in_array( $type, HWE_SCOPE_TAXONOMIES, true ) ) {
 		return hwe_scope_of_term( $id ) !== hwe_request_scope() ? true : $is_private;
 	}
 	if ( 'post' === $kind && $id > 0 ) {
@@ -269,6 +333,7 @@ function hwe_scope_catalog_save( int $post_id ): void {
 
 if ( function_exists( 'add_action' ) ) {
 	add_action( 'pre_get_posts', 'hwe_scope_catalog_posts', 20, 1 );
+	add_filter( 'posts_clauses', 'hwe_scope_catalog_clauses', 20, 2 );
 	add_action( 'pre_get_terms', 'hwe_scope_catalog_terms', 20, 1 );
 	add_filter( 'rest_pre_dispatch', 'hwe_scope_catalog_guard', 15, 3 );
 	add_filter( 'graphql_data_is_private', 'hwe_scope_graphql_private', 20, 3 );
@@ -281,4 +346,46 @@ if ( function_exists( 'add_action' ) ) {
 	add_action( 'updated_term_meta', 'hwe_scope_catalog_mark_in_use', 10, 4 );
 	add_action( 'add_meta_boxes_product', 'hwe_scope_catalog_metabox' );
 	add_action( 'save_post_product', 'hwe_scope_catalog_save', 10, 1 );
+}
+
+// ── Panel: el ámbito de una categoría, etiqueta o marca ───────────────────────
+
+function hwe_scope_term_field_add(): void {
+	wp_nonce_field( 'hwe_scope_term', 'hwe_scope_term_nonce' );
+	echo '<div class="form-field"><label for="hwe_scope">Tienda (ámbito)</label>';
+	echo '<input type="text" name="hwe_scope" id="hwe_scope" pattern="[a-z][a-z0-9-]{0,39}">';
+	echo '<p>Vacío: tienda principal. Si no, el identificador de la tienda (`HWE_HOSTS`).</p></div>';
+}
+
+function hwe_scope_term_field_edit( $term ): void {
+	$value = is_object( $term ) ? hwe_scope_of_term( (int) $term->term_id ) : '';
+	echo '<tr class="form-field"><th scope="row"><label for="hwe_scope">Tienda (ámbito)</label></th><td>';
+	wp_nonce_field( 'hwe_scope_term', 'hwe_scope_term_nonce' );
+	echo '<input type="text" name="hwe_scope" id="hwe_scope" value="' . esc_attr( $value ) . '" pattern="[a-z][a-z0-9-]{0,39}">';
+	echo '<p class="description">Vacío: tienda principal.</p></td></tr>';
+}
+
+function hwe_scope_term_save( int $term_id ): void {
+	if ( ! isset( $_POST['hwe_scope_term_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['hwe_scope_term_nonce'] ) ), 'hwe_scope_term' ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_product_terms' ) ) {
+		return;
+	}
+	$scope = isset( $_POST['hwe_scope'] ) ? sanitize_text_field( wp_unslash( $_POST['hwe_scope'] ) ) : '';
+	if ( '' === $scope ) {
+		delete_term_meta( $term_id, HWE_SCOPE_CATALOG_META );
+	} elseif ( hwe_scope_is_valid_id( $scope ) ) {
+		update_term_meta( $term_id, HWE_SCOPE_CATALOG_META, $scope );
+	}
+}
+
+if ( function_exists( 'add_action' ) ) {
+	foreach ( HWE_SCOPE_TAXONOMIES as $hwe_scope_taxonomy ) {
+		add_action( "{$hwe_scope_taxonomy}_add_form_fields", 'hwe_scope_term_field_add' );
+		add_action( "{$hwe_scope_taxonomy}_edit_form_fields", 'hwe_scope_term_field_edit' );
+		add_action( "created_{$hwe_scope_taxonomy}", 'hwe_scope_term_save' );
+		add_action( "edited_{$hwe_scope_taxonomy}", 'hwe_scope_term_save' );
+	}
+	unset( $hwe_scope_taxonomy );
 }

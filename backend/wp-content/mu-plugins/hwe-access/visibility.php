@@ -7,13 +7,8 @@ defined( 'ABSPATH' ) || exit;
 
 /** ¿Hay que aplicar el acceso en esta petición? */
 function hwe_access_active(): bool {
-	if ( defined( 'WP_CLI' ) && WP_CLI ) {
-		return false;
-	}
-	if ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) {
-		return false;
-	}
-	if ( function_exists( 'is_admin' ) && is_admin() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+	// Panel, WP-CLI, cron e integraciones que gestionan productos (fuera del BFF): lo ven todo.
+	if ( function_exists( 'hwe_scope_unpartitioned_request' ) && hwe_scope_unpartitioned_request() ) {
 		return false;
 	}
 	return (bool) get_option( HWE_ACCESS_IN_USE_OPTION, false );
@@ -151,7 +146,12 @@ function hwe_access_hidden_term_ids(): array {
 // ── Listados ────────────────────────────────────────────────────────────────
 
 function hwe_access_filter_posts( $query ): void {
+	// Las mismas consultas que parte el catálogo: no las internas (cachés comunes de Woo) ni
+	// las de los hijos de un producto (su visibilidad la decide el padre).
 	if ( ! hwe_access_active() || ! function_exists( 'hwe_scope_query_reaches_products' ) || ! hwe_scope_query_reaches_products( $query ) ) {
+		return;
+	}
+	if ( $query->get( 'suppress_filters' ) || ! in_array( $query->get( 'post_parent' ), array( '', null ), true ) ) {
 		return;
 	}
 	$hidden = hwe_access_hidden_product_ids();
@@ -160,6 +160,9 @@ function hwe_access_filter_posts( $query ): void {
 	}
 	$current = $query->get( 'post__not_in' );
 	$query->set( 'post__not_in', array_values( array_unique( array_merge( is_array( $current ) ? $current : array(), $hidden ) ) ) );
+	// Las variaciones de un producto oculto, también.
+	$parents = $query->get( 'post_parent__not_in' );
+	$query->set( 'post_parent__not_in', array_values( array_unique( array_merge( is_array( $parents ) ? $parents : array(), $hidden ) ) ) );
 }
 
 function hwe_access_filter_terms( $query ): void {

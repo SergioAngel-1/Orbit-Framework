@@ -42,6 +42,7 @@ final class ScopeCatalogTest extends TestCase
         Functions\when('get_term_meta')->alias(fn (int $id, string $key) => '_hwe_scope' === $key ? ($this->termScope[$id] ?? '') : '');
         Functions\when('wp_get_post_parent_id')->alias(static fn (int $id) => 21 === $id ? 20 : 0);
         Functions\when('get_post_type')->alias(static fn (int $id) => 'product');
+        Functions\when('current_user_can')->justReturn(false);
         $this->loadOwnFile('mu-plugins/hwe-scope-catalog.php');
     }
 
@@ -86,38 +87,91 @@ final class ScopeCatalogTest extends TestCase
         };
     }
 
+    private function wpdb(): void
+    {
+        $GLOBALS['wpdb'] = new class {
+            public string $posts = 'wp_posts';
+            public string $postmeta = 'wp_postmeta';
+
+            public function prepare(string $sql, ...$args): string
+            {
+                return vsprintf(str_replace('%s', "'%s'", $sql), $args);
+            }
+        };
+    }
+
+    /** Consulta con `get`/`set` como `WP_Query`. */
+    private function wpQuery(array $vars): object
+    {
+        return $this->query($vars);
+    }
+
     public function testWithoutScopedCatalogNothingChanges(): void
     {
         $this->inUse = false;
-        $query = $this->query(['post_type' => 'product']);
+        $query = $this->wpQuery(['post_type' => 'product']);
         hwe_scope_catalog_posts($query);
-        $this->assertArrayNotHasKey('meta_query', $query->query_vars);
+        $this->assertArrayNotHasKey('hwe_scope_partition', $query->query_vars);
         $this->assertNull(hwe_scope_catalog_guard(null, null, $this->request('/wc/v3/products/20')));
     }
 
-    public function testListingsArePartitioned(): void
+    public function testListingsArePartitionedByTheProductScopeAndVariationsInheritIt(): void
     {
-        $this->bff();
-        $main = $this->query(['post_type' => 'product', 'meta_query' => [['key' => 'x']]]);
-        hwe_scope_catalog_posts($main);
-        $this->assertSame([['key' => 'x'], ['key' => '_hwe_scope', 'compare' => 'NOT EXISTS']], $main->query_vars['meta_query']);
-
+        $this->wpdb();
         $this->bff('norte');
-        $store = $this->query(['post_type' => ['product', 'product_variation']]);
-        hwe_scope_catalog_posts($store);
-        $this->assertSame([['key' => '_hwe_scope', 'value' => 'norte', 'compare' => '=']], $store->query_vars['meta_query']);
+        $query = $this->wpQuery(['post_type' => ['product', 'product_variation'], 'meta_query' => ['relation' => 'OR', ['key' => 'a'], ['key' => 'b']]]);
+        hwe_scope_catalog_posts($query);
+        $this->assertSame('norte', $query->query_vars['hwe_scope_partition']);
+        $clauses = hwe_scope_catalog_clauses(['join' => '', 'where' => ' AND 1=1'], $query);
+        // La variación toma el ámbito de su padre: la condición no depende de su propia meta.
+        $this->assertStringContainsString("CASE WHEN wp_posts.post_type = 'product_variation' THEN wp_posts.post_parent ELSE wp_posts.ID END", $clauses['join']);
+        $this->assertStringEndsWith("AND hwe_scope_pm.meta_value = 'norte'", $clauses['where']);
+        // La `relation => OR` de la consulta no toca la partición: va en las cláusulas SQL.
+        $this->assertSame(['relation' => 'OR', ['key' => 'a'], ['key' => 'b']], $query->query_vars['meta_query']);
 
-        $posts = $this->query(['post_type' => 'post']);
-        hwe_scope_catalog_posts($posts);
-        $this->assertArrayNotHasKey('meta_query', $posts->query_vars, 'las entradas del blog no se tocan');
+        $this->bff();
+        $main = $this->wpQuery(['post_type' => 'product']);
+        hwe_scope_catalog_posts($main);
+        $this->assertStringEndsWith('AND hwe_scope_pm.meta_id IS NULL', hwe_scope_catalog_clauses(['join' => '', 'where' => ''], $main)['where']);
     }
 
-    public function testCategoryListingsArePartitioned(): void
+    public function testInternalAndChildrenQueriesAreNotPartitioned(): void
     {
         $this->bff('norte');
-        $terms = $this->query(['taxonomy' => ['product_cat']]);
-        hwe_scope_catalog_terms($terms);
-        $this->assertSame([['key' => '_hwe_scope', 'value' => 'norte', 'compare' => '=']], $terms->query_vars['meta_query']);
+        // `get_posts()` (cachés comunes de Woo: destacados, hijos) lleva `suppress_filters`.
+        $internal = $this->wpQuery(['post_type' => 'product', 'suppress_filters' => true]);
+        hwe_scope_catalog_posts($internal);
+        $this->assertArrayNotHasKey('hwe_scope_partition', $internal->query_vars);
+        $children = $this->wpQuery(['post_type' => 'product_variation', 'post_parent' => 20]);
+        hwe_scope_catalog_posts($children);
+        $this->assertArrayNotHasKey('hwe_scope_partition', $children->query_vars);
+        $posts = $this->wpQuery(['post_type' => 'post']);
+        hwe_scope_catalog_posts($posts);
+        $this->assertArrayNotHasKey('hwe_scope_partition', $posts->query_vars, 'las entradas del blog no se tocan');
+    }
+
+    public function testAdministrationAndApiKeysSeeTheWholeCatalog(): void
+    {
+        Functions\when('current_user_can')->justReturn(true);
+        $_SERVER = [];
+        $this->assertFalse(hwe_scope_catalog_active(), 'claves de API o panel por REST, sin el BFF');
+        $this->assertNull(hwe_scope_catalog_guard(null, null, $this->request('/wc/v3/products/20')));
+        $this->bff();
+        $this->assertTrue(hwe_scope_catalog_active(), 'el BFF se parte aunque sus claves gestionen productos');
+    }
+
+    public function testCategoryTagAndBrandListingsArePartitionedWithAnAndGroup(): void
+    {
+        $this->bff('norte');
+        foreach (['product_cat', 'product_tag', 'product_brand'] as $taxonomy) {
+            $terms = $this->query(['taxonomy' => [$taxonomy], 'meta_query' => ['relation' => 'OR', ['key' => 'x'], ['key' => 'y']]]);
+            hwe_scope_catalog_terms($terms);
+            $this->assertSame(
+                ['relation' => 'AND', ['relation' => 'OR', ['key' => 'x'], ['key' => 'y']], ['key' => '_hwe_scope', 'value' => 'norte', 'compare' => '=']],
+                $terms->query_vars['meta_query'],
+                $taxonomy
+            );
+        }
     }
 
     public function testSingleReadsOfAnotherScopeAreNotFound(): void
