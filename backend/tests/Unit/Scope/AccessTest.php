@@ -114,6 +114,10 @@ final class AccessTest extends TestCase
 
             public function get_results(string $sql, $mode): array
             {
+                if (str_contains($sql, 'grant_log')) {
+                    return array_values(array_filter($this->log, fn ($r) => (int) $r['user_id'] === (int) ($this->args[0] ?? 0)
+                        && (! isset($this->args[1]) || $r['scope'] === $this->args[1])));
+                }
                 return array_values(array_filter($this->rows, fn ($r) => (int) $r['user_id'] === (int) ($this->args[0] ?? 0)));
             }
 
@@ -515,6 +519,18 @@ final class AccessTest extends TestCase
         $this->assertSame([['id' => 10]], $response->get_data()['items']);
     }
 
+    public function testAskingTwiceAfterARevocationNeverApprovesAutomatically(): void
+    {
+        $this->options['hwe_access_scopes'] = ['sur' => ['requirement' => 'grant', 'approval' => 'auto', 'fields' => []]];
+        hwe_access_request(7, 'sur', []);
+        $this->assertSame('approved', $this->db->rows['7|sur']['status']);
+        hwe_access_decide(7, 'sur', 'revoked', 'Incumplió', 1);
+        hwe_access_request(7, 'sur', []);
+        $this->assertSame('pending', $this->db->rows['7|sur']['status']);
+        hwe_access_request(7, 'sur', []);
+        $this->assertSame('pending', $this->db->rows['7|sur']['status'], 'pedir otra vez no la aprueba: el historial manda');
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');
@@ -668,6 +684,7 @@ final class AccessTest extends TestCase
     public function testPrivacyExportAndErase(): void
     {
         $this->grant(7, 'sur', 'approved');
+        $this->db->log[] = ['table' => 'wp_hwe_access_grant_log', 'id' => 1, 'user_id' => 7, 'scope' => 'sur', 'status' => 'approved', 'reason' => '', 'decided_by' => 1, 'created_at' => 'x'];
         Functions\when('get_user_by')->justReturn((object) ['ID' => 7]);
         $export = hwe_access_privacy_export('ana@example.test');
         $this->assertSame(['hwe-access', 'hwe-access-history'], array_column($export['data'], 'group_id'), 'la concesión y su historial');

@@ -225,7 +225,8 @@ function hwe_access_request( int $user_id, string $scope, array $input ): array 
 	}
 	// Quien fue rechazado o revocado vuelve a revisión manual: la aprobación automática no
 	// deshace una decisión del equipo.
-	$decided = null !== $existing && in_array( $existing['status'], array( 'rejected', 'revoked' ), true );
+	$decided = ( null !== $existing && in_array( $existing['status'], array( 'rejected', 'revoked' ), true ) )
+		|| hwe_access_was_denied( $user_id, $scope );
 	$status  = 'auto' === $config['approval'] && ! $decided ? 'approved' : 'pending';
 	hwe_access_write( $user_id, $scope, $status, $valid['data'], '', 0 );
 	hwe_access_log( $user_id, $scope, $status, 'approved' === $status ? 'auto' : '', 0 );
@@ -321,6 +322,16 @@ function hwe_access_history( int $user_id, ?string $scope = null ): array {
 		: $wpdb->prepare( "SELECT * FROM {$table} WHERE user_id = %d AND scope = %s ORDER BY id ASC", $user_id, $scope ); // phpcs:ignore
 	$rows = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore
 	return is_array( $rows ) ? $rows : array();
+}
+
+/** ¿Fue rechazado o revocado alguna vez en el ámbito? (historial: nunca se aprueba solo) */
+function hwe_access_was_denied( int $user_id, string $scope ): bool {
+	foreach ( hwe_access_history( $user_id, $scope ) as $entry ) {
+		if ( in_array( (string) ( $entry['status'] ?? '' ), array( 'rejected', 'revoked' ), true ) ) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /** Relee una concesión sin la caché de la petición. */
