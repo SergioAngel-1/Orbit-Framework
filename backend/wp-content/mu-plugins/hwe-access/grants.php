@@ -110,6 +110,9 @@ function hwe_access_save_scope_config( string $scope, ?array $config ): void {
 		update_option( HWE_ACCESS_IN_USE_OPTION, 1, true );
 	}
 	update_option( HWE_ACCESS_SCOPES_OPTION, $all, true );
+	if ( function_exists( 'do_action' ) ) {
+		do_action( 'hwe_access_scope_saved', $scope, $config );
+	}
 }
 
 /** Rango de exigencia de un requisito (para quedarse con el más exigente). */

@@ -85,7 +85,9 @@ responde 404 a todo (falla cerrado).
   WordPress; nunca se guarda un documento.
 - **Medios:** los de un producto con acceso de una tienda van a `uploads/hwe-restricted/<ámbito>/`
   con nombre no adivinable, se sirven solo en el host de la tienda (sitio de Caddy) y nunca por el
-  dominio público ni por `/api/media`. **Límite de la v1:** quien conozca la URL los abre sin
+  dominio público ni por `/api/media`. Lo subido ANTES del requisito (producto nuevo, medioteca,
+  importación REST) se mueve allí al guardar el requisito del producto, de su categoría o de la
+  tienda, el ámbito o sus imágenes. Si otro producto comparte ese adjunto, deja de verse fuera. **Límite de la v1:** quien conozca la URL los abre sin
   concesión; los productos con acceso del sitio principal conservan su carpeta.
 - **Página de acceso:** `/api/access` (estado y solicitud); la vista es de la instancia (el ejemplo
   vivo trae una mínima en `app/hwe-scope/[locale]/[scope]/access`). Responde 200 con `noindex` en un host

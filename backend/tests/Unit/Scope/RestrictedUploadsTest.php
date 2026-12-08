@@ -71,6 +71,47 @@ final class RestrictedUploadsTest extends TestCase
         $this->assertSame(['name' => 'foto.jpg'], hwe_access_upload_name(['name' => 'foto.jpg']));
     }
 
+    public function testWhenAStoreProductGetsAnAccessRequirementItsExistingMediaMoveToTheRestrictedFolder(): void
+    {
+        // Imágenes subidas antes del requisito (producto nuevo, medioteca o importación REST).
+        $base = sys_get_temp_dir() . '/hwe-restrict-' . bin2hex(random_bytes(4));
+        mkdir($base . '/2026/12', 0777, true);
+        file_put_contents($base . '/2026/12/foto.jpg', 'principal');
+        file_put_contents($base . '/2026/12/foto-300x300.jpg', 'miniatura');
+        $meta = [
+            20 => ['_hwe_scope' => 'sur', '_thumbnail_id' => '90', '_product_image_gallery' => ''],
+            90 => [
+                '_wp_attached_file' => '2026/12/foto.jpg',
+                '_wp_attachment_metadata' => ['file' => '2026/12/foto.jpg', 'sizes' => ['medium' => ['file' => 'foto-300x300.jpg']]],
+            ],
+        ];
+        Functions\when('get_post_meta')->alias(static function (int $id, string $k) use (&$meta) {
+            return $meta[$id][$k] ?? '';
+        });
+        Functions\when('update_post_meta')->alias(static function (int $id, string $k, $v) use (&$meta) {
+            $meta[$id][$k] = $v;
+            return true;
+        });
+        Functions\when('wp_get_upload_dir')->justReturn(['basedir' => $base]);
+        Functions\when('get_children')->justReturn([]);
+
+        hwe_access_restrict_product_media(20);
+
+        $file = $meta[90]['_wp_attached_file'];
+        $this->assertMatchesRegularExpression('#^hwe-restricted/sur/2026/12/foto-[0-9a-f]{16}\.jpg$#', $file);
+        $this->assertFileExists($base . '/' . $file);
+        $this->assertFileDoesNotExist($base . '/2026/12/foto.jpg', 'la URL pública deja de servirla');
+        $this->assertSame($file, $meta[90]['_wp_attachment_metadata']['file']);
+        $thumb = $meta[90]['_wp_attachment_metadata']['sizes']['medium']['file'];
+        $this->assertMatchesRegularExpression('#^foto-[0-9a-f]{16}-300x300\.jpg$#', $thumb);
+        $this->assertFileExists($base . '/hwe-restricted/sur/2026/12/' . $thumb);
+        $this->assertFileDoesNotExist($base . '/2026/12/foto-300x300.jpg');
+
+        // Idempotente: una segunda pasada no la vuelve a mover.
+        hwe_access_restrict_product_media(20);
+        $this->assertSame($file, $meta[90]['_wp_attached_file']);
+    }
+
     public function testTheRestrictedUrlPointsToTheStoreHost(): void
     {
         $this->assertSame(
