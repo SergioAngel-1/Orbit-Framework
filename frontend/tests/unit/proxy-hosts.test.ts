@@ -188,3 +188,39 @@ describe("ámbito de un Route Handler (rutas con punto incluidas)", () => {
     expect(currentScope()).toBeNull();
   });
 });
+
+describe("host cerrado: nunca indexable (P12)", () => {
+  it("toda página y ruta del BFF lleva noindex y no-referrer, sin HWE_NOINDEX", async () => {
+    vi.stubEnv("HWE_HOSTS", MAP);
+    for (const url of [
+      "https://sur.tienda.example/",
+      "https://sur.tienda.example/access",
+      "https://sur.tienda.example/products/vela",
+      "https://sur.tienda.example/api/store/cart",
+      "https://sur.tienda.example/api/auth/me",
+    ]) {
+      const res = await send(url);
+      expect(res.status, url).not.toBe(404);
+      expect(res.headers.get("x-robots-tag"), url).toBe("noindex, nofollow");
+      expect(res.headers.get("referrer-policy"), url).toBe("no-referrer");
+    }
+  });
+
+  it("la página de acceso del cerrado responde (no 404) con noindex", async () => {
+    vi.stubEnv("HWE_HOSTS", MAP);
+    const res = await send("https://sur.tienda.example/access");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-rewrite")).toBe(
+      "https://sur.tienda.example/es/hwe-scope/sur/access",
+    );
+  });
+
+  it("una tienda normal y el principal no llevan esas cabeceras", async () => {
+    vi.stubEnv("HWE_HOSTS", MAP);
+    for (const url of ["https://norte.tienda.example/", "https://tienda.example/"]) {
+      const res = await send(url);
+      expect(res.headers.get("x-robots-tag"), url).toBeNull();
+      expect(res.headers.get("referrer-policy"), url).toBeNull();
+    }
+  });
+});

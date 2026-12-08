@@ -24,6 +24,7 @@ import { normalizeReferralCode } from "@/lib/loyalty/referral-code";
 import { REF_COOKIE, refCookieOptions } from "@/lib/loyalty/ref-cookie";
 import { baseCookieOptions } from "@/lib/security/cookie-policy";
 import { resolveHost, type HostResolution } from "@/lib/hosts/map";
+import { CLOSED_ROBOTS_HEADER } from "@/lib/hosts/indexing";
 import {
   isHostExempt,
   isScopeTreePath,
@@ -400,6 +401,16 @@ function notFound(requestId: string): NextResponse {
   return res;
 }
 
+/**
+ * Cabeceras de un host cerrado en TODA respuesta que pasa por el proxy: nunca indexable
+ * y sin `Referer` hacia fuera (un enlace a otro sitio no revela de dónde viene).
+ */
+function applyClosedHostHeaders(response: NextResponse): NextResponse {
+  response.headers.set("X-Robots-Tag", CLOSED_ROBOTS_HEADER);
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
+}
+
 /** Clase del host de tienda, o `null` en el principal. */
 function storeClass(host: HostResolution) {
   return host.scope !== null && "settings" in host ? host.settings.class : null;
@@ -480,6 +491,7 @@ export async function proxy(request: NextRequest) {
     if (pathname.startsWith("/api/auth/")) {
       const res = NextResponse.next({ request: { headers: fwd } });
       res.headers.set(REQUEST_ID_HEADER, requestId);
+      if (hostClass === "closed") applyClosedHostHeaders(res);
       return res;
     }
     const { newToken, ops } = await resolveSession(request);
@@ -494,6 +506,7 @@ export async function proxy(request: NextRequest) {
     }
     applySessionCookies(res, ops);
     res.headers.set(REQUEST_ID_HEADER, requestId);
+    if (hostClass === "closed") applyClosedHostHeaders(res);
     return res;
   }
 
@@ -599,6 +612,8 @@ export async function proxy(request: NextRequest) {
   // Guarda de staging (`HWE_NOINDEX`): también en la cabecera, que un buscador
   // respeta aunque no llegue a leer el `<meta>` (redirecciones, errores).
   if (indexingBlockedByEnv()) response.headers.set("X-Robots-Tag", ENV_NOINDEX_HEADER);
+  // Host cerrado (tiendas por host): siempre, con o sin `HWE_NOINDEX`.
+  if (hostClass === "closed") applyClosedHostHeaders(response);
   response.headers.set(REQUEST_ID_HEADER, requestId);
   return response;
 }
