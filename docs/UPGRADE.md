@@ -686,10 +686,28 @@ Lo nuevo del contrato:
 Comprobación: un host que no está en el mapa responde 404 y el principal sigue sirviendo su ISR
 (`x-nextjs-cache: HIT` en la segunda petición).
 
-**Sesión compartida (opcional):** `COOKIE_DOMAIN=.<dominio>` comparte solo las cookies de sesión.
-Al encenderla, login, refresh y logout expiran la variante antigua (solo del host) de esas cookies;
-las de carrito, CSRF o consentimiento que una instalación anterior hubiera dejado con dominio
-caducan solas.
+**Sesión compartida (opcional):** `COOKIE_DOMAIN=.<dominio>` comparte solo las cookies de sesión,
+que pasan a llamarse `<base>_sh` (por ejemplo `hwe_at_sh`): cada modo tiene su nombre para que dos
+variantes nunca convivan con el mismo. Al encenderla, cada sesión anterior (`hwe_at`, solo del host)
+se ignora y login, refresh y logout la expiran; el cliente vuelve a iniciar sesión una vez. Las
+cookies de carrito, CSRF o consentimiento que una instalación anterior hubiera dejado con dominio
+caducan solas. En un host cerrado, todas las cookies llevan el prefijo `__Host-`.
+
+**Qué cambia aunque todo esté apagado** (sin `HWE_HOSTS` ni requisitos de acceso):
+
+- la respuesta REST de un pedido (y la carga de sus webhooks) lleva el campo `hwe_scope` (`""`);
+- la carga del webhook de producto lleva `hwe_announce` (`true`); sin mapa, el BFF la ignora;
+- la consulta de «más vendidos» añade dos `LEFT JOIN` sobre las metas `_hwe_scope` (sin filas, el
+  mismo resultado);
+- el panel muestra la caja «Tienda (ámbito)» en los productos y el campo en categorías, etiquetas y
+  marcas, y la pantalla Usuarios → Accesos (la tabla `{prefix}hwe_access_grants` se crea al abrir el
+  panel);
+- los feeds de productos de WooCommerce excluyen lo que tenga `_hwe_scope` o `_hwe_access` (sin esas
+  metas, nada);
+- el proxy atiende también `/favicon.ico`, `/manifest.webmanifest`, `/icon` y `/apple-icon`, que pasan
+  sin tocar;
+- con `COOKIE_DOMAIN` definida, la renovación del token en el proxy ya no deja una segunda cookie de
+  acceso solo del host (arreglo).
 
 **Revertir:** vaciar `HWE_HOSTS` y recrear el frontend; quitar los sitios de `conf.d/` y recargar
 Caddy. Los pedidos marcados con `_hwe_scope` se quedan en WordPress.

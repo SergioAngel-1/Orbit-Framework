@@ -48,9 +48,9 @@ responde 404 a todo (falla cerrado).
   `security.txt` por host. IndexNow solo anuncia productos que WordPress marca como anunciables
   (`hwe_product_announceable`).
 - **Cookies:** solo las de sesión pueden compartirse con `COOKIE_DOMAIN` (sesión compartida,
-  apagada sin la variable); el resto son siempre del host. En un host cerrado ninguna lleva
-  dominio y las de sesión se llaman `__Host-…`. El origen permitido de una escritura es el del
-  propio host.
+  apagada sin la variable), y entonces se llaman `<base>_sh`; el resto son siempre del host. En un
+  host cerrado ninguna lleva dominio y todas se llaman `__Host-…`. Cada modo tiene su nombre: dos
+  variantes nunca conviven con el mismo. El origen permitido de una escritura es el del propio host.
 - **Datos de compra:** pedidos (marcados con `_hwe_scope`), carrito (un `Cart-Token` propio del
   host, sin carrito persistente de Woo en las tiendas), favoritos, libreta y dirección de la
   cuenta, por tienda (`hwe-scope-data.php`).
