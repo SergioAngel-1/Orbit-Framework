@@ -135,19 +135,84 @@ final class ScopeCatalogTest extends TestCase
         $this->assertStringEndsWith('AND hwe_scope_pm.meta_id IS NULL', hwe_scope_catalog_clauses(['join' => '', 'where' => ''], $main)['where']);
     }
 
-    public function testInternalAndChildrenQueriesAreNotPartitioned(): void
+    /** `$wpdb` que devuelve en `get_col` los ids de productos con ámbito (variación 21 incluida). */
+    private function wpdbWithScopedIds(): void
+    {
+        $GLOBALS['wpdb'] = new class {
+            public string $posts = 'wp_posts';
+            public string $postmeta = 'wp_postmeta';
+
+            public function prepare(string $sql, ...$args): string
+            {
+                return vsprintf(str_replace('%s', "'%s'", $sql), $args);
+            }
+
+            public function get_col(string $sql): array
+            {
+                if (str_contains($sql, "meta_value = 'norte'")) {
+                    return ['20', '21'];
+                }
+                return str_contains($sql, "meta_value <> ''") ? ['20', '21', '30'] : [];
+            }
+        };
+    }
+
+    public function testGetPostsQueriesArePartitionedByIdsBecausePostsClausesDoesNotRun(): void
+    {
+        // `get_posts()` lleva `suppress_filters`: `posts_clauses` no corre (p. ej. el ámbito de
+        // envío gratis o los slugs de landings), así que la partición va por ids.
+        $this->wpdbWithScopedIds();
+        $this->bff('norte');
+        $store = $this->wpQuery(['post_type' => 'product', 'suppress_filters' => true]);
+        hwe_scope_catalog_posts($store);
+        $this->assertSame([20, 21], $store->query_vars['post__in']);
+        $narrowed = $this->wpQuery(['post_type' => 'product', 'suppress_filters' => true, 'post__in' => [10, 20]]);
+        hwe_scope_catalog_posts($narrowed);
+        $this->assertSame([20], $narrowed->query_vars['post__in']);
+
+        $this->bff();
+        $main = $this->wpQuery(['post_type' => 'product', 'suppress_filters' => true, 'post__not_in' => [99]]);
+        hwe_scope_catalog_posts($main);
+        $this->assertSame([99, 20, 21, 30], $main->query_vars['post__not_in']);
+        $this->assertArrayNotHasKey('post__in', $main->query_vars);
+    }
+
+    public function testChildrenAndExplicitlyUnpartitionedQueriesAreNotPartitioned(): void
     {
         $this->bff('norte');
-        // `get_posts()` (cachés comunes de Woo: destacados, hijos) lleva `suppress_filters`.
-        $internal = $this->wpQuery(['post_type' => 'product', 'suppress_filters' => true]);
-        hwe_scope_catalog_posts($internal);
-        $this->assertArrayNotHasKey('hwe_scope_partition', $internal->query_vars);
-        $children = $this->wpQuery(['post_type' => 'product_variation', 'post_parent' => 20]);
+        // Hijos de un producto (`wc_product_children_*`, caché común de Woo): los decide el padre.
+        $children = $this->wpQuery(['post_type' => 'product_variation', 'post_parent' => 20, 'suppress_filters' => true]);
         hwe_scope_catalog_posts($children);
         $this->assertArrayNotHasKey('hwe_scope_partition', $children->query_vars);
+        $this->assertArrayNotHasKey('post__in', $children->query_vars);
+        $internal = $this->wpQuery(['post_type' => 'product', 'suppress_filters' => true, 'hwe_scope_unpartitioned' => true]);
+        hwe_scope_catalog_posts($internal);
+        $this->assertArrayNotHasKey('post__in', $internal->query_vars);
         $posts = $this->wpQuery(['post_type' => 'post']);
         hwe_scope_catalog_posts($posts);
         $this->assertArrayNotHasKey('hwe_scope_partition', $posts->query_vars, 'las entradas del blog no se tocan');
+    }
+
+    public function testTheOptionIsReadBeforeCapabilities(): void
+    {
+        $this->inUse = false;
+        $calls = 0;
+        Functions\when('current_user_can')->alias(function () use (&$calls) {
+            $calls++;
+            return false;
+        });
+        $this->assertFalse(hwe_scope_catalog_active());
+        $this->assertSame(0, $calls, 'sin catálogo con ámbito no se consultan capacidades');
+    }
+
+    public function testTheTermsOfAProductAreNotPartitionedSoTheSharedObjectCacheIsNotPoisoned(): void
+    {
+        // `get_the_terms()` → `wp_get_object_terms()` guarda los ids en la caché de objetos común
+        // (`product_cat_relationships`, Redis): si se partiera, un ámbito envenenaría a otro.
+        $this->bff('norte');
+        $terms = $this->query(['taxonomy' => ['product_cat'], 'object_ids' => [20]]);
+        hwe_scope_catalog_terms($terms);
+        $this->assertArrayNotHasKey('meta_query', $terms->query_vars);
     }
 
     public function testAdministrationAndApiKeysSeeTheWholeCatalog(): void

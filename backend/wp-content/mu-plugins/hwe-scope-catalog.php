@@ -59,10 +59,11 @@ function hwe_scope_unpartitioned_request(): bool {
 
 /** ¿Hay que partir el catálogo en esta petición? */
 function hwe_scope_catalog_active(): bool {
-	if ( hwe_scope_unpartitioned_request() ) {
+	// La opción primero: sin catálogo con ámbito no se consulta nada más (ni capacidades).
+	if ( ! function_exists( 'get_option' ) || ! get_option( HWE_SCOPE_CATALOG_OPTION, false ) ) {
 		return false;
 	}
-	return function_exists( 'get_option' ) && (bool) get_option( HWE_SCOPE_CATALOG_OPTION, false );
+	return ! hwe_scope_unpartitioned_request();
 }
 
 /** Ámbito de un producto ('' = principal). Una variación hereda el de su producto. */
@@ -124,25 +125,74 @@ function hwe_scope_query_reaches_products( $query ): bool {
 }
 
 /**
- * ¿Se parte esta consulta? No las internas (`get_posts()` lleva `suppress_filters`: así se
- * calculan las cachés comunes de WooCommerce, como los destacados o los hijos de un producto) ni
- * las de los hijos de un producto (`post_parent`: su visibilidad la decide el padre).
+ * ¿Se parte esta consulta? Todas las de productos salvo:
+ * - las de los hijos de un producto (`post_parent`): su visibilidad la decide el padre, y así se
+ *   calcula la caché común de WooCommerce `wc_product_children_*`;
+ * - las que piden quedar sin partir (`hwe_scope_unpartitioned => true`): cálculos internos cuyo
+ *   resultado se guarda en una caché común a todos los ámbitos.
  */
 function hwe_scope_partitions_query( $query ): bool {
 	if ( ! hwe_scope_catalog_active() || ! hwe_scope_query_reaches_products( $query ) ) {
 		return false;
 	}
-	if ( $query->get( 'suppress_filters' ) ) {
+	if ( $query->get( 'hwe_scope_unpartitioned' ) ) {
 		return false;
 	}
 	$parent = $query->get( 'post_parent' );
 	return '' === $parent || null === $parent;
 }
 
-/** Marca los listados de productos que hay que partir (lo aplica `hwe_scope_catalog_clauses`). */
+/**
+ * Productos (y sus variaciones) que la partición deja fuera de `$scope`: para el principal, los
+ * de cualquier tienda; para una tienda, los suyos van en `post__in`. Una consulta por petición.
+ *
+ * @return array{in: int[]|null, not_in: int[]}
+ */
+function hwe_scope_partition_ids( string $scope ): array {
+	static $cache = array();
+	if ( isset( $cache[ $scope ] ) ) {
+		return $cache[ $scope ];
+	}
+	global $wpdb;
+	$meta = HWE_SCOPE_CATALOG_META;
+	$sql  = "SELECT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m
+		ON m.post_id = (CASE WHEN p.post_type = 'product_variation' THEN p.post_parent ELSE p.ID END)
+		AND m.meta_key = '{$meta}'
+		WHERE p.post_type IN ('product', 'product_variation')";
+	$ids = '' === $scope
+		? $wpdb->get_col( $sql . " AND m.meta_value <> ''" )
+		: $wpdb->get_col( $wpdb->prepare( $sql . ' AND m.meta_value = %s', $scope ) );
+	$ids = array_values( array_unique( array_map( 'intval', (array) $ids ) ) );
+	return $cache[ $scope ] = '' === $scope
+		? array( 'in' => null, 'not_in' => $ids )
+		: array( 'in' => $ids, 'not_in' => array() );
+}
+
+/**
+ * Marca los listados de productos que hay que partir. Con filtros, la partición va en las
+ * cláusulas SQL (`hwe_scope_catalog_clauses`). `get_posts()` lleva `suppress_filters` y
+ * `posts_clauses` no corre: esas se parten por ids (`post__in` / `post__not_in`).
+ */
 function hwe_scope_catalog_posts( $query ): void {
-	if ( hwe_scope_partitions_query( $query ) ) {
-		$query->set( 'hwe_scope_partition', hwe_request_scope() === '' ? '@main' : hwe_request_scope() );
+	if ( ! hwe_scope_partitions_query( $query ) ) {
+		return;
+	}
+	$scope = hwe_request_scope();
+	if ( ! $query->get( 'suppress_filters' ) ) {
+		$query->set( 'hwe_scope_partition', '' === $scope ? '@main' : $scope );
+		return;
+	}
+	$ids = hwe_scope_partition_ids( $scope );
+	if ( null !== $ids['in'] ) {
+		$current = $query->get( 'post__in' );
+		$allowed = is_array( $current ) && ! empty( $current )
+			? array_values( array_intersect( array_map( 'intval', $current ), $ids['in'] ) )
+			: $ids['in'];
+		$query->set( 'post__in', empty( $allowed ) ? array( 0 ) : $allowed );
+	}
+	if ( ! empty( $ids['not_in'] ) ) {
+		$current = $query->get( 'post__not_in' );
+		$query->set( 'post__not_in', array_values( array_unique( array_merge( is_array( $current ) ? array_map( 'intval', $current ) : array(), $ids['not_in'] ) ) ) );
 	}
 }
 
@@ -179,6 +229,12 @@ function hwe_scope_catalog_terms( $query ): void {
 	}
 	$taxonomy = (array) ( $query->query_vars['taxonomy'] ?? array() );
 	if ( ! array_intersect( HWE_SCOPE_TAXONOMIES, $taxonomy ) ) {
+		return;
+	}
+	// Los términos DE un producto (`get_the_terms` → `wp_get_object_terms`) no se parten: su
+	// resultado va a la caché de objetos común (`<taxonomía>_relationships`, Redis) y la
+	// visibilidad la decide el producto.
+	if ( ! empty( $query->query_vars['object_ids'] ) ) {
 		return;
 	}
 	$query->query_vars['meta_query'] = hwe_scope_and_meta_query( $query->query_vars['meta_query'] ?? array(), hwe_scope_catalog_clause() );

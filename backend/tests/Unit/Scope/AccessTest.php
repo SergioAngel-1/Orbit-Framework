@@ -50,6 +50,7 @@ final class AccessTest extends TestCase
             public string $term_taxonomy = 'wp_term_taxonomy';
             /** @var list<int> */
             public array $candidates = [];
+            public array $termCandidates = [];
             /** @var array<string,array<string,mixed>> */
             public array $rows = [];
             /** @var list<mixed> */
@@ -87,7 +88,7 @@ final class AccessTest extends TestCase
 
             public function get_col(string $sql): array
             {
-                return str_contains($sql, 'termmeta WHERE') ? [] : $this->candidates;
+                return str_contains($sql, 'termmeta WHERE') ? $this->termCandidates : $this->candidates;
             }
 
             public function get_results(string $sql, $mode): array
@@ -212,6 +213,65 @@ final class AccessTest extends TestCase
         $query->query_vars = ['post_type' => 'product'];
         hwe_access_filter_posts($query);
         $this->assertArrayNotHasKey('post__not_in', $query->query_vars, 'con concesión y sesión, se ve todo');
+    }
+
+    private function postsQuery(array $vars): object
+    {
+        return new class ($vars) {
+            public function __construct(public array $query_vars)
+            {
+            }
+
+            public function get(string $k)
+            {
+                return $this->query_vars[$k] ?? '';
+            }
+
+            public function set(string $k, $v): void
+            {
+                $this->query_vars[$k] = $v;
+            }
+        };
+    }
+
+    public function testGetPostsListingsAlsoHideWhatTheVisitorCannotSee(): void
+    {
+        // `get_posts()` (suppress_filters) también: `post__not_in` no depende de filtros.
+        $this->bff('sur');
+        $this->db->candidates = [20, 30];
+        $query = $this->postsQuery(['post_type' => 'product', 'suppress_filters' => true]);
+        hwe_access_filter_posts($query);
+        $this->assertSame([20, 30], $query->query_vars['post__not_in']);
+        $children = $this->postsQuery(['post_type' => 'product_variation', 'post_parent' => 20, 'suppress_filters' => true]);
+        hwe_access_filter_posts($children);
+        $this->assertArrayNotHasKey('post__not_in', $children->query_vars, 'los hijos los decide el padre');
+    }
+
+    public function testAccessReadsTheOptionBeforeCapabilities(): void
+    {
+        $this->options['hwe_access_in_use'] = 0;
+        $calls = 0;
+        Functions\when('current_user_can')->alias(function () use (&$calls) {
+            $calls++;
+            return false;
+        });
+        $this->assertFalse(hwe_access_active());
+        $this->assertSame(0, $calls);
+    }
+
+    public function testTheTermsOfAProductAreNotFilteredByAccess(): void
+    {
+        $this->bff('sur');
+        $this->termMeta[5] = ['_hwe_access' => 'grant'];
+        $this->db->termCandidates = [5];
+        $listing = $this->postsQuery([]);
+        $listing->query_vars = ['taxonomy' => ['product_cat']];
+        hwe_access_filter_terms($listing);
+        $this->assertSame([5], $listing->query_vars['exclude'], 'los listados de categorías, sí');
+        $query = $this->postsQuery([]);
+        $query->query_vars = ['taxonomy' => ['product_cat'], 'object_ids' => [10]];
+        hwe_access_filter_terms($query);
+        $this->assertArrayNotHasKey('exclude', $query->query_vars, 'caché de relaciones común: sin filtrar');
     }
 
     public function testSingleReadsGraphqlAndCart(): void

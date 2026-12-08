@@ -7,11 +7,12 @@ defined( 'ABSPATH' ) || exit;
 
 /** ¿Hay que aplicar el acceso en esta petición? */
 function hwe_access_active(): bool {
-	// Panel, WP-CLI, cron e integraciones que gestionan productos (fuera del BFF): lo ven todo.
-	if ( function_exists( 'hwe_scope_unpartitioned_request' ) && hwe_scope_unpartitioned_request() ) {
+	// La opción primero: sin requisitos de acceso no se consulta nada más (ni capacidades).
+	if ( ! get_option( HWE_ACCESS_IN_USE_OPTION, false ) ) {
 		return false;
 	}
-	return (bool) get_option( HWE_ACCESS_IN_USE_OPTION, false );
+	// Panel, WP-CLI, cron e integraciones que gestionan productos (fuera del BFF): lo ven todo.
+	return ! ( function_exists( 'hwe_scope_unpartitioned_request' ) && hwe_scope_unpartitioned_request() );
 }
 
 /** Ámbito de catálogo de un producto ('' = principal). */
@@ -146,12 +147,13 @@ function hwe_access_hidden_term_ids(): array {
 // ── Listados ────────────────────────────────────────────────────────────────
 
 function hwe_access_filter_posts( $query ): void {
-	// Las mismas consultas que parte el catálogo: no las internas (cachés comunes de Woo) ni
-	// las de los hijos de un producto (su visibilidad la decide el padre).
+	// Las mismas consultas que parte el catálogo, también las de `get_posts()` (`post__not_in`
+	// no depende de filtros): no las de los hijos de un producto (las decide el padre) ni las
+	// que piden quedar sin partir (`hwe_scope_unpartitioned`, cachés comunes).
 	if ( ! hwe_access_active() || ! function_exists( 'hwe_scope_query_reaches_products' ) || ! hwe_scope_query_reaches_products( $query ) ) {
 		return;
 	}
-	if ( $query->get( 'suppress_filters' ) || ! in_array( $query->get( 'post_parent' ), array( '', null ), true ) ) {
+	if ( $query->get( 'hwe_scope_unpartitioned' ) || ! in_array( $query->get( 'post_parent' ), array( '', null ), true ) ) {
 		return;
 	}
 	$hidden = hwe_access_hidden_product_ids();
@@ -171,6 +173,11 @@ function hwe_access_filter_terms( $query ): void {
 	}
 	$taxonomy = (array) ( $query->query_vars['taxonomy'] ?? array() );
 	if ( ! array_intersect( array( 'product_cat', 'product_tag', 'product_brand' ), $taxonomy ) ) {
+		return;
+	}
+	// Los términos DE un producto (`get_the_terms`) no: su resultado va a la caché de objetos
+	// común y la visibilidad la decide el producto.
+	if ( ! empty( $query->query_vars['object_ids'] ) ) {
 		return;
 	}
 	$hidden = hwe_access_hidden_term_ids();
