@@ -143,3 +143,17 @@ describe("CmsImage: mismo resultado en el servidor y en el cliente", () => {
     expect(art.container.innerHTML).not.toContain("api/media");
   });
 });
+
+describe("CmsImage con un medio restringido", () => {
+  it("no pasa por el optimizador ni por /api/media", () => {
+    const url =
+      "https://sur.tienda.example/wp-content/uploads/hwe-restricted/sur/2026/12/foto-ab.jpg";
+    const { container } = render(
+      <CmsImage src={url} alt="Producto" width={400} height={300} />,
+    );
+    const img = container.querySelector("img");
+    expect(img?.getAttribute("src")).toBe(url);
+    expect(container.innerHTML).not.toContain("/_next/image");
+    expect(container.innerHTML).not.toContain("/api/media");
+  });
+});

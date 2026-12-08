@@ -34,3 +34,4 @@ require_once __DIR__ . '/hwe-access/visibility.php';
 require_once __DIR__ . '/hwe-access/rest.php';
 require_once __DIR__ . '/hwe-access/admin.php';
 require_once __DIR__ . '/hwe-access/privacy.php';
+require_once __DIR__ . '/hwe-access/uploads.php';

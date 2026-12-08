@@ -146,8 +146,23 @@ const UPLOADS_MARKER = "/wp-content/uploads/";
  * archivo se reemplaza con el mismo nombre su versión cambia y el optimizador
  * rehace la imagen. La ruta `/api/media` la ignora.
  */
+/**
+ * Carpeta de los medios restringidos (acceso por concesión, `hwe-access/uploads.php`): se
+ * sirven SOLO desde el host de su tienda (Caddy), nunca por `/api/media` ni por el
+ * optimizador de Next (que los pediría sin cabeceras y los cachearía sin host).
+ */
+export const RESTRICTED_UPLOADS_SEGMENT = "hwe-restricted";
+
+/** ¿Es un medio de la carpeta restringida? */
+export function isRestrictedMedia(url: string): boolean {
+  const path = url.trim().split(/[?#]/)[0] ?? "";
+  return path.includes(`${UPLOADS_MARKER}${RESTRICTED_UPLOADS_SEGMENT}/`);
+}
+
 export function cmsMediaSrc(url: string): string | null {
   const trimmed = url.trim();
+  // Un medio restringido no se convierte: el navegador lo pide al host de su tienda.
+  if (isRestrictedMedia(trimmed)) return null;
   if (!trimmed || trimmed.startsWith("data:")) return null;
   let pathname: string;
   let search = "";

@@ -1,3 +1,4 @@
+import { RESTRICTED_UPLOADS_SEGMENT } from "@/lib/wordpress/media";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
 import { withHostScope } from "@/lib/hosts/route";
 
@@ -94,6 +95,9 @@ async function handleGet(
 ): Promise<Response> {
   const segments = safeSegments((await params).path);
   if (!segments) return notFound();
+  // Medios restringidos (acceso por concesión): nunca por aquí, en ningún host. Los
+  // sirve Caddy solo en el host de su tienda.
+  if (segments[0] === RESTRICTED_UPLOADS_SEGMENT) return notFound();
 
   let upstream: Response;
   try {

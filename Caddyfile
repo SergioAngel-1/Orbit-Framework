@@ -210,6 +210,14 @@
                 respond "Not Found" 404
             }
 
+            # Medios restringidos de las tiendas con acceso por concesión
+            # (`uploads/hwe-restricted/`, docs/HOSTS.md): nunca por el dominio público.
+            # Los sirve solo el sitio de su tienda (caddy/store-closed.caddy.example).
+            @uploads_restricted path_regexp uploads_restricted (?i)^/wp-content/uploads/hwe-restricted(/|$)
+            handle @uploads_restricted {
+                respond "Not Found" 404
+            }
+
             # Los .php SÍ siguen yendo a Apache: algún plugin los usa como endpoint,
             # y servirlos como texto plano sería además una fuga de código. Nada de
             # `uploads/` entra aquí: aunque la regla de arriba dejara pasar algo, el

@@ -1,7 +1,7 @@
 import Image, { getImageProps } from "next/image";
 import { preload } from "react-dom";
 import { cn } from "@/lib/utils";
-import { cmsMediaSrc, isSvgAsset } from "@/lib/wordpress/media";
+import { cmsMediaSrc, isRestrictedMedia, isSvgAsset } from "@/lib/wordpress/media";
 
 /**
  * Imagen CMS / medioteca WP vía next/image.
@@ -151,6 +151,30 @@ export function CmsImage({
 
   const w = width ?? 800;
   const h = height ?? 600;
+
+  // Medio restringido (tiendas con acceso por concesión): sin optimizador, directo al
+  // host de su tienda; sin dirección de arte (una sola fuente).
+  if (isRestrictedMedia(trimmed)) {
+    return fill ? (
+      <Image
+        src={trimmed}
+        alt={alt}
+        sizes={computedSizes}
+        unoptimized
+        fill
+        className={cn(fitClass, className)}
+      />
+    ) : (
+      <Image
+        src={trimmed}
+        alt={alt}
+        width={w}
+        height={h}
+        unoptimized
+        className={cn(fitClass, className)}
+      />
+    );
+  }
 
   if (resolvedMobile) {
     return (

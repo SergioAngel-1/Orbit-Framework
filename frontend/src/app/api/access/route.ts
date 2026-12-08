@@ -47,7 +47,9 @@ function failure(error: unknown): NextResponse {
 
 export const GET = withHostScope(handleGet);
 
-async function handleGet() {
+// `request` lo usa `withHostScope` (el ámbito sale de su Host).
+async function handleGet(request: Request) {
+  void request;
   const scope = currentScope();
   if (!scope) return NextResponse.json({ error: "not_found" }, { status: 404 });
   try {

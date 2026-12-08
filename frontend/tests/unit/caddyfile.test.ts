@@ -661,3 +661,14 @@ describe("caddy/store-closed.caddy.example: host cerrado", () => {
     expect(block).toContain('header >X-Robots-Tag "noindex, nofollow, noimageindex"');
   });
 });
+
+describe("Caddyfile: medios restringidos de las tiendas", () => {
+  it("uploads/hwe-restricted/ responde 404 en el dominio público, antes de servir uploads", () => {
+    const block = code.slice(code.indexOf("handle /wp-content/* {"));
+    const restricted = block.indexOf("@uploads_restricted path_regexp");
+    const uploads = block.indexOf("@uploads path /wp-content/uploads/*");
+    expect(restricted).toBeGreaterThan(-1);
+    expect(restricted).toBeLessThan(uploads);
+    expect(block).toMatch(/handle @uploads_restricted \{\s*respond "Not Found" 404/);
+  });
+});

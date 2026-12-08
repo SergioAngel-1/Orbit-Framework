@@ -87,6 +87,9 @@ x-wordpress-config-extra: &wordpress-config-extra |
   // `remotePatterns` de next/image conocen. Los tres contenedores de
   // WordPress (wordpress, wpcli y wp-cron) la definen igual.
   define( 'WP_CONTENT_URL', 'https://${PUBLIC_DOMAIN}/wp-content' );
+  // Tiendas por host (docs/HOSTS.md): el mismo mapa que el frontend. WordPress lo usa para
+  // servir los medios restringidos desde el host de su tienda. Vacío = apagado.
+  define( 'HWE_HOSTS', '${HWE_HOSTS:-}' );
   define( 'HWE_REVALIDATION_SECRET',  '${HWE_REVALIDATION_SECRET:?HWE_REVALIDATION_SECRET must be set}' );
   // Claves AES dedicadas (estables entre recreaciones del contenedor). NO se
   // depende del fallback a AUTH_KEY autogenerado: si el volumen del core se

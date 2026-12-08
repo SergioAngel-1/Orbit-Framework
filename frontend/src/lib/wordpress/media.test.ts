@@ -172,3 +172,16 @@ describe("cmsMediaSrc", () => {
     expect(cmsMediaSrc("https://tienda.example/wp-content/uploads/")).toBeNull();
   });
 });
+
+describe("medios restringidos", () => {
+  it("cmsMediaSrc no los convierte: van directos al host de su tienda", async () => {
+    const { cmsMediaSrc, isRestrictedMedia } = await import("./media");
+    const url =
+      "https://sur.tienda.example/wp-content/uploads/hwe-restricted/sur/2026/12/foto-ab.jpg";
+    expect(isRestrictedMedia(url)).toBe(true);
+    expect(cmsMediaSrc(url)).toBeNull();
+    expect(
+      cmsMediaSrc("https://tienda.example/wp-content/uploads/2026/12/vela.jpg"),
+    ).toBe("/api/media/2026/12/vela.jpg");
+  });
+});
