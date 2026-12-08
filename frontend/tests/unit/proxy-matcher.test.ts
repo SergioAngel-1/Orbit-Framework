@@ -15,17 +15,38 @@ import { config } from "@/proxy";
  * fuente se ancla con `^…$` y se prueba contra el pathname completo. Los
  * sufijos de transporte (`.rsc`, `.json`…) no cambian qué páginas entran.
  */
+/**
+ * El patrón de las PÁGINAS (el primero). Los demás son rutas exactas del arte de marca, que
+ * entran solo para las tiendas por host y salen antes de next-intl (ver el último test).
+ */
 function matches(pathname: string): boolean {
-  return config.matcher.some((matcher) => new RegExp(`^${matcher}$`).test(pathname));
+  return new RegExp(`^${config.matcher[0]}$`).test(pathname);
 }
 
 describe("matcher del proxy", () => {
-  it("no entra en las rutas de metadatos dinámicas de Next", () => {
+  it("el patrón de páginas no entra en las rutas de metadatos dinámicas de Next", () => {
     expect(matches("/icon")).toBe(false);
     expect(matches("/apple-icon")).toBe(false);
     // `generateImageMetadata` sirve las variantes en `/icon/<id>`.
     expect(matches("/icon/1")).toBe(false);
     expect(matches("/apple-icon/1")).toBe(false);
+  });
+
+  it("el arte de marca que entra no pasa por next-intl (sin reescritura ni redirección)", async () => {
+    const { proxy } = await import("@/proxy");
+    const { NextRequest } = await import("next/server");
+    for (const path of [
+      "/icon",
+      "/icon/1",
+      "/apple-icon",
+      "/favicon.ico",
+      "/manifest.webmanifest",
+    ]) {
+      const res = await proxy(new NextRequest(new URL(path, "https://tienda.example")));
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("x-middleware-rewrite"), path).toBeNull();
+      expect(res.headers.get("location"), path).toBeNull();
+    }
   });
 
   it("no entra en el túnel de Sentry (sin i18n, sesión ni CSRF)", () => {

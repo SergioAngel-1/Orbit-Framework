@@ -458,6 +458,15 @@ function applyClosedHostHeaders(response: NextResponse): NextResponse {
   return response;
 }
 
+/** Rutas del arte de marca que el `matcher` deja entrar solo por las tiendas por host. */
+function isBrandAsset(pathname: string): boolean {
+  return (
+    pathname === "/favicon.ico" ||
+    pathname === "/manifest.webmanifest" ||
+    /^\/(apple-)?icon(\/|$)/.test(pathname)
+  );
+}
+
 /** Clase del host de tienda, o `null` en el principal. */
 function storeClass(host: HostResolution) {
   return host.scope !== null && "settings" in host ? host.settings.class : null;
@@ -528,6 +537,13 @@ export async function proxy(request: NextRequest) {
       hasValidInternalSecret(request));
   if (!host.known && !exempt) return notFound(requestId);
   const hostClass = storeClass(host);
+
+  // Arte de marca (favicon, manifiesto, iconos): lleva la marca del sitio principal. En un
+  // host cerrado, 404; en el resto, pasa sin idioma, sesión ni cabeceras propias.
+  if (isBrandAsset(pathname)) {
+    if (hostClass === "closed") return notFound(requestId);
+    return NextResponse.next();
+  }
   const names = sessionNames(hostClass ?? "main");
 
   // 1) Barrera de Origin para escrituras en la API.
@@ -685,5 +701,13 @@ export const config = {
   // /api/* sí entra (para la barrera de Origin y el refresh).
   matcher: [
     "/((?!_next|.*\\..*|icon$|icon/|apple-icon$|apple-icon/|monitoring$|monitoring/).*)",
+    // Arte de marca del sitio (tiendas por host): entra SOLO para que un host cerrado o
+    // desconocido responda 404; en el resto sigue sin tocarse (ver `isBrandAsset`).
+    "/favicon.ico",
+    "/manifest.webmanifest",
+    "/icon",
+    "/icon/:path*",
+    "/apple-icon",
+    "/apple-icon/:path*",
   ],
 };

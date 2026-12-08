@@ -243,3 +243,25 @@ describe("llamadas internas de WordPress con el secreto interno", () => {
     expect((await send("http://frontend:3000/api/consent-stats")).status).toBe(404);
   });
 });
+
+describe("arte de marca del host cerrado (P2, frontend)", () => {
+  it.each([
+    "/favicon.ico",
+    "/manifest.webmanifest",
+    "/icon",
+    "/icon/1",
+    "/apple-icon",
+    "/apple-icon/1",
+  ])(
+    "%s → 404 en el host cerrado y sin tocar en una tienda o el principal",
+    async (path) => {
+      vi.stubEnv("HWE_HOSTS", MAP);
+      expect((await send(`https://sur.tienda.example${path}`)).status).toBe(404);
+      for (const host of ["norte.tienda.example", "tienda.example"]) {
+        const res = await send(`https://${host}${path}`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+      }
+    },
+  );
+});
