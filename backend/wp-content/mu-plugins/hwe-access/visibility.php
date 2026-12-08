@@ -18,6 +18,12 @@ function hwe_access_current_user(): int {
 	}
 	$key = isset( $_GET['consumer_key'] ) ? (string) $_GET['consumer_key'] : ''; // phpcs:ignore WordPress.Security
 	if ( 0 === strpos( $basic, 'ck_' ) || 0 === strpos( $key, 'ck_' ) ) {
+		// El BFF puede nombrar al cliente de la sesión (`X-HWE-Access-User`, lista de deseos o
+		// «volver a pedir» en una tienda con acceso), y solo se le cree con el secreto interno.
+		$named = isset( $_SERVER['HTTP_X_HWE_ACCESS_USER'] ) ? (string) $_SERVER['HTTP_X_HWE_ACCESS_USER'] : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		if ( preg_match( '/^[1-9]\d{0,19}$/', $named ) && function_exists( 'hwe_bff_only_has_valid_secret' ) && hwe_bff_only_has_valid_secret() ) {
+			return (int) $named;
+		}
 		return 0;
 	}
 	return (int) get_current_user_id();

@@ -25,6 +25,8 @@ interface ScopeStore {
   unscoped?: boolean;
   /** JWT del cliente para las lecturas del catálogo en una tienda con acceso. */
   authToken?: string | null;
+  /** Id del cliente de la sesión en una tienda con acceso (lecturas de `wc/v3` con claves). */
+  accessUserId?: number | null;
 }
 
 const storage = new AsyncLocalStorage<ScopeStore>();
@@ -33,9 +35,16 @@ const storage = new AsyncLocalStorage<ScopeStore>();
 export function runWithScope<T>(
   scope: string | null,
   fn: () => T,
-  options: { authToken?: string | null } = {},
+  options: { authToken?: string | null; accessUserId?: number | null } = {},
 ): T {
-  return storage.run({ scope, authToken: options.authToken ?? null }, fn);
+  return storage.run(
+    {
+      scope,
+      authToken: options.authToken ?? null,
+      accessUserId: options.accessUserId ?? null,
+    },
+    fn,
+  );
 }
 
 /**
@@ -72,6 +81,13 @@ export const SCOPE_HEADER = "X-HWE-Scope";
  */
 export const SCOPE_ISOLATION_HEADER = "X-HWE-Scope-Isolation";
 
+/**
+ * Cabecera con el id del cliente de la sesión en una tienda con acceso. Las lecturas de `wc/v3`
+ * van con las claves de Woo, que WordPress evalúa como anónimas; con esta cabecera (que solo cree
+ * junto al secreto interno) evalúa el acceso de ese cliente (lista de deseos, «volver a pedir»).
+ */
+export const ACCESS_USER_HEADER = "X-HWE-Access-User";
+
 /** Cabeceras de ámbito para una llamada a WordPress (vacías sin tiendas por host). */
 export function scopeHeaders(
   scope: string | null = currentScope(),
@@ -80,6 +96,9 @@ export function scopeHeaders(
   const store = storage.getStore();
   if (store && !store.unscoped && hostMapFromEnv().enabled) {
     headers[SCOPE_ISOLATION_HEADER] = "1";
+  }
+  if (store?.accessUserId && store.accessUserId > 0) {
+    headers[ACCESS_USER_HEADER] = String(store.accessUserId);
   }
   return headers;
 }

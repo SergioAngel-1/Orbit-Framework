@@ -531,6 +531,23 @@ final class AccessTest extends TestCase
         $this->assertSame('pending', $this->db->rows['7|sur']['status'], 'pedir otra vez no la aprueba: el historial manda');
     }
 
+    public function testWithTheWooKeysTheBffCanNameTheCustomerOnlyWithTheSecret(): void
+    {
+        $this->bff('sur');
+        $this->user = 1;
+        $this->grant(7, 'sur', 'approved');
+        $_SERVER['PHP_AUTH_USER'] = 'ck_0123456789abcdef';
+        $_SERVER['HTTP_X_HWE_ACCESS_USER'] = '7';
+        $this->assertSame(7, hwe_access_current_user());
+        $this->assertTrue(hwe_access_can_view_product(20), 'el cliente con concesión ve su lista de deseos');
+        unset($_SERVER['HTTP_X_HWE_INTERNAL_SECRET']);
+        unset($GLOBALS['hwe_access_hidden']);
+        $this->assertSame(0, hwe_access_current_user(), 'sin el secreto, la cabecera no vale');
+        $_SERVER['HTTP_X_HWE_INTERNAL_SECRET'] = self::SECRET;
+        $_SERVER['HTTP_X_HWE_ACCESS_USER'] = '7abc';
+        $this->assertSame(0, hwe_access_current_user(), 'solo un id');
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');

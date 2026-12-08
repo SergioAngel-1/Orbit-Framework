@@ -28,5 +28,8 @@ export async function runInStore<T>(
 ): Promise<T> {
   if (!storeRequiresAccess(scope)) return runWithScope(scope, fn);
   const session = await getSession();
-  return runWithScope(scope, fn, { authToken: session?.token ?? null });
+  return runWithScope(scope, fn, {
+    authToken: session?.token ?? null,
+    accessUserId: session ? Number(session.userId) || null : null,
+  });
 }
