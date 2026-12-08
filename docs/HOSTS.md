@@ -77,8 +77,10 @@ responde 404 a todo (falla cerrado).
 - **Oculto:** lo que el cliente no puede ver no existe para él en listados, lecturas sueltas,
   GraphQL, búsqueda, reseñas, comentarios, medios, oEmbed, feeds, banners, más vendidos e
   IndexNow, y no se puede comprar. Al revocar, sus líneas salen del carrito.
-- **Concesiones:** pendiente → aprobada, rechazada o revocada, con fecha, autor y motivo
-  (obligatorio al rechazar o revocar). Aprobación manual o automática por tienda; puede pedir fecha
+- **Concesiones:** pendiente → aprobada, rechazada o revocada, con fecha, autor (obligatorio) y
+  motivo (obligatorio al rechazar o revocar). Cada solicitud y cada decisión quedan en un historial
+  (`{prefix}hwe_access_grant_log`) que no se sobrescribe. Quien fue rechazado o revocado vuelve a
+  revisión manual aunque la tienda apruebe sola. Aprobación manual o automática por tienda; puede pedir fecha
   de nacimiento (≥ 18) y una declaración. Entran en la exportación y el borrado de datos de
   WordPress; nunca se guarda un documento.
 - **Medios:** los de un producto con acceso de una tienda van a `uploads/hwe-restricted/<ámbito>/`

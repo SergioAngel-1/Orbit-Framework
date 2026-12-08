@@ -52,6 +52,13 @@ final class AccessTest extends TestCase
             public array $candidates = [];
             public array $termCandidates = [];
             public array $attachmentCandidates = [];
+            public array $log = [];
+
+            public function insert(string $table, array $data): int
+            {
+                $this->log[] = ['table' => $table] + $data;
+                return 1;
+            }
             /** @var array<int,list<int>> término → productos */
             public array $termObjects = [];
             public string $posts = 'wp_posts';
@@ -137,7 +144,7 @@ final class AccessTest extends TestCase
         Functions\when('get_post_type')->justReturn('product');
         Functions\when('get_current_user_id')->alias(fn () => $this->user);
         Functions\when('wp_json_encode')->alias(static fn ($v) => json_encode($v));
-        $this->options['hwe_access_db_version'] = '1';
+        $this->options['hwe_access_db_version'] = '2';
         $this->options['hwe_access_in_use'] = 1;
         $this->options['hwe_scope_catalog_in_use'] = 1;
         // Tienda «sur»: registro aprobado (concesión), manual, con fecha y declaración.
@@ -408,6 +415,25 @@ final class AccessTest extends TestCase
         $this->assertEqualsCanonicalizing([5, 6], hwe_access_hidden_term_ids());
     }
 
+    public function testEveryDecisionIsKeptInAHistoryWithAuthorAndDate(): void
+    {
+        hwe_access_request(7, 'sur', ['birthdate' => '1990-01-01', 'declaration' => true]);
+        $this->assertSame('access_decider_required', hwe_access_decide(7, 'sur', 'approved', '', 0)['error'], 'sin autor no se decide');
+        $this->assertTrue(hwe_access_decide(7, 'sur', 'approved', 'Documento visto', 3)['ok']);
+        $this->assertTrue(hwe_access_decide(7, 'sur', 'revoked', 'Fin del convenio', 4)['ok']);
+        $rows = array_values(array_filter($this->db->log, static fn ($r) => 'wp_hwe_access_grant_log' === $r['table']));
+        $this->assertSame(
+            [['pending', 0, ''], ['approved', 3, 'Documento visto'], ['revoked', 4, 'Fin del convenio']],
+            array_map(static fn ($r) => [$r['status'], $r['decided_by'], $r['reason']], $rows),
+            'la solicitud y cada decisión quedan en el historial, sin sobrescribirse'
+        );
+        foreach ($rows as $row) {
+            $this->assertSame(7, $row['user_id']);
+            $this->assertSame('sur', $row['scope']);
+            $this->assertNotEmpty($row['created_at']);
+        }
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');
@@ -563,8 +589,7 @@ final class AccessTest extends TestCase
         $this->grant(7, 'sur', 'approved');
         Functions\when('get_user_by')->justReturn((object) ['ID' => 7]);
         $export = hwe_access_privacy_export('ana@example.test');
-        $this->assertCount(1, $export['data']);
-        $this->assertSame('hwe-access', $export['data'][0]['group_id']);
+        $this->assertSame(['hwe-access', 'hwe-access-history'], array_column($export['data'], 'group_id'), 'la concesión y su historial');
         $erase = hwe_access_privacy_erase('ana@example.test');
         $this->assertTrue($erase['items_removed']);
         $this->assertSame([], $this->db->rows);

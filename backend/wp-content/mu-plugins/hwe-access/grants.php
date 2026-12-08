@@ -15,7 +15,7 @@ const HWE_ACCESS_IN_USE_OPTION = 'hwe_access_in_use';
 const HWE_ACCESS_META = '_hwe_access';
 
 /** Versión del esquema de la tabla de concesiones. */
-const HWE_ACCESS_DB_VERSION = '1';
+const HWE_ACCESS_DB_VERSION = '2';
 
 /** Estados de una concesión. */
 const HWE_ACCESS_STATUSES = array( 'pending', 'approved', 'rejected', 'revoked' );
@@ -27,6 +27,12 @@ const HWE_ACCESS_FIELDS = array( 'birthdate', 'declaration' );
 function hwe_access_table(): string {
 	global $wpdb;
 	return $wpdb->prefix . 'hwe_access_grants';
+}
+
+/** Nombre de la tabla del historial de solicitudes y decisiones. */
+function hwe_access_log_table(): string {
+	global $wpdb;
+	return $wpdb->prefix . 'hwe_access_grant_log';
 }
 
 /** Crea o actualiza la tabla (idempotente; se llama en `admin_init` y antes de escribir). */
@@ -52,6 +58,20 @@ function hwe_access_install(): void {
 			PRIMARY KEY  (id),
 			UNIQUE KEY user_scope (user_id, scope),
 			KEY scope_status (scope, status)
+		) {$charset};"
+	);
+	$log = hwe_access_log_table();
+	dbDelta(
+		"CREATE TABLE {$log} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			user_id bigint(20) unsigned NOT NULL,
+			scope varchar(40) NOT NULL DEFAULT '',
+			status varchar(20) NOT NULL,
+			reason text NULL,
+			decided_by bigint(20) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			KEY user_scope (user_id, scope)
 		) {$charset};"
 	);
 	update_option( 'hwe_access_db_version', HWE_ACCESS_DB_VERSION, true );
@@ -205,6 +225,7 @@ function hwe_access_request( int $user_id, string $scope, array $input ): array 
 	$decided = null !== $existing && in_array( $existing['status'], array( 'rejected', 'revoked' ), true );
 	$status  = 'auto' === $config['approval'] && ! $decided ? 'approved' : 'pending';
 	hwe_access_write( $user_id, $scope, $status, $valid['data'], '', 0 );
+	hwe_access_log( $user_id, $scope, $status, 'approved' === $status ? 'auto' : '', 0 );
 	hwe_access_forget_cache();
 	$grant = hwe_access_grant_fresh( $user_id, $scope );
 	do_action( 'hwe_access_requested', $user_id, $scope, $status );
@@ -221,6 +242,10 @@ function hwe_access_decide( int $user_id, string $scope, string $status, string 
 	if ( ! in_array( $status, array( 'approved', 'rejected', 'revoked' ), true ) ) {
 		return array( 'ok' => false, 'error' => 'access_invalid_status' );
 	}
+	// Toda decisión tiene autor (y fecha, en el historial).
+	if ( $decided_by <= 0 ) {
+		return array( 'ok' => false, 'error' => 'access_decider_required' );
+	}
 	if ( 'approved' !== $status && '' === trim( $reason ) ) {
 		return array( 'ok' => false, 'error' => 'access_reason_required' );
 	}
@@ -229,6 +254,7 @@ function hwe_access_decide( int $user_id, string $scope, string $status, string 
 		return array( 'ok' => false, 'error' => 'access_not_found' );
 	}
 	hwe_access_write( $user_id, $scope, $status, $existing['data'], trim( $reason ), $decided_by );
+	hwe_access_log( $user_id, $scope, $status, trim( $reason ), $decided_by );
 	hwe_access_forget_cache();
 	do_action( 'hwe_access_decided', $user_id, $scope, $status, $decided_by );
 	return array( 'ok' => true );
@@ -257,6 +283,41 @@ function hwe_access_write( int $user_id, string $scope, string $status, array $d
 			$now
 		)
 	);
+}
+
+/**
+ * Añade una entrada al historial: cada solicitud y cada decisión, con estado, motivo, autor
+ * (0 = el sistema o el propio cliente) y fecha. Nunca se sobrescribe.
+ */
+function hwe_access_log( int $user_id, string $scope, string $status, string $reason, int $decided_by ): void {
+	global $wpdb;
+	$wpdb->insert(
+		hwe_access_log_table(),
+		array(
+			'user_id'    => $user_id,
+			'scope'      => $scope,
+			'status'     => $status,
+			'reason'     => $reason,
+			'decided_by' => $decided_by,
+			'created_at' => gmdate( 'Y-m-d H:i:s' ),
+		)
+	);
+}
+
+/**
+ * Historial de un usuario (y ámbito, si se da), del más antiguo al más reciente.
+ *
+ * @return list<array<string,mixed>>
+ */
+function hwe_access_history( int $user_id, ?string $scope = null ): array {
+	hwe_access_install();
+	global $wpdb;
+	$table = hwe_access_log_table();
+	$sql   = null === $scope
+		? $wpdb->prepare( "SELECT * FROM {$table} WHERE user_id = %d ORDER BY id ASC", $user_id ) // phpcs:ignore
+		: $wpdb->prepare( "SELECT * FROM {$table} WHERE user_id = %d AND scope = %s ORDER BY id ASC", $user_id, $scope ); // phpcs:ignore
+	$rows = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore
+	return is_array( $rows ) ? $rows : array();
 }
 
 /** Relee una concesión sin la caché de la petición. */

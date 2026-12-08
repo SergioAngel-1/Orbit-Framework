@@ -45,6 +45,22 @@ function hwe_access_privacy_export( string $email, int $page = 1 ): array {
 			'data'              => $data,
 		);
 	}
+	list( $user_id ) = hwe_access_rows_for_email( $email );
+	if ( $user_id > 0 ) {
+		foreach ( hwe_access_history( $user_id ) as $entry ) {
+			$items[] = array(
+				'group_id'    => 'hwe-access-history',
+				'group_label' => 'Historial de accesos a tiendas',
+				'item_id'     => 'hwe-access-log-' . (int) ( $entry['id'] ?? 0 ),
+				'data'        => array(
+					array( 'name' => 'Tienda', 'value' => (string) ( $entry['scope'] ?? '' ) ),
+					array( 'name' => 'Estado', 'value' => (string) ( $entry['status'] ?? '' ) ),
+					array( 'name' => 'Motivo', 'value' => (string) ( $entry['reason'] ?? '' ) ),
+					array( 'name' => 'Fecha', 'value' => (string) ( $entry['created_at'] ?? '' ) ),
+				),
+			);
+		}
+	}
 	return array( 'data' => $items, 'done' => true );
 }
 
@@ -53,6 +69,7 @@ function hwe_access_privacy_erase( string $email, int $page = 1 ): array {
 	if ( $user_id > 0 && ! empty( $rows ) ) {
 		global $wpdb;
 		$wpdb->delete( hwe_access_table(), array( 'user_id' => $user_id ) );
+		$wpdb->delete( hwe_access_log_table(), array( 'user_id' => $user_id ) );
 		hwe_access_forget_cache();
 	}
 	return array( 'items_removed' => count( $rows ) > 0, 'items_retained' => false, 'messages' => array(), 'done' => true );
@@ -80,6 +97,7 @@ if ( function_exists( 'add_filter' ) ) {
 			global $wpdb;
 			if ( isset( $wpdb ) && method_exists( $wpdb, 'delete' ) ) {
 				$wpdb->delete( hwe_access_table(), array( 'user_id' => (int) $user_id ) );
+				$wpdb->delete( hwe_access_log_table(), array( 'user_id' => (int) $user_id ) );
 			}
 		}
 	);
