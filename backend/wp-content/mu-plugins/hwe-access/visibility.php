@@ -144,6 +144,72 @@ function hwe_access_hidden_term_ids(): array {
 	return array_values( array_filter( array_unique( $ids ), static fn ( int $id ) => ! hwe_access_can_view_term( $id ) ) );
 }
 
+/**
+ * Quita `$ids` de lo que devuelve una consulta: los añade a `post__not_in` y, como `WP_Query`
+ * ignora `post__not_in` cuando hay `post__in`, también los resta del propio `post__in` (si no
+ * queda ninguno, `[0]`: nada).
+ *
+ * @param list<int> $ids
+ */
+function hwe_access_exclude_posts( $query, array $ids ): void {
+	if ( empty( $ids ) ) {
+		return;
+	}
+	$in = $query->get( 'post__in' );
+	if ( is_array( $in ) && ! empty( $in ) ) {
+		$left = array_values( array_diff( array_map( 'intval', $in ), $ids ) );
+		$query->set( 'post__in', empty( $left ) ? array( 0 ) : $left );
+	}
+	$current = $query->get( 'post__not_in' );
+	$query->set( 'post__not_in', array_values( array_unique( array_merge( is_array( $current ) ? array_map( 'intval', $current ) : array(), $ids ) ) ) );
+}
+
+/**
+ * Adjuntos que la petición no puede ver: los de la carpeta restringida y los de un producto de
+ * otro ámbito o sin acceso. Una vez por petición.
+ *
+ * @return list<int>
+ */
+function hwe_access_hidden_attachment_ids(): array {
+	$any = hwe_access_active() || ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() );
+	if ( ! $any ) {
+		return array();
+	}
+	$key = ( function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '' ) . '|u' . (int) get_current_user_id();
+	if ( isset( $GLOBALS['hwe_access_hidden_media'][ $key ] ) ) {
+		return $GLOBALS['hwe_access_hidden_media'][ $key ];
+	}
+	global $wpdb;
+	$sql = "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value LIKE '" . HWE_ACCESS_RESTRICTED_UPLOADS . "/%'
+		UNION SELECT a.ID FROM {$wpdb->posts} a INNER JOIN {$wpdb->postmeta} m
+			ON m.post_id = a.post_parent AND m.meta_key IN ('_hwe_scope', '" . HWE_ACCESS_META . "')
+			WHERE a.post_type = 'attachment'";
+	$hidden_products = hwe_access_hidden_product_ids();
+	if ( ! empty( $hidden_products ) ) {
+		$sql .= " UNION SELECT ID FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_parent IN (" . implode( ',', array_map( 'intval', $hidden_products ) ) . ')';
+	}
+	$candidates = array_unique( array_map( 'intval', (array) $wpdb->get_col( $sql ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	$hidden     = array_values( array_filter( $candidates, static fn ( int $id ) => ! hwe_access_attachment_visible( $id ) ) );
+	$GLOBALS['hwe_access_hidden_media'][ $key ] = $hidden;
+	return $hidden;
+}
+
+/**
+ * Medios: lo que no se ve sale de la CONSULTA (`wp/v2/media`, búsqueda de medios), no solo de
+ * la respuesta, que con `_fields` puede no traer el `id`.
+ */
+function hwe_access_filter_attachments( $query ): void {
+	if ( ! is_object( $query ) || ! method_exists( $query, 'get' ) ) {
+		return;
+	}
+	$type = $query->get( 'post_type' );
+	$list = is_array( $type ) ? $type : array( $type );
+	if ( ! array_intersect( array( 'attachment', 'any' ), $list ) ) {
+		return;
+	}
+	hwe_access_exclude_posts( $query, hwe_access_hidden_attachment_ids() );
+}
+
 // ── Listados ────────────────────────────────────────────────────────────────
 
 function hwe_access_filter_posts( $query ): void {
@@ -196,10 +262,17 @@ function hwe_access_filter_terms( $query ): void {
  * @return mixed
  */
 function hwe_access_guard( $result, $server = null, $request = null ) {
-	if ( null !== $result || ! is_object( $request ) || ! method_exists( $request, 'get_route' ) || ! hwe_access_active() ) {
+	if ( null !== $result || ! is_object( $request ) || ! method_exists( $request, 'get_route' ) ) {
 		return $result;
 	}
-	$route   = (string) $request->get_route();
+	$route = (string) $request->get_route();
+	// Un medio suelto (`wp/v2/media/<id>`, también con `_fields`): catálogo por ámbito o acceso.
+	if ( preg_match( '#^/wp/v2/media/(\d+)$#', $route, $m ) && ! hwe_access_attachment_visible( (int) $m[1] ) ) {
+		return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
+	}
+	if ( ! hwe_access_active() ) {
+		return $result;
+	}
 	$product = function_exists( 'hwe_scope_route_product_id' ) ? hwe_scope_route_product_id( $route ) : 0;
 	if ( $product > 0 && ! hwe_access_can_view_product( $product ) ) {
 		return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
@@ -440,6 +513,7 @@ function hwe_access_announceable( $announce, $product_id = 0 ) {
 
 if ( function_exists( 'add_action' ) ) {
 	add_action( 'pre_get_posts', 'hwe_access_filter_posts', 25, 1 );
+	add_action( 'pre_get_posts', 'hwe_access_filter_attachments', 25, 1 );
 	add_action( 'pre_get_terms', 'hwe_access_filter_terms', 25, 1 );
 	add_filter( 'rest_pre_dispatch', 'hwe_access_guard', 16, 3 );
 	add_filter( 'graphql_data_is_private', 'hwe_access_graphql_private', 25, 3 );

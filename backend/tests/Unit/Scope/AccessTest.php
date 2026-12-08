@@ -51,6 +51,8 @@ final class AccessTest extends TestCase
             /** @var list<int> */
             public array $candidates = [];
             public array $termCandidates = [];
+            public array $attachmentCandidates = [];
+            public string $posts = 'wp_posts';
             /** @var array<string,array<string,mixed>> */
             public array $rows = [];
             /** @var list<mixed> */
@@ -88,6 +90,9 @@ final class AccessTest extends TestCase
 
             public function get_col(string $sql): array
             {
+                if (str_contains($sql, '_wp_attached_file') || str_contains($sql, "post_type = 'attachment'")) {
+                    return $this->attachmentCandidates;
+                }
                 return str_contains($sql, 'termmeta WHERE') ? $this->termCandidates : $this->candidates;
             }
 
@@ -304,6 +309,43 @@ final class AccessTest extends TestCase
         $this->assertFalse(hwe_access_memberships_visible(true, 20, 7), 'desde el principal, de otra tienda');
         $this->assertTrue(hwe_access_memberships_visible(true, 10, 0));
         $this->assertFalse(hwe_access_memberships_visible(false, 10, 0), 'solo quita');
+    }
+
+    private function restRequest(string $route, array $params = []): object
+    {
+        return new class ($route, $params) {
+            public function __construct(private string $route, private array $params)
+            {
+            }
+
+            public function get_route(): string
+            {
+                return $this->route;
+            }
+
+            public function get_param(string $key)
+            {
+                return $this->params[$key] ?? null;
+            }
+        };
+    }
+
+    public function testRestrictedMediaIsFilteredInTheQueryNotInTheResponse(): void
+    {
+        // `wp/v2/media?_fields=source_url` quita el `id` de la respuesta: el filtro va en la consulta.
+        $this->postMeta[90] = ['_wp_attached_file' => 'hwe-restricted/sur/2026/12/foto-abc.jpg'];
+        $this->postMeta[91] = ['_wp_attached_file' => '2026/12/publica.jpg'];
+        $this->db->attachmentCandidates = [90, 91];
+        $this->bff();
+        $query = $this->postsQuery(['post_type' => 'attachment']);
+        hwe_access_filter_attachments($query);
+        $this->assertSame([90], $query->query_vars['post__not_in']);
+        $include = $this->postsQuery(['post_type' => 'attachment', 'post__in' => [90, 91]]);
+        hwe_access_filter_attachments($include);
+        $this->assertSame([91], $include->query_vars['post__in'], 'include no anula la ocultación');
+
+        $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest('/wp/v2/media/90')));
+        $this->assertNull(hwe_access_guard(null, null, $this->restRequest('/wp/v2/media/91')));
     }
 
     public function testSingleReadsGraphqlAndCart(): void
