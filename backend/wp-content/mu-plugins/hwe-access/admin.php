@@ -74,6 +74,19 @@ function hwe_access_admin_handle( array $post ): string {
 	return '';
 }
 
+/** Historial de una solicitud (cada solicitud y decisión, con fecha, autor y motivo). */
+function hwe_access_admin_history_html( int $user_id, string $scope ): string {
+	$items = '';
+	foreach ( hwe_access_history( $user_id, $scope ) as $entry ) {
+		$by     = (int) ( $entry['decided_by'] ?? 0 );
+		$author = $by > 0 && ( $user = get_userdata( $by ) ) ? (string) $user->display_name : ( $by > 0 ? '#' . $by : 'cliente o sistema' );
+		$reason = (string) ( $entry['reason'] ?? '' );
+		$items .= '<li>' . esc_html( (string) ( $entry['created_at'] ?? '' ) ) . ' · ' . esc_html( (string) ( $entry['status'] ?? '' ) )
+			. ' · ' . esc_html( $author ) . ( '' !== $reason ? ' · ' . esc_html( $reason ) : '' ) . '</li>';
+	}
+	return '' === $items ? '' : '<details><summary>Historial</summary><ol>' . $items . '</ol></details>';
+}
+
 function hwe_access_admin_render(): void {
 	$notice = '';
 	if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) && check_admin_referer( 'hwe_access_admin' ) ) {
@@ -99,7 +112,7 @@ function hwe_access_admin_render(): void {
 	foreach ( $rows as $row ) {
 		$user = get_userdata( $row['user_id'] );
 		echo '<tr><td>' . esc_html( $user ? $user->user_email : '#' . $row['user_id'] ) . '</td>';
-		echo '<td>' . esc_html( $row['scope'] ) . '</td><td>' . esc_html( $row['status'] ) . '</td>';
+		echo '<td>' . esc_html( $row['scope'] ) . '</td><td>' . esc_html( $row['status'] ) . hwe_access_admin_history_html( $row['user_id'], $row['scope'] ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		echo '<td>' . esc_html( (string) wp_json_encode( $row['data'] ) ) . '</td><td>' . esc_html( $row['updated_at'] ) . '</td><td>';
 		if ( current_user_can( 'edit_users' ) ) {
 			echo '<form method="post">';

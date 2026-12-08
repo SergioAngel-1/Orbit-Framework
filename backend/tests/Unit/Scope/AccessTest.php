@@ -589,6 +589,22 @@ final class AccessTest extends TestCase
         $this->assertEqualsCanonicalizing([5, 6], hwe_access_restricted_term_tree());
     }
 
+    public function testThePanelShowsTheHistoryOfARequest(): void
+    {
+        Functions\when('esc_html')->returnArg();
+        Functions\when('get_userdata')->alias(static fn (int $id) => 3 === $id ? (object) ['display_name' => 'Equipo'] : false);
+        $this->db->log = [
+            ['table' => 'wp_hwe_access_grant_log', 'id' => 1, 'user_id' => 7, 'scope' => 'sur', 'status' => 'pending', 'reason' => '', 'decided_by' => 0, 'created_at' => '2026-12-01 10:00:00'],
+            ['table' => 'wp_hwe_access_grant_log', 'id' => 2, 'user_id' => 7, 'scope' => 'sur', 'status' => 'revoked', 'reason' => 'Incumplió', 'decided_by' => 3, 'created_at' => '2026-12-02 11:00:00'],
+        ];
+        $html = hwe_access_admin_history_html(7, 'sur');
+        $this->assertStringContainsString('2026-12-01 10:00:00', $html);
+        $this->assertStringContainsString('revoked', $html);
+        $this->assertStringContainsString('Incumplió', $html);
+        $this->assertStringContainsString('Equipo', $html);
+        $this->assertLessThan(strpos($html, 'revoked'), strpos($html, 'pending'), 'en orden');
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');
