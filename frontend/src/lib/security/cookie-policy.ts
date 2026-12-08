@@ -94,11 +94,34 @@ export function cookieOptionsFor(
   return base;
 }
 
+/** Sufijo del nombre de las cookies de sesión COMPARTIDAS por el dominio padre. */
+export const SHARED_SESSION_SUFFIX = "_sh";
+
 /**
- * Nombre de una cookie de SESIÓN en esta clase de host. En un host cerrado y en
- * producción (cookies seguras), con el prefijo `__Host-`; en el resto, el de siempre.
+ * Nombre de una cookie de SESIÓN en esta clase de host. Cada modo tiene su nombre, para que
+ * dos variantes nunca convivan con el mismo (el navegador mandaría las dos y el servidor no
+ * sabría cuál vale; y Next guarda una sola cookie por nombre en cada respuesta):
+ *   - host cerrado (en producción): `__Host-<base>` (solo del host y segura);
+ *   - sesión compartida por `COOKIE_DOMAIN`: `<base>_sh`;
+ *   - por host, o sin tiendas por host: `<base>`, como siempre.
  */
 export function sessionCookieName(
+  base: string,
+  hostClass: CookieHostClass,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  if (!hostMapOn(env)) return base;
+  if (hostClass === "closed") {
+    return env.NODE_ENV === "production" ? `__Host-${base}` : base;
+  }
+  return sessionSharedOn(hostClass, env) ? `${base}${SHARED_SESSION_SUFFIX}` : base;
+}
+
+/**
+ * Nombre de una cookie del DISPOSITIVO (carrito, CSRF, consentimiento, pedido de invitado): en
+ * un host cerrado y en producción, `__Host-<base>`; en el resto, el de siempre.
+ */
+export function deviceCookieName(
   base: string,
   hostClass: CookieHostClass,
   env: Record<string, string | undefined> = process.env,
@@ -109,41 +132,22 @@ export function sessionCookieName(
 }
 
 /**
- * Migración a la sesión compartida («borrado doble»). Una cookie de sesión vive con
- * dominio (compartida) o sin él (del host); si conviven las dos con el mismo nombre, el
- * navegador manda ambas y el servidor no sabe cuál vale. Devuelve las cabeceras
- * `Set-Cookie` que expiran la variante que NO se usa en este host (sin dominio si la
- * sesión es compartida; con el dominio de `COOKIE_DOMAIN` si no lo es). Hay que
- * añadirlas con `headers.append` (el almacén de cookies de Next guarda una por nombre).
- * Sin mapa o sin `COOKIE_DOMAIN` no hay nada que migrar: lista vacía.
+ * Migración a la sesión compartida: con ella encendida, la cookie de sesión de siempre
+ * (`<base>`, solo del host) queda obsoleta. Devuelve las que hay que expirar en este host, con
+ * NOMBRE DISTINTO del vigente, así que caben en la misma respuesta. Sin sesión compartida, nada.
  */
-export function staleSessionVariantHeaders(
-  names: readonly string[],
+export function staleSessionCookies(
+  bases: readonly string[],
   hostClass: CookieHostClass,
   env: Record<string, string | undefined> = process.env,
-): string[] {
-  const domain = (env.COOKIE_DOMAIN || "").trim();
-  if (!hostMapOn(env) || !domain || hostClass === "closed") return [];
-  const shared = sessionSharedOn(hostClass, env);
-  const secure = env.NODE_ENV === "production" ? "; Secure" : "";
-  return names.map(
-    (name) =>
-      `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax${secure}` +
-      (shared ? "" : `; Domain=${domain}`),
-  );
-}
-
-/** Expira todas las variantes de una cookie de sesión (con y sin dominio). */
-export function expireAllSessionVariantHeaders(
-  names: readonly string[],
-  env: Record<string, string | undefined> = process.env,
-): string[] {
-  const domain = (env.COOKIE_DOMAIN || "").trim();
-  if (!hostMapOn(env) || !domain) return [];
-  const secure = env.NODE_ENV === "production" ? "; Secure" : "";
-  const base = `=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax${secure}`;
-  return names.flatMap((name) => [
-    `${name}${base}`,
-    `${name}${base}; Domain=${domain}`,
-  ]);
+): { name: string; options: CookieOptions }[] {
+  if (!sessionSharedOn(hostClass, env)) return [];
+  const options: CookieOptions = {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  };
+  return bases.map((name) => ({ name, options }));
 }

@@ -1,10 +1,6 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
 import {
-  authCookieName,
-  refreshCookieName,
-  sessionCookieNames,
-} from "@/lib/auth/cookie-names";
-import {
-  appendSessionMigration,
+  expireStaleSessionCookies,
   sessionCookieOptions,
   refreshCookieOptions,
   expiredCookieOptions,
@@ -375,11 +371,7 @@ async function handlePost(request: Request) {
     // (módulo `consent-log`; en `after()`, no retrasa la respuesta).
     await linkConsentReceipt(request, user.databaseId);
 
-    return appendSessionMigration(
-      NextResponse.json({ user }, { status: 201 }),
-      sessionCookieNames(),
-      "set",
-    );
+    return expireStaleSessionCookies(NextResponse.json({ user }, { status: 201 }));
   } catch {
     await attribution;
     logger.warn(

@@ -1,13 +1,14 @@
 import "server-only";
 import {
   cookieOptionsFor,
-  expireAllSessionVariantHeaders,
-  staleSessionVariantHeaders,
+  staleSessionCookies,
   type CookieHostClass,
   type CookieKind,
   type CookieOptions,
 } from "./cookie-policy";
 import { currentCookieHostClass } from "@/lib/hosts/cookie-host";
+import type { NextResponse } from "next/server";
+import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
 
 // ============================================================================
 //  Opciones centralizadas para las cookies de la aplicación.
@@ -93,20 +94,17 @@ export function consentReceiptCookieOptions(maxAgeSeconds: number): CookieOption
 }
 
 /**
- * Migración a la sesión compartida («borrado doble»): añade a `response` las cabeceras
- * que expiran la variante de las cookies de sesión que no se usa en este host (`set`,
- * tras dejar la sesión) o las dos variantes (`clear`, al cerrarla). Sin mapa de hosts o
- * sin `COOKIE_DOMAIN`, no añade nada.
+ * Migración a la sesión compartida: expira en `response` las cookies de sesión obsoletas en
+ * este host (con la sesión compartida encendida, las de siempre, solo del host). Tienen OTRO
+ * nombre que las vigentes (`sessionCookieName`), así que conviven en la misma respuesta con las
+ * que deja `cookies().set` (Next guarda una cookie por nombre). Sin sesión compartida, nada.
  */
-export function appendSessionMigration<R extends Response>(
-  response: R,
-  names: readonly string[],
-  mode: "set" | "clear",
-): R {
-  const lines =
-    mode === "set"
-      ? staleSessionVariantHeaders(names, hostClass())
-      : expireAllSessionVariantHeaders(names);
-  for (const line of lines) response.headers.append("Set-Cookie", line);
+export function expireStaleSessionCookies<R extends NextResponse>(response: R): R {
+  for (const { name, options } of staleSessionCookies(
+    [AUTH_COOKIE, REFRESH_COOKIE],
+    hostClass(),
+  )) {
+    response.cookies.set(name, "", options);
+  }
   return response;
 }

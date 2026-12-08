@@ -1,10 +1,6 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
 import {
-  authCookieName,
-  refreshCookieName,
-  sessionCookieNames,
-} from "@/lib/auth/cookie-names";
-import {
-  appendSessionMigration,
+  expireStaleSessionCookies,
   sessionCookieOptions,
   refreshCookieOptions,
 } from "@/lib/security/cookies";
@@ -219,11 +215,7 @@ async function handlePost(request: Request) {
     await linkConsentReceipt(request, ephemeral.userId);
 
     logger.info({ event: "2fa.verify_login.success", userId: ephemeral.userId });
-    return appendSessionMigration(
-      NextResponse.json({ ok: true }, { status: 200 }),
-      sessionCookieNames(),
-      "set",
-    );
+    return expireStaleSessionCookies(NextResponse.json({ ok: true }, { status: 200 }));
   } catch (error) {
     logger.error({
       event: "2fa.verify_login.error",

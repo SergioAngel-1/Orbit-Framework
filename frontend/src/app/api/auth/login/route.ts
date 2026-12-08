@@ -1,10 +1,6 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
 import {
-  authCookieName,
-  refreshCookieName,
-  sessionCookieNames,
-} from "@/lib/auth/cookie-names";
-import {
-  appendSessionMigration,
+  expireStaleSessionCookies,
   sessionCookieOptions,
   refreshCookieOptions,
 } from "@/lib/security/cookies";
@@ -189,9 +185,5 @@ async function handlePost(request: Request) {
   await linkConsentReceipt(request, user.databaseId);
 
   logger.info({ event: "auth.login.success", userId: user.id }, "Login exitoso");
-  return appendSessionMigration(
-    NextResponse.json({ user }, { status: 200 }),
-    sessionCookieNames(),
-    "set",
-  );
+  return expireStaleSessionCookies(NextResponse.json({ user }, { status: 200 }));
 }

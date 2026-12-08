@@ -25,7 +25,7 @@ import { REF_COOKIE, refCookieOptions } from "@/lib/loyalty/ref-cookie";
 import {
   cookieOptionsFor,
   sessionCookieName,
-  staleSessionVariantHeaders,
+  staleSessionCookies,
   type CookieHostClass,
 } from "@/lib/security/cookie-policy";
 import { resolveHost, type HostResolution } from "@/lib/hosts/map";
@@ -358,10 +358,13 @@ function applySessionCookies(
       ...options,
       maxAge: maxAgeFromToken(ops.setAuth),
     });
-    // Sesión compartida por el dominio padre: retira la variante que ya no se usa en
-    // este host para que no convivan dos cookies con el mismo nombre.
-    for (const line of staleSessionVariantHeaders([names.auth], names.hostClass)) {
-      response.headers.append("Set-Cookie", line);
+    // Sesión compartida por el dominio padre: la cookie de siempre (solo del host) queda
+    // obsoleta. Tiene otro nombre que la vigente, así que se expira sin pisarla.
+    for (const { name, options: stale } of staleSessionCookies(
+      [AUTH_COOKIE],
+      names.hostClass,
+    )) {
+      response.cookies.set(name, "", stale);
     }
   }
   // Retirar el acceso es expirarlo con la misma política con la que se deja: un

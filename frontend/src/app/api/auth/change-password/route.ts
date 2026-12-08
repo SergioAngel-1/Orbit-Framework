@@ -1,10 +1,6 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
 import {
-  authCookieName,
-  refreshCookieName,
-  sessionCookieNames,
-} from "@/lib/auth/cookie-names";
-import {
-  appendSessionMigration,
+  expireStaleSessionCookies,
   sessionCookieOptions,
   refreshCookieOptions,
 } from "@/lib/security/cookies";
@@ -200,9 +196,7 @@ async function handlePost(request: Request) {
     otherSessionsRevoked,
     sessionKept,
   });
-  return appendSessionMigration(
+  return expireStaleSessionCookies(
     NextResponse.json({ ok: true, otherSessionsRevoked, sessionKept }, { status: 200 }),
-    sessionCookieNames(),
-    "set",
   );
 }

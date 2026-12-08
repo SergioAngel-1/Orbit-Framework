@@ -1,10 +1,6 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
 import {
-  authCookieName,
-  refreshCookieName,
-  sessionCookieNames,
-} from "@/lib/auth/cookie-names";
-import {
-  appendSessionMigration,
+  expireStaleSessionCookies,
   sessionCookieOptions,
   expiredCookieOptions,
 } from "@/lib/security/cookies";
@@ -54,10 +50,8 @@ async function handlePost(request: Request) {
     // Refresh inválido/revocado: limpiamos cookies para forzar re-login.
     store.set(authCookieName(), "", expiredCookieOptions("/", "session"));
     store.set(refreshCookieName(), "", expiredCookieOptions("/", "session"));
-    return appendSessionMigration(
+    return expireStaleSessionCookies(
       NextResponse.json({ error: "Sesión expirada." }, { status: 401 }),
-      sessionCookieNames(),
-      "clear",
     );
   }
 
@@ -77,9 +71,5 @@ async function handlePost(request: Request) {
   );
 
   logger.info({ event: "auth.refresh.success" }, "Token refrescado correctamente");
-  return appendSessionMigration(
-    NextResponse.json({ ok: true }, { status: 200 }),
-    [authCookieName()],
-    "set",
-  );
+  return expireStaleSessionCookies(NextResponse.json({ ok: true }, { status: 200 }));
 }

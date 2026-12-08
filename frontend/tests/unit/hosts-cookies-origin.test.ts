@@ -1,13 +1,11 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
 import { NextRequest } from "next/server";
 import {
   cookieOptionsFor,
-  expireAllSessionVariantHeaders,
+  deviceCookieName,
   sessionCookieName,
-  staleSessionVariantHeaders,
+  staleSessionCookies,
 } from "@/lib/security/cookie-policy";
 import { allowedOriginFor } from "@/lib/security/origin-policy";
 
@@ -54,30 +52,19 @@ describe("política de cookies", () => {
   it("con mapa y sin COOKIE_DOMAIN (la v1 por defecto): ninguna cookie lleva dominio", () => {
     const env = { HWE_HOSTS: MAP };
     expect(cookieOptionsFor("session", "store", env).domain).toBeUndefined();
-    expect(staleSessionVariantHeaders(["hwe_at"], "store", env)).toEqual([]);
+    expect(sessionCookieName("hwe_at", "store", env)).toBe("hwe_at");
+    expect(staleSessionCookies(["hwe_at"], "store", env)).toEqual([]);
   });
 
-  it("en un host cerrado las cookies de sesión llevan el prefijo __Host-", () => {
+  it("cada modo de sesión tiene su nombre (nunca dos variantes con el mismo)", () => {
     expect(sessionCookieName("hwe_at", "closed", SHARED)).toBe("__Host-hwe_at");
-    expect(sessionCookieName("hwe_at", "store", SHARED)).toBe("hwe_at");
-    expect(sessionCookieName("hwe_at", "closed", { NODE_ENV: "production" })).toBe(
+    expect(sessionCookieName("hwe_at", "store", SHARED)).toBe("hwe_at_sh");
+    expect(sessionCookieName("hwe_at", "main", SHARED)).toBe("hwe_at_sh");
+    expect(sessionCookieName("hwe_at", "store", { NODE_ENV: "production" })).toBe(
       "hwe_at",
     );
-  });
-
-  it("borrado doble: expira la variante que no se usa, o las dos al cerrar", () => {
-    const stale = staleSessionVariantHeaders(["hwe_at"], "store", SHARED);
-    expect(stale).toHaveLength(1);
-    expect(stale[0]).toMatch(/^hwe_at=;.*Max-Age=0/);
-    expect(stale[0]).not.toMatch(/Domain=/);
-    const both = expireAllSessionVariantHeaders(["hwe_at"], SHARED);
-    expect(both).toHaveLength(2);
-    expect(both.filter((line) => /Domain=\.tienda\.example/.test(line))).toHaveLength(
-      1,
-    );
-    expect(expireAllSessionVariantHeaders(["hwe_at"], { COOKIE_DOMAIN: ".x" })).toEqual(
-      [],
-    );
+    expect(deviceCookieName("hwe_cart", "closed", SHARED)).toBe("__Host-hwe_cart");
+    expect(deviceCookieName("hwe_cart", "store", SHARED)).toBe("hwe_cart");
   });
 });
 
@@ -141,7 +128,7 @@ describe("sesión en el proxy con tiendas por host", () => {
     expect(set.some((line) => line.startsWith("hwe_at="))).toBe(false);
   });
 
-  it("en una tienda con sesión compartida, la renovación deja la del dominio y expira la del host", async () => {
+  it("sesión compartida: la renovación deja la compartida y expira la de siempre, aunque luego se dejen más cookies", async () => {
     for (const [key, value] of Object.entries(SHARED)) vi.stubEnv(key, value);
     const fresh = await token(300);
     vi.stubGlobal(
@@ -153,46 +140,90 @@ describe("sesión en el proxy con tiendas por host", () => {
           ),
       ),
     );
+    // Principal con `?ref=`: el proxy deja DESPUÉS la cookie de referido.
     const res = await proxyGet(
-      "https://norte.tienda.example/",
-      `hwe_at=${await token(-60)}; hwe_rt=refresco`,
+      "https://tienda.example/?ref=ABCD2345",
+      `hwe_at_sh=${await token(-60)}; hwe_rt_sh=refresco`,
     );
-    const auth = res.headers
-      .getSetCookie()
-      .filter((line) => line.startsWith("hwe_at="));
-    expect(auth).toHaveLength(2);
-    expect(auth.filter((line) => /domain=\.?tienda\.example/i.test(line))).toHaveLength(
-      1,
+    const lines = res.headers.getSetCookie();
+    expect(lines.find((l) => l.startsWith("hwe_at_sh="))).toMatch(
+      new RegExp(`^hwe_at_sh=${fresh}.*domain=\\.?tienda\\.example`, "i"),
     );
-    expect(auth.some((line) => /^hwe_at=;/.test(line) && !/domain=/i.test(line))).toBe(
-      true,
-    );
+    const stale = lines.find((l) => l.startsWith("hwe_at="));
+    expect(stale).toMatch(/^hwe_at=;/);
+    expect(stale).not.toMatch(/domain=/i);
+    expect(lines.some((l) => l.startsWith("hwe_ref=ABCD2345"))).toBe(true);
   });
 });
 
-describe("rutas de auth con borrado doble", () => {
-  const ROUTES = {
-    login: "set",
-    register: "set",
-    "verify-2fa": "set",
-    "change-password": "set",
-    refresh: "set",
-    logout: "clear",
-    "logout-all": "clear",
-  } as const;
+describe("migración a la sesión compartida con la fusión real de Next", () => {
+  // Next fusiona `cookies().set` con las cabeceras de la respuesta guardando UNA cookie por
+  // nombre: el borrado de la variante obsoleta solo sobrevive si se llama distinto.
+  async function routeResponse(
+    scope: string,
+    route: (mutable: {
+      set: (n: string, v: string, o: object) => void;
+    }) => Promise<void>,
+  ): Promise<string[]> {
+    const { RequestCookies } = await import("next/dist/compiled/@edge-runtime/cookies");
+    const { MutableRequestCookiesAdapter, appendMutableCookies } =
+      await import("next/dist/server/web/spec-extension/adapters/request-cookies.js");
+    const { NextResponse } = await import("next/server");
+    const { runWithScope } = await import("@/lib/hosts/scope-context");
+    const { expireStaleSessionCookies } = await import("@/lib/security/cookies");
+    const mutable = MutableRequestCookiesAdapter.wrap(
+      new RequestCookies(new Headers()),
+    );
+    const res = await runWithScope(scope, async () => {
+      await route(mutable);
+      return expireStaleSessionCookies(NextResponse.json({ ok: true }));
+    });
+    appendMutableCookies(res.headers, mutable);
+    return res.headers.getSetCookie();
+  }
 
-  it.each(Object.entries(ROUTES))(
-    "%s añade la migración de la sesión (%s)",
-    (route, mode) => {
-      const source = readFileSync(
-        join(process.cwd(), "src/app/api/auth", route, "route.ts"),
-        "utf8",
-      );
-      expect(source).toMatch(
-        new RegExp(`appendSessionMigration\\([\\s\\S]*?"${mode}"`),
-      );
-    },
-  );
+  it("login: deja la sesión compartida y expira la de siempre (solo del host)", async () => {
+    for (const [key, value] of Object.entries(SHARED)) vi.stubEnv(key, value);
+    const { authCookieName, refreshCookieName } =
+      await import("@/lib/auth/cookie-names");
+    const { sessionCookieOptions, refreshCookieOptions } =
+      await import("@/lib/security/cookies");
+    const lines = await routeResponse("norte", async (mutable) => {
+      mutable.set(authCookieName(), "JWT_NUEVO", sessionCookieOptions(300));
+      mutable.set(refreshCookieName(), "RT_NUEVO", refreshCookieOptions(999));
+    });
+    const auth = lines.find((l) => l.startsWith("hwe_at_sh="));
+    expect(auth).toMatch(/^hwe_at_sh=JWT_NUEVO;.*Domain=\.?tienda\.example/i);
+    expect(lines.find((l) => l.startsWith("hwe_rt_sh="))).toMatch(/RT_NUEVO/);
+    const stale = lines.find((l) => l.startsWith("hwe_at="));
+    expect(stale).toMatch(/^hwe_at=;/);
+    expect(stale).not.toMatch(/domain=/i);
+  });
+
+  it("logout: expira la compartida (con dominio) y la de siempre (sin dominio)", async () => {
+    for (const [key, value] of Object.entries(SHARED)) vi.stubEnv(key, value);
+    const { authCookieName } = await import("@/lib/auth/cookie-names");
+    const { expiredCookieOptions } = await import("@/lib/security/cookies");
+    const lines = await routeResponse("norte", async (mutable) => {
+      mutable.set(authCookieName(), "", expiredCookieOptions("/", "session"));
+    });
+    expect(lines.find((l) => l.startsWith("hwe_at_sh="))).toMatch(
+      /^hwe_at_sh=;.*Domain=/i,
+    );
+    expect(lines.find((l) => l.startsWith("hwe_at="))).toMatch(/^hwe_at=;/);
+  });
+
+  it("sin sesión compartida, una sola cookie de acceso, la de siempre", async () => {
+    vi.stubEnv("HWE_HOSTS", MAP);
+    const { authCookieName } = await import("@/lib/auth/cookie-names");
+    const { sessionCookieOptions } = await import("@/lib/security/cookies");
+    const lines = await routeResponse("norte", async (mutable) => {
+      mutable.set(authCookieName(), "JWT", sessionCookieOptions(300));
+    });
+    expect(lines.filter((l) => l.startsWith("hwe_at"))).toEqual([
+      expect.stringMatching(/^hwe_at=JWT;/),
+    ]);
+  });
 });
 
 describe("orígenes permitidos", () => {

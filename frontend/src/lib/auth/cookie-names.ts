@@ -29,8 +29,3 @@ export function refreshCookieName(): string {
 export async function requestAuthCookieName(): Promise<string> {
   return sessionCookieName(AUTH_COOKIE, await requestCookieHostClass());
 }
-
-/** Acceso y refresco, para la migración a la sesión compartida (`appendSessionMigration`). */
-export function sessionCookieNames(): string[] {
-  return [authCookieName(), refreshCookieName()];
-}

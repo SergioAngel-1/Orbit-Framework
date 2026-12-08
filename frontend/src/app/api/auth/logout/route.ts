@@ -1,9 +1,8 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
 import {
-  authCookieName,
-  refreshCookieName,
-  sessionCookieNames,
-} from "@/lib/auth/cookie-names";
-import { appendSessionMigration, expiredCookieOptions } from "@/lib/security/cookies";
+  expireStaleSessionCookies,
+  expiredCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { guardMutation } from "@/lib/api/guard";
@@ -40,9 +39,5 @@ async function handlePost(request: Request) {
 
   logger.info({ event: "auth.logout" }, "Sesión cerrada correctamente");
 
-  return appendSessionMigration(
-    NextResponse.json({ ok: true }, { status: 200 }),
-    sessionCookieNames(),
-    "clear",
-  );
+  return expireStaleSessionCookies(NextResponse.json({ ok: true }, { status: 200 }));
 }
