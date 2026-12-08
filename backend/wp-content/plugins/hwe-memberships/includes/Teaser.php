@@ -297,8 +297,9 @@ final class HWE_Memberships_Teaser {
 			return $response;
 		}
 
+		// Como WordPress (`@^…$@i`): sin distinguir mayúsculas y sin un salto de línea final.
 		$route = is_object( $request ) && method_exists( $request, 'get_route' )
-			? (string) $request->get_route()
+			? strtolower( trim( (string) $request->get_route() ) )
 			: '';
 		if ( '' === $route || ! self::isStoreRoute( $route ) ) {
 			return $response;
@@ -668,13 +669,13 @@ final class HWE_Memberships_Teaser {
 		// agregados cuelgan del mismo prefijo, pero sus `id` no son de producto.
 		return self::isCartRoute( $route )
 			|| 1 === preg_match(
-				'#^/wc/store/v1/products(?:/(?!(?:attributes|categories|tags|brands|reviews|collection-data)(?:/|$))[^/]+)?/?$#',
+				'#^/wc/store/v1/products(?:/(?!(?:attributes|categories|tags|brands|reviews|collection-data)(?:/|$))[^/]+)?/?$#i',
 				$route
 			);
 	}
 
 	private static function isCartRoute( string $route ): bool {
-		return 1 === preg_match( '#^/wc/store/v1/cart(?:/|$)#', $route );
+		return 1 === preg_match( '#^/wc/store/v1/cart(?:/|$)#i', $route );
 	}
 
 	/** Registra un aviso una sola vez por petición. */

@@ -316,6 +316,17 @@ final class TeaserTest extends TestCase
         $this->assertSame($item, \HWE_Memberships_Teaser::trimCartItem($item, self::USER), 'Con el nivel, la línea completa.');
     }
 
+    public function testTheRestResponseFilterIgnoresTheCaseAndATrailingNewlineOfTheRoute(): void
+    {
+        // WordPress empareja las rutas REST con `@^…$@i`: otra capitalización o un salto de línea
+        // final llegan al mismo controlador.
+        foreach (['/WC/Store/v1/Products/501', "/wc/store/v1/products/501\n"] as $route) {
+            $single = new \WP_REST_Response($this->storeProduct(self::PRODUCT));
+            \HWE_Memberships_Teaser::filterRestResponse($single, [], new \WP_REST_Request([], [], $route));
+            $this->assertArrayNotHasKey('description', $single->get_data(), $route);
+        }
+    }
+
     public function testTheRestResponseFilterOnlyTouchesStoreProductAndCartRoutes(): void
     {
         $request = new \WP_REST_Request([], [], '/wc/store/v1/products');
