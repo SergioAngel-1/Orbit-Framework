@@ -33,3 +33,33 @@ describe("authEmailUrl", () => {
     );
   });
 });
+
+describe("enlaces de correo con tiendas por host", () => {
+  const MAP = JSON.stringify({
+    main: ["tienda.example"],
+    scopes: { norte: { hosts: ["norte.tienda.example"], class: "store" } },
+  });
+
+  it("con el mapa, el enlace lleva el origen de la tienda de la petición", async () => {
+    vi.stubEnv("HWE_HOSTS", MAP);
+    vi.stubEnv("ALLOWED_ORIGIN", "https://tienda.example");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://tienda.example");
+    const { runWithScope } = await import("@/lib/hosts/scope-context");
+    expect(runWithScope("norte", () => authEmailUrl("/reset-password", "es"))).toBe(
+      "https://norte.tienda.example/reset-password",
+    );
+    expect(runWithScope(null, () => authEmailUrl("/reset-password", "es"))).toBe(
+      "https://tienda.example/reset-password",
+    );
+    vi.unstubAllEnvs();
+  });
+
+  it("sin el mapa, el de siempre aunque haya ámbito", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://tienda.example");
+    const { runWithScope } = await import("@/lib/hosts/scope-context");
+    expect(runWithScope("norte", () => authEmailUrl("/reset-password", "es"))).toBe(
+      "https://tienda.example/reset-password",
+    );
+    vi.unstubAllEnvs();
+  });
+});

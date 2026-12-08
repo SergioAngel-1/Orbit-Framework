@@ -32,7 +32,8 @@ function hwe_email_frontend_base(): string {
 	if ( '' === $base ) {
 		$base = (string) home_url();
 	}
-	return rtrim( $base, '/' );
+	// Tiendas por host: la base del frontend de la tienda del correo (filtro de la instancia).
+	return rtrim( hwe_email_scoped_value( 'hwe_email_frontend_base', $base, hwe_email_scope() ), '/' );
 }
 
 /**

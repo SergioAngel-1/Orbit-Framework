@@ -54,6 +54,13 @@ function hwe_email_schema_default( array $path ): string {
  */
 function hwe_email_color( string $name ): string {
 	$value = hwe_email_setting( array( 'design', 'colors', $name ) );
+	$scope = hwe_email_scope();
+	if ( '' !== $scope ) {
+		$scoped = hwe_email_scoped_value( 'hwe_email_color', $value, $scope, $name );
+		if ( preg_match( '/^#[0-9a-fA-F]{6}$/', $scoped ) ) {
+			return $scoped;
+		}
+	}
 	if ( preg_match( '/^#[0-9a-fA-F]{6}$/', $value ) ) {
 		return $value;
 	}
@@ -100,11 +107,19 @@ function hwe_email_heading_font_fallback(): string {
 }
 
 function hwe_email_brand_name(): string {
-	return hwe_email_setting( array( 'brand', 'name' ), (string) get_bloginfo( 'name' ) );
+	$name = hwe_email_setting( array( 'brand', 'name' ), (string) get_bloginfo( 'name' ) );
+	return hwe_email_scoped_value( 'hwe_email_brand_name', $name, hwe_email_scope() );
 }
 
 /** Logo del correo (`brand.email_logo`, si no `brand.logo`) como URL absoluta. */
 function hwe_email_logo_url(): string {
+	$scope = hwe_email_scope();
+	if ( '' !== $scope ) {
+		$scoped = hwe_email_scoped_value( 'hwe_email_logo_url', '', $scope );
+		if ( '' !== $scoped ) {
+			return $scoped;
+		}
+	}
 	$url = hwe_email_setting( array( 'brand', 'email_logo' ) );
 	if ( '' === $url ) {
 		$url = hwe_email_setting( array( 'brand', 'logo' ) );
