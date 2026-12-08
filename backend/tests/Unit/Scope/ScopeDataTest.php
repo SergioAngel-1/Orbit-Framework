@@ -220,4 +220,12 @@ final class ScopeDataTest extends TestCase
         $this->assertArrayNotHasKey('billing', $request->params, 'la cuenta no recibe la dirección');
         $this->assertSame('Ana', $request->params['first_name']);
     }
+
+    public function testTheOrderResponseCarriesItsScope(): void
+    {
+        $store = hwe_scope_order_response(new \WP_REST_Response(['id' => 5]), $this->order('sur'));
+        $this->assertSame('sur', $store->get_data()['hwe_scope']);
+        $main = hwe_scope_order_response(new \WP_REST_Response(['id' => 6]), $this->order());
+        $this->assertSame('', $main->get_data()['hwe_scope']);
+    }
 }

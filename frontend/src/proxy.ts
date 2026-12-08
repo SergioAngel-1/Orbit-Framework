@@ -30,6 +30,7 @@ import {
 } from "@/lib/security/cookie-policy";
 import { resolveHost, type HostResolution } from "@/lib/hosts/map";
 import { CLOSED_ROBOTS_HEADER } from "@/lib/hosts/indexing";
+import { closedHostCsp } from "@/lib/hosts/closed-csp";
 import {
   allowedOriginFor,
   originMatches,
@@ -446,6 +447,8 @@ function notFound(requestId: string): NextResponse {
 function applyClosedHostHeaders(response: NextResponse): NextResponse {
   response.headers.set("X-Robots-Tag", CLOSED_ROBOTS_HEADER);
   response.headers.set("Referrer-Policy", "no-referrer");
+  // Sin ningún origen de analítica: un script de medición no podría ni cargarse.
+  response.headers.set("Content-Security-Policy", closedHostCsp());
   return response;
 }
 

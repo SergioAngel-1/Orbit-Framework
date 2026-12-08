@@ -75,6 +75,8 @@ import type {
 } from "@/types/woocommerce";
 import { withHostScope } from "@/lib/hosts/route";
 import { currentScope } from "@/lib/hosts/scope-context";
+import { measurementAllowed } from "@/lib/hosts/measurement";
+import { configForScope } from "@/lib/hosts/base-url";
 
 export const dynamic = "force-dynamic";
 
@@ -835,6 +837,9 @@ async function trackingContext(
   orderId: number,
 ): Promise<OrderTrackingContext> {
   if (!tracking) return { consent: false };
+  // Tiendas por host: un ámbito sin medición (siempre uno cerrado) no guarda ningún
+  // contexto de seguimiento en el pedido (ni consentimiento, ni `_fbp`, ni IP).
+  if (!measurementAllowed(currentScope())) return { consent: false };
   const base: OrderTrackingContext = {
     consent: tracking.consent,
     ...(tracking.permissions ? { permissions: tracking.permissions } : {}),
@@ -849,7 +854,12 @@ async function trackingContext(
     fbc: jar.get("_fbc")?.value,
     ip: getClientIp(request),
     userAgent: request.headers.get("user-agent") ?? undefined,
-    sourceUrl: checkoutReturnUrl(config.brand.url, tracking.locale, orderId),
+    // La URL de origen del evento, con el host de la tienda del pedido.
+    sourceUrl: checkoutReturnUrl(
+      configForScope(config, currentScope()).brand.url,
+      tracking.locale,
+      orderId,
+    ),
     // Comprobante del registro de consentimientos (módulo `consent-log`): para
     // comprobar al confirmarse el pago que no se retiró entre medias.
     consentReceipt: jar.get(CONSENT_RECEIPT_COOKIE)?.value,

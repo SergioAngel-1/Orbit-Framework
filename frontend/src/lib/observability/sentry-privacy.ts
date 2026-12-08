@@ -25,6 +25,7 @@
 
 // El tipo del evento es `ErrorEvent` de `@sentry/core` (el `Event` global sería el del
 // DOM, que no es lo que recibe `beforeSend`). `@sentry/nextjs` no reexporta el alias.
+import { resolveHost } from "@/lib/hosts/map";
 import type {
   Breadcrumb,
   ErrorEvent as SentryEvent,
@@ -230,9 +231,38 @@ function scrubFrames(event: AnyEvent): void {
 }
 
 /** Limpieza común a errores y transacciones. */
+/** Marcador que sustituye host y ruta de un host cerrado (tiendas por host). */
+export const CLOSED_HOST_URL = "https://closed-host.invalid/";
+
+/**
+ * Tiendas por host: un evento de un host CERRADO no lleva ni el host ni la ruta (que
+ * nombraría la tienda o sus productos) ni migas de navegación. En el navegador el mapa
+ * no existe (es una variable de servidor) y esto no hace nada: allí el SDK ni se carga en
+ * un host cerrado (`/monitoring` no da DSN y no reenvía nada).
+ */
+function redactClosedHost<T extends AnyEvent>(event: T): void {
+  const url = event.request?.url;
+  if (typeof url !== "string") return;
+  let host: string;
+  try {
+    host = new URL(url).host;
+  } catch {
+    return;
+  }
+  const resolution = resolveHost(host);
+  if (!resolution.known || resolution.scope === null || !("settings" in resolution))
+    return;
+  if (resolution.settings.class !== "closed") return;
+  event.request = { method: event.request?.method, url: CLOSED_HOST_URL };
+  if (typeof event.transaction === "string") event.transaction = "[closed-host]";
+  event.breadcrumbs = [];
+  if (event.tags) delete (event.tags as Record<string, unknown>).url;
+}
+
 function scrubEvent<T extends AnyEvent>(event: T): T {
   // Sin identidad de usuario: ni id, ni correo, ni IP.
   delete event.user;
+  redactClosedHost(event);
   scrubRequest(event);
   scrubFrames(event);
 

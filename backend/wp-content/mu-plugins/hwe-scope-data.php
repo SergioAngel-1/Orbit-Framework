@@ -259,3 +259,26 @@ if ( function_exists( 'add_action' ) ) {
 	add_filter( 'update_user_metadata', 'hwe_scope_block_account_address', 20, 3 );
 	add_filter( 'add_user_metadata', 'hwe_scope_block_account_address', 20, 3 );
 }
+
+/**
+ * Añade `hwe_scope` (el ámbito del pedido, o '' para el principal) a la respuesta REST del
+ * pedido y, con ella, a la carga de sus webhooks: el BFF decide con él si mide la compra y
+ * si avisa fuera. Es de solo lectura (no está en el esquema de escritura).
+ *
+ * @param mixed $response
+ * @param mixed $order
+ * @return mixed
+ */
+function hwe_scope_order_response( $response, $order = null ) {
+	if ( ! is_object( $response ) || ! method_exists( $response, 'get_data' ) ) {
+		return $response;
+	}
+	$data              = $response->get_data();
+	$data['hwe_scope'] = hwe_scope_of_order( $order );
+	$response->set_data( $data );
+	return $response;
+}
+
+if ( function_exists( 'add_filter' ) ) {
+	add_filter( 'woocommerce_rest_prepare_shop_order_object', 'hwe_scope_order_response', 20, 2 );
+}

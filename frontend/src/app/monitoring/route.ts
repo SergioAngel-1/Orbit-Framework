@@ -31,6 +31,8 @@
 //  un envelope puede llevar partes binarias.
 // ============================================================================
 
+import { measurementAllowed } from "@/lib/hosts/measurement";
+import { scopeOfRequest } from "@/lib/hosts/route";
 import { NextResponse } from "next/server";
 import { BodyTooLarge, readBytesBody } from "@/lib/api/body";
 import { getClientIp } from "@/lib/http/request-ip";
@@ -112,6 +114,9 @@ export async function GET(): Promise<NextResponse> {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  // Tiendas por host: desde un ámbito sin medición no se reenvía nada a Sentry.
+  if (!measurementAllowed(scopeOfRequest(request))) return empty(204);
+
   // 1) DSN configurado (entorno o Control Center). Sin él, inerte.
   const expected = parseSentryDsn(await refreshServerSentryDsn());
   if (!expected) return empty(204);

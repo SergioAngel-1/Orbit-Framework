@@ -1,6 +1,7 @@
 import "server-only";
 import { getRedis } from "@/lib/redis/client";
 import { logger } from "@/lib/observability/logger";
+import { measurementAllowed, orderScope } from "@/lib/hosts/measurement";
 
 // ============================================================================
 //  Eventos de pedido de WooCommerce (webhooks order.created / order.updated).
@@ -95,6 +96,16 @@ export async function dispatchOrderEffects(ctx: OrderEffectContext): Promise<voi
   //  duplicamos aquí para evitar correos dobles. Este dispatcher cubre los
   //  efectos OPERATIVOS/integraciones que Woo no hace por sí mismo.
   // -------------------------------------------------------------------------
+
+  // Tiendas por host: los pedidos de un ámbito sin medición (siempre los de clase
+  // cerrada) no se avisan fuera.
+  if (!measurementAllowed(orderScope(ctx.payload))) {
+    logger.info(
+      { event: "order.effects.external_skipped", orderId },
+      "Aviso externo omitido: ámbito sin medición",
+    );
+    return;
+  }
 
   if (event === "order.created") {
     await notifyOps({ kind: "order_created", orderId, status });
