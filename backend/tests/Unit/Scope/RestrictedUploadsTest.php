@@ -103,13 +103,104 @@ final class RestrictedUploadsTest extends TestCase
         $this->assertFileDoesNotExist($base . '/2026/12/foto.jpg', 'la URL pública deja de servirla');
         $this->assertSame($file, $meta[90]['_wp_attachment_metadata']['file']);
         $thumb = $meta[90]['_wp_attachment_metadata']['sizes']['medium']['file'];
-        $this->assertMatchesRegularExpression('#^foto-[0-9a-f]{16}-300x300\.jpg$#', $thumb);
+        $this->assertMatchesRegularExpression('#^foto-300x300-[0-9a-f]{16}\.jpg$#', $thumb);
         $this->assertFileExists($base . '/hwe-restricted/sur/2026/12/' . $thumb);
         $this->assertFileDoesNotExist($base . '/2026/12/foto-300x300.jpg');
 
         // Idempotente: una segunda pasada no la vuelve a mover.
         hwe_access_restrict_product_media(20);
         $this->assertSame($file, $meta[90]['_wp_attached_file']);
+    }
+
+    /** Medios de un producto en un directorio temporal, con su meta en memoria. */
+    private function mediaFixture(array &$meta, array $files): string
+    {
+        $base = sys_get_temp_dir() . '/hwe-restrict-' . bin2hex(random_bytes(4));
+        foreach ($files as $file) {
+            if (!is_dir(dirname($base . '/' . $file))) {
+                mkdir(dirname($base . '/' . $file), 0777, true);
+            }
+            file_put_contents($base . '/' . $file, 'x');
+        }
+        Functions\when('get_post_meta')->alias(static function (int $id, string $k) use (&$meta) {
+            return $meta[$id][$k] ?? '';
+        });
+        Functions\when('update_post_meta')->alias(static function (int $id, string $k, $v) use (&$meta) {
+            $meta[$id][$k] = $v;
+            return true;
+        });
+        Functions\when('wp_get_upload_dir')->justReturn(['basedir' => $base]);
+        Functions\when('get_children')->justReturn([]);
+        return $base;
+    }
+
+    public function testAScaledImageGetsTheSuffixOnEveryFile(): void
+    {
+        // WordPress guarda `foto-scaled.jpg`, el original `foto.jpg` y tamaños `foto-300x200.jpg`.
+        $meta = [
+            20 => ['_hwe_scope' => 'sur', '_thumbnail_id' => '90'],
+            90 => [
+                '_wp_attached_file' => '2026/12/foto-scaled.jpg',
+                '_wp_attachment_metadata' => ['file' => '2026/12/foto-scaled.jpg', 'original_image' => 'foto.jpg', 'sizes' => ['medium' => ['file' => 'foto-300x200.jpg']]],
+            ],
+        ];
+        $base = $this->mediaFixture($meta, ['2026/12/foto-scaled.jpg', '2026/12/foto.jpg', '2026/12/foto-300x200.jpg']);
+        hwe_access_restrict_product_media(20);
+        $m = $meta[90]['_wp_attachment_metadata'];
+        foreach ([basename($m['file']), $m['original_image'], $m['sizes']['medium']['file']] as $name) {
+            $this->assertMatchesRegularExpression('/-[0-9a-f]{16}\.jpg$/', $name, $name);
+            $this->assertFileExists($base . '/hwe-restricted/sur/2026/12/' . $name);
+        }
+        $this->assertSame([], glob($base . '/2026/12/*'), 'nada queda en la carpeta pública');
+    }
+
+    public function testRemovingTheRequirementMovesTheMediaBack(): void
+    {
+        $meta = [
+            20 => ['_thumbnail_id' => '90'],
+            90 => [
+                '_wp_attached_file' => 'hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg',
+                '_wp_attachment_metadata' => ['file' => 'hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', 'sizes' => ['medium' => ['file' => 'foto-300x300-0123456789abcdef.jpg']]],
+            ],
+        ];
+        $base = $this->mediaFixture($meta, ['hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', 'hwe-restricted/sur/2026/12/foto-300x300-0123456789abcdef.jpg']);
+        // El producto 20 ya no tiene ámbito (vuelve al principal): sus medios, a la carpeta pública.
+        hwe_access_restrict_product_media(20);
+        $this->assertSame('2026/12/foto-0123456789abcdef.jpg', $meta[90]['_wp_attached_file']);
+        $this->assertFileExists($base . '/2026/12/foto-0123456789abcdef.jpg');
+        $this->assertFileExists($base . '/2026/12/foto-300x300-0123456789abcdef.jpg');
+        $this->assertFileDoesNotExist($base . '/hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg');
+    }
+
+    public function testAssigningCategoriesToAProductSyncsItsMedia(): void
+    {
+        // Producto nuevo por el CRUD de Woo o asignación en bloque: `set_object_terms`.
+        $meta = [
+            20 => ['_hwe_scope' => 'sur', '_thumbnail_id' => '90'],
+            90 => ['_wp_attached_file' => '2026/12/foto.jpg', '_wp_attachment_metadata' => ['file' => '2026/12/foto.jpg']],
+        ];
+        $base = $this->mediaFixture($meta, ['2026/12/foto.jpg']);
+        hwe_access_restrict_on_terms(20, [5], [5], 'product_cat');
+        $this->assertStringStartsWith('hwe-restricted/sur/', $meta[90]['_wp_attached_file']);
+        $this->assertFileDoesNotExist($base . '/2026/12/foto.jpg');
+    }
+
+    public function testRemovingTheRequirementOfACategoryOrAStoreSyncsItsProducts(): void
+    {
+        $meta = [
+            20 => ['_thumbnail_id' => '90'],
+            90 => ['_wp_attached_file' => 'hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', '_wp_attachment_metadata' => []],
+        ];
+        $base = $this->mediaFixture($meta, ['hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg']);
+        Functions\when('get_posts')->justReturn([20]);
+        hwe_access_restrict_on_term_meta(1, 5, '_hwe_access', '');
+        $this->assertSame('2026/12/foto-0123456789abcdef.jpg', $meta[90]['_wp_attached_file'], 'categoría sin requisito');
+        $this->assertFileExists($base . '/2026/12/foto-0123456789abcdef.jpg');
+
+        $meta[90]['_wp_attached_file'] = '2026/12/foto-0123456789abcdef.jpg';
+        $meta[20]['_hwe_scope'] = 'sur';
+        hwe_access_restrict_on_scope_saved('sur', ['requirement' => 'grant']);
+        $this->assertStringStartsWith('hwe-restricted/sur/', $meta[90]['_wp_attached_file'], 'tienda con requisito');
     }
 
     public function testTheRestrictedUrlPointsToTheStoreHost(): void
