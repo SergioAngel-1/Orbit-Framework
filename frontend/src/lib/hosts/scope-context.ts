@@ -1,5 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { hostMapFromEnv } from "./map";
 
 // ============================================================================
 //  Ámbito de la petición en curso (AsyncLocalStorage).
@@ -37,11 +38,33 @@ export function currentScope(): string | null {
 /** Cabecera con la que el BFF le dice a WordPress el ámbito. */
 export const SCOPE_HEADER = "X-HWE-Scope";
 
-/** Cabeceras de ámbito para una llamada a WordPress (vacías en el principal). */
+/**
+ * Cabecera con la que el BFF pide a WordPress AISLAR los datos de compra por ámbito
+ * (pedidos de la cuenta). Va solo en las peticiones de un cliente (Route Handlers con
+ * `withHostScope`, páginas con `runWithScope`) y solo con tiendas por host; los webhooks
+ * y las tareas de servidor no la mandan y ven todos los pedidos.
+ */
+export const SCOPE_ISOLATION_HEADER = "X-HWE-Scope-Isolation";
+
+/** Cabeceras de ámbito para una llamada a WordPress (vacías sin tiendas por host). */
 export function scopeHeaders(
   scope: string | null = currentScope(),
 ): Record<string, string> {
-  return scope ? { [SCOPE_HEADER]: scope } : {};
+  const headers: Record<string, string> = scope ? { [SCOPE_HEADER]: scope } : {};
+  if (hasScopeContext() && hostMapFromEnv().enabled)
+    headers[SCOPE_ISOLATION_HEADER] = "1";
+  return headers;
+}
+
+/**
+ * Clave de un meta del cliente por ámbito (favoritos, libreta de direcciones): la de
+ * siempre en el principal y `<clave>__<ámbito>` en una tienda.
+ */
+export function scopedMetaKey(
+  key: string,
+  scope: string | null = currentScope(),
+): string {
+  return scope ? `${key}__${scope}` : key;
 }
 
 /** ¿Se fijó un ámbito para esta ejecución (`runWithScope`)? */

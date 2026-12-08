@@ -18,6 +18,7 @@ import { getClientIp } from "@/lib/http/request-ip";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart } from "@/types/woocommerce";
 import { withHostScope } from "@/lib/hosts/route";
+import { currentScope } from "@/lib/hosts/scope-context";
 
 export const dynamic = "force-dynamic";
 
@@ -75,13 +76,21 @@ async function handleGet(request: Request) {
   }
 
   try {
-    const { cartToken: token, authToken, userId } = await getCartRequestAuth();
+    const {
+      cartToken: token,
+      authToken,
+      userId,
+    } = await getCartRequestAuth({
+      createScopedToken: false,
+    });
     // Visitante sin carrito y sin sesión: no hay nada que WooCommerce tenga que
     // decir. Se responde con la forma canónica del carrito vacío (una sola lectura
     // sin token, cacheada en memoria) y SIN `Set-Cookie`: abrir una sesión de Woo
     // por visitante era lo que dejaba a WordPress sin workers. La primera alta
     // (`POST /cart/items`) sigue creando el token como siempre.
-    if (!token && !authToken) {
+    // En una tienda (tiendas por host), sin token de este host tampoco hay carrito, aunque
+    // haya sesión: el de la cuenta es el del sitio principal.
+    if (!token && (!authToken || currentScope() !== null)) {
       logger.debug(
         { event: "cart.get.empty", authenticated: false },
         "Carrito vacío de visitante servido sin abrir sesión en WooCommerce",

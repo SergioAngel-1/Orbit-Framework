@@ -11,6 +11,7 @@ import { wishlistBodySchema } from "@/lib/validation/store";
 import { logger } from "@/lib/observability/logger";
 import type { WooCustomer } from "@/types/woocommerce";
 import { withHostScope } from "@/lib/hosts/route";
+import { scopedMetaKey } from "@/lib/hosts/scope-context";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,9 @@ const WISHLIST_META_KEY = "hwe_wishlist";
 const WISHLIST_READ = { query: { _fields: "id,meta_data" } } as const;
 
 function parseWishlist(customer: WooCustomer): number[] {
-  const meta = customer.meta_data?.find((m) => m.key === WISHLIST_META_KEY);
+  const meta = customer.meta_data?.find(
+    (m) => m.key === scopedMetaKey(WISHLIST_META_KEY),
+  );
   if (!meta?.value) return [];
   try {
     const arr = typeof meta.value === "string" ? JSON.parse(meta.value) : meta.value;
@@ -96,7 +99,11 @@ async function handlePost(request: Request) {
         ids.push(productId);
         await wcFetch<WooCustomer>(`/customers/${Number(session.userId)}`, {
           method: "PUT",
-          body: { meta_data: [{ key: WISHLIST_META_KEY, value: JSON.stringify(ids) }] },
+          body: {
+            meta_data: [
+              { key: scopedMetaKey(WISHLIST_META_KEY), value: JSON.stringify(ids) },
+            ],
+          },
         });
       }
     });
@@ -157,7 +164,11 @@ async function handleDelete(request: Request) {
       const ids = parseWishlist(customer).filter((id) => id !== productId);
       await wcFetch<WooCustomer>(`/customers/${Number(session.userId)}`, {
         method: "PUT",
-        body: { meta_data: [{ key: WISHLIST_META_KEY, value: JSON.stringify(ids) }] },
+        body: {
+          meta_data: [
+            { key: scopedMetaKey(WISHLIST_META_KEY), value: JSON.stringify(ids) },
+          ],
+        },
       });
     });
 

@@ -66,6 +66,22 @@ function hwe_request_scope(): string {
 	return $scope;
 }
 
+/** Cabecera de aislamiento, tal como la ve PHP en $_SERVER. */
+const HWE_SCOPE_ISOLATION_SERVER_KEY = 'HTTP_X_HWE_SCOPE_ISOLATION';
+
+/**
+ * ¿Pide el BFF aislar los datos de compra por ámbito? (`X-HWE-Scope-Isolation: 1`, solo con
+ * el secreto interno.) El BFF la manda en las rutas de un cliente cuando hay tiendas por
+ * host; los webhooks de pago y las integraciones no la mandan y lo ven todo.
+ */
+function hwe_scope_isolated(): bool {
+	if ( ! isset( $_SERVER[ HWE_SCOPE_ISOLATION_SERVER_KEY ] ) ) {
+		return false;
+	}
+	$raw = trim( (string) wp_unslash( $_SERVER[ HWE_SCOPE_ISOLATION_SERVER_KEY ] ) );
+	return '1' === $raw && hwe_bff_only_has_valid_secret();
+}
+
 /**
  * ¿Se puede anunciar el producto en el sitio principal (IndexNow)? Por defecto, sí. Un
  * módulo que separa productos por tienda o restringe su acceso devuelve `false` con el

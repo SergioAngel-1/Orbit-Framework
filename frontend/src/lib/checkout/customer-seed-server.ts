@@ -2,6 +2,8 @@ import "server-only";
 import { wcFetch } from "@/lib/woocommerce/client";
 import { logger } from "@/lib/observability/logger";
 import { checkoutSeedFromCustomer, type CheckoutCustomerSeed } from "./customer-seed";
+import { ADDRESSES_META_KEY } from "@/lib/customer/addresses";
+import { scopedMetaKey } from "@/lib/hosts/scope-context";
 import type { WooCustomer } from "@/types/woocommerce";
 
 /**
@@ -17,7 +19,11 @@ export async function getCheckoutCustomerSeed(
 ): Promise<CheckoutCustomerSeed | null> {
   try {
     const customer = await wcFetch<WooCustomer>(`/customers/${Number(userId)}`);
-    return checkoutSeedFromCustomer(customer, defaultCountry);
+    return checkoutSeedFromCustomer(
+      customer,
+      defaultCountry,
+      scopedMetaKey(ADDRESSES_META_KEY),
+    );
   } catch (error) {
     logger.warn(
       {

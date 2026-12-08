@@ -74,6 +74,7 @@ import type {
   WooMetaData,
 } from "@/types/woocommerce";
 import { withHostScope } from "@/lib/hosts/route";
+import { currentScope } from "@/lib/hosts/scope-context";
 
 export const dynamic = "force-dynamic";
 
@@ -306,6 +307,13 @@ async function handlePost(request: Request) {
 
   try {
     const token = await readCartToken();
+
+    // Tiendas por host: sin el carrito de ESTE host no hay nada que pagar. Mandar solo el
+    // JWT haría que WooCommerce abriera (y pagara) el carrito del sitio principal.
+    if (currentScope() !== null && !token) {
+      if (useIdempotency) await releaseIdempotencyKey(idemKey);
+      return NextResponse.json({ error: "El carrito está vacío." }, { status: 400 });
+    }
 
     // Guard de envío del servidor: si el carrito necesita envío y Woo no ofrece
     // ninguna tarifa (zona mal configurada, país no cubierto), no se crea el
