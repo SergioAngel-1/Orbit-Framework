@@ -32,8 +32,16 @@ function hwe_email_frontend_base(): string {
 	if ( '' === $base ) {
 		$base = (string) home_url();
 	}
-	// Tiendas por host: la base del frontend de la tienda del correo (filtro de la instancia).
-	return rtrim( hwe_email_scoped_value( 'hwe_email_frontend_base', $base, hwe_email_scope() ), '/' );
+	// Tiendas por host: la base del frontend de la tienda del correo. Por defecto, su primer host
+	// de `HWE_HOSTS` (el mismo mapa que el frontend); la instancia puede cambiarla con el filtro.
+	$scope = hwe_email_scope();
+	if ( '' !== $scope && function_exists( 'hwe_access_scope_origin' ) ) {
+		$origin = hwe_access_scope_origin( $scope );
+		if ( '' !== $origin ) {
+			$base = $origin;
+		}
+	}
+	return rtrim( hwe_email_scoped_value( 'hwe_email_frontend_base', $base, $scope ), '/' );
 }
 
 /**
