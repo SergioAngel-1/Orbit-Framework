@@ -96,11 +96,20 @@ function hwe_access_product_restricted_scope( int $product_id ): string {
  * adjunto, sigue la suerte del último producto guardado.
  */
 function hwe_access_restrict_product_media( int $product_id ): void {
+	// Sin acceso en uso no hay nada restringido: ni una consulta por imagen en cada guardado.
+	if ( ! get_option( HWE_ACCESS_IN_USE_OPTION, false ) ) {
+		return;
+	}
 	$scope = hwe_access_product_restricted_scope( $product_id );
 	$ids   = array( (int) get_post_meta( $product_id, '_thumbnail_id', true ) );
 	$ids   = array_merge( $ids, array_map( 'intval', explode( ',', (string) get_post_meta( $product_id, '_product_image_gallery', true ) ) ) );
 	$child = function_exists( 'get_children' ) ? get_children( array( 'post_parent' => $product_id, 'post_type' => 'attachment', 'fields' => 'ids' ) ) : array();
 	$ids   = array_merge( $ids, array_map( 'intval', is_array( $child ) ? array_values( $child ) : array() ) );
+	// Las imágenes de sus variaciones (elegidas desde la medioteca: `_thumbnail_id` de cada una).
+	$variations = function_exists( 'get_children' ) ? get_children( array( 'post_parent' => $product_id, 'post_type' => 'product_variation', 'fields' => 'ids' ) ) : array();
+	foreach ( is_array( $variations ) ? array_values( $variations ) : array() as $variation ) {
+		$ids[] = (int) get_post_meta( (int) $variation, '_thumbnail_id', true );
+	}
 	foreach ( array_unique( array_filter( $ids ) ) as $attachment_id ) {
 		hwe_access_restrict_attachment( (int) $attachment_id, $scope, $product_id );
 	}
@@ -130,6 +139,10 @@ function hwe_access_attachment_other_scopes( int $attachment_id, int $except_pro
 	);
 	$scopes = array();
 	foreach ( array_unique( array_map( 'intval', (array) $owners ) ) as $owner ) {
+		// Una variación cuenta como su producto.
+		if ( $owner > 0 && 'product_variation' === get_post_type( $owner ) && function_exists( 'wp_get_post_parent_id' ) ) {
+			$owner = (int) wp_get_post_parent_id( $owner );
+		}
 		if ( $owner > 0 && $owner !== $except_product && ! hwe_access_is_deleting( $owner ) && 'product' === get_post_type( $owner ) ) {
 			$scope = hwe_access_product_restricted_scope( $owner );
 			if ( '' !== $scope ) {
@@ -233,8 +246,15 @@ function hwe_access_restrict_on_meta( $meta_id, $object_id, $meta_key, $meta_val
 	if ( ! in_array( $meta_key, array( HWE_ACCESS_META, '_hwe_scope', '_thumbnail_id', '_product_image_gallery' ), true ) ) {
 		return;
 	}
-	if ( 'product' === get_post_type( (int) $object_id ) ) {
+	$type = get_post_type( (int) $object_id );
+	if ( 'product' === $type ) {
 		hwe_access_restrict_product_media( (int) $object_id );
+	} elseif ( 'product_variation' === $type && function_exists( 'wp_get_post_parent_id' ) ) {
+		// La imagen de una variación sigue a su producto.
+		$parent = (int) wp_get_post_parent_id( (int) $object_id );
+		if ( $parent > 0 && ! hwe_access_is_deleting( $parent ) ) {
+			hwe_access_restrict_product_media( $parent );
+		}
 	}
 }
 

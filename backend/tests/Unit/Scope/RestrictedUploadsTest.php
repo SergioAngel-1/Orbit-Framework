@@ -264,6 +264,74 @@ final class RestrictedUploadsTest extends TestCase
         $this->assertFileDoesNotExist($base . '/2026/12/foto.jpg');
     }
 
+    public function testWithAccessNotInUseSavingAProductQueriesNothing(): void
+    {
+        $this->options['hwe_access_in_use'] = 0;
+        $meta = [20 => ['_thumbnail_id' => '90'], 90 => ['_wp_attached_file' => '2026/12/foto.jpg']];
+        $this->mediaFixture($meta, ['2026/12/foto.jpg']);
+        $queries = 0;
+        $GLOBALS['wpdb'] = new class ($queries) {
+            public string $posts = 'wp_posts';
+            public string $postmeta = 'wp_postmeta';
+
+            public function __construct(public int &$queries)
+            {
+            }
+
+            public function prepare(string $sql, ...$args): string
+            {
+                return $sql;
+            }
+
+            public function get_col(string $sql): array
+            {
+                $this->queries++;
+                return [];
+            }
+        };
+        hwe_access_restrict_product_media(20);
+        $this->assertSame(0, $queries);
+    }
+
+    public function testVariationImagesFollowTheProduct(): void
+    {
+        // Imagen de una variación elegida desde la medioteca (`_thumbnail_id` de la variación).
+        $meta = [
+            20 => ['_hwe_scope' => 'sur'],
+            201 => ['_thumbnail_id' => '91'],
+            91 => ['_wp_attached_file' => '2026/12/rojo.jpg', '_wp_attachment_metadata' => []],
+        ];
+        $this->mediaFixture($meta, ['2026/12/rojo.jpg']);
+        Functions\when('get_children')->alias(static fn (array $args) => 'product_variation' === ($args['post_type'] ?? '') ? [201 => 201] : []);
+        hwe_access_restrict_product_media(20);
+        $this->assertStringStartsWith('hwe-restricted/sur/', $meta[91]['_wp_attached_file']);
+
+        // Guardar la imagen de la variación sincroniza su producto.
+        $meta[91]['_wp_attached_file'] = '2026/12/azul.jpg';
+        $this->mediaFixture($meta, ['2026/12/azul.jpg']);
+        Functions\when('get_children')->alias(static fn (array $args) => 'product_variation' === ($args['post_type'] ?? '') ? [201 => 201] : []);
+        Functions\when('get_post_type')->alias(static fn (int $id) => 201 === $id ? 'product_variation' : 'product');
+        Functions\when('wp_get_post_parent_id')->alias(static fn (int $id) => 201 === $id ? 20 : 0);
+        hwe_access_restrict_on_meta(1, 201, '_thumbnail_id', '91');
+        $this->assertStringStartsWith('hwe-restricted/sur/', $meta[91]['_wp_attached_file']);
+    }
+
+    public function testAVariationIsAnOwnerInTheSharedImageRule(): void
+    {
+        // La imagen 90 la usan el producto 20 (público) y la variación 201 del 21 (restringido).
+        $meta = [
+            20 => ['_thumbnail_id' => '90'],
+            21 => ['_hwe_scope' => 'sur'],
+            90 => ['_wp_attached_file' => 'hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', '_wp_attachment_metadata' => []],
+        ];
+        $this->mediaFixture($meta, ['hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg']);
+        $this->owners([20, 201]);
+        Functions\when('get_post_type')->alias(static fn (int $id) => 201 === $id ? 'product_variation' : 'product');
+        Functions\when('wp_get_post_parent_id')->alias(static fn (int $id) => 201 === $id ? 21 : 0);
+        hwe_access_restrict_product_media(20);
+        $this->assertSame('hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', $meta[90]['_wp_attached_file']);
+    }
+
     public function testTheRestrictedUrlPointsToTheStoreHost(): void
     {
         $this->assertSame(
