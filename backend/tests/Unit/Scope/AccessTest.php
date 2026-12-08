@@ -294,6 +294,18 @@ final class AccessTest extends TestCase
         $this->assertSame('approved', $this->db->rows['8|sur']['status'], 'la primera solicitud sí se aprueba sola');
     }
 
+    public function testMembershipsReadsOnlyWhatTheMemberCanSee(): void
+    {
+        $this->bff('sur');
+        $this->assertFalse(hwe_access_memberships_visible(true, 20, 7), 'sin concesión, oculto');
+        $this->grant(7, 'sur', 'approved');
+        $this->assertTrue(hwe_access_memberships_visible(true, 20, 7));
+        $this->bff();
+        $this->assertFalse(hwe_access_memberships_visible(true, 20, 7), 'desde el principal, de otra tienda');
+        $this->assertTrue(hwe_access_memberships_visible(true, 10, 0));
+        $this->assertFalse(hwe_access_memberships_visible(false, 10, 0), 'solo quita');
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');

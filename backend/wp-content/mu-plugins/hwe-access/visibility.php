@@ -395,6 +395,21 @@ function hwe_access_filter_collections( $response, $handler = null, $request = n
 	return $response;
 }
 
+/**
+ * Rutas de membresías (ficha y precios de socio): el socio solo lee lo que vería en el catálogo
+ * de la tienda de la petición (ámbito y concesión). Solo quita.
+ *
+ * @param mixed $visible
+ */
+function hwe_access_memberships_visible( $visible, $product_id = 0, $user_id = 0 ): bool {
+	if ( ! $visible ) {
+		return false;
+	}
+	$product_id = (int) $product_id;
+	$scoped     = ! function_exists( 'hwe_scope_product_visible' ) || hwe_scope_product_visible( $product_id );
+	return $scoped && hwe_access_can_view_product( $product_id, (int) $user_id );
+}
+
 /** oEmbed: un producto que no se ve no tiene tarjeta. */
 function hwe_access_oembed_post_id( $post_id ) {
 	return (int) $post_id > 0 && ! hwe_access_product_public( (int) $post_id ) ? 0 : $post_id;
@@ -432,6 +447,7 @@ if ( function_exists( 'add_action' ) ) {
 	add_action( 'woocommerce_cart_loaded_from_session', 'hwe_access_clean_cart', 20, 1 );
 	add_filter( 'rest_request_after_callbacks', 'hwe_access_filter_collections', 30, 3 );
 	add_filter( 'oembed_request_post_id', 'hwe_access_oembed_post_id', 20, 1 );
+	add_filter( 'hwe_memberships_product_visible', 'hwe_access_memberships_visible', 10, 3 );
 	add_filter( 'woocommerce_product_feed_args', 'hwe_access_feed_args', 20, 1 );
 	add_filter( 'hwe_product_announceable', 'hwe_access_announceable', 11, 2 );
 	add_action( 'added_post_meta', 'hwe_access_mark_in_use', 10, 4 );
