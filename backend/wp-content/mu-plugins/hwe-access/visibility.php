@@ -5,6 +5,24 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Usuario cuya vista se aplica: el de la sesión (JWT del cliente). Una petición autenticada con
+ * las claves de la API de WooCommerce (`ck_…`, p. ej. el BFF leyendo `wc/v3`) es del dueño de
+ * las claves, no del visitante: se evalúa como anónima.
+ */
+function hwe_access_current_user(): int {
+	$basic = isset( $_SERVER['PHP_AUTH_USER'] ) ? (string) $_SERVER['PHP_AUTH_USER'] : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	if ( '' === $basic && isset( $_SERVER['HTTP_AUTHORIZATION'] ) && 0 === stripos( (string) $_SERVER['HTTP_AUTHORIZATION'], 'Basic ' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		$decoded = base64_decode( substr( (string) $_SERVER['HTTP_AUTHORIZATION'], 6 ), true ); // phpcs:ignore
+		$basic   = is_string( $decoded ) ? (string) strtok( $decoded, ':' ) : '';
+	}
+	$key = isset( $_GET['consumer_key'] ) ? (string) $_GET['consumer_key'] : ''; // phpcs:ignore WordPress.Security
+	if ( 0 === strpos( $basic, 'ck_' ) || 0 === strpos( $key, 'ck_' ) ) {
+		return 0;
+	}
+	return (int) get_current_user_id();
+}
+
 /** ¿Hay que aplicar el acceso en esta petición? */
 function hwe_access_active(): bool {
 	// La opción primero: sin requisitos de acceso no se consulta nada más (ni capacidades).
@@ -75,7 +93,7 @@ function hwe_access_can_view_product( int $product_id, ?int $user_id = null ): b
 	if ( ! hwe_access_active() ) {
 		return true;
 	}
-	$user_id = null === $user_id ? (int) get_current_user_id() : $user_id;
+	$user_id = null === $user_id ? hwe_access_current_user() : $user_id;
 	$parent  = function_exists( 'wp_get_post_parent_id' ) ? (int) wp_get_post_parent_id( $product_id ) : 0;
 	$id      = $parent > 0 ? $parent : $product_id;
 	return hwe_access_meets( hwe_access_product_requirement( $id ), $user_id, hwe_access_product_scope( $id ) );
@@ -83,7 +101,7 @@ function hwe_access_can_view_product( int $product_id, ?int $user_id = null ): b
 
 /** Motivo estable de un bloqueo (`access_session_required` | `access_grant_required`). */
 function hwe_access_lock_reason( int $product_id ): string {
-	return get_current_user_id() > 0 && 'grant' === hwe_access_product_requirement( $product_id )
+	return hwe_access_current_user() > 0 && 'grant' === hwe_access_product_requirement( $product_id )
 		? 'access_grant_required'
 		: 'access_session_required';
 }
@@ -93,7 +111,7 @@ function hwe_access_can_view_term( int $term_id, ?int $user_id = null ): bool {
 	if ( ! hwe_access_active() ) {
 		return true;
 	}
-	$user_id = null === $user_id ? (int) get_current_user_id() : $user_id;
+	$user_id = null === $user_id ? hwe_access_current_user() : $user_id;
 	$scope   = function_exists( 'hwe_scope_of_term' ) ? hwe_scope_of_term( $term_id ) : '';
 	$config  = hwe_access_scope_config( $scope );
 	$req     = hwe_access_meta_requirement( (string) get_term_meta( $term_id, HWE_ACCESS_META, true ) );
@@ -121,7 +139,7 @@ function hwe_access_hidden_product_ids(): array {
 	if ( ! hwe_access_active() ) {
 		return array();
 	}
-	$user = (int) get_current_user_id();
+	$user = hwe_access_current_user();
 	$key  = 'u' . $user;
 	if ( isset( $GLOBALS['hwe_access_hidden'][ $key ] ) ) {
 		return $GLOBALS['hwe_access_hidden'][ $key ];
@@ -209,7 +227,7 @@ function hwe_access_hidden_attachment_ids(): array {
 	if ( ! $any ) {
 		return array();
 	}
-	$key = ( function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '' ) . '|u' . (int) get_current_user_id();
+	$key = ( function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '' ) . '|u' . hwe_access_current_user();
 	if ( isset( $GLOBALS['hwe_access_hidden_media'][ $key ] ) ) {
 		return $GLOBALS['hwe_access_hidden_media'][ $key ];
 	}

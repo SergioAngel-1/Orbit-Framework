@@ -451,6 +451,18 @@ final class AccessTest extends TestCase
         $this->assertSame([40], $args['post__in']);
     }
 
+    public function testAReadWithTheWooApiKeysIsTheAnonymousView(): void
+    {
+        // El BFF lee `wc/v3` (p. ej. `?include=` de la lista de deseos) con las claves de Woo: el
+        // usuario de WordPress es el dueño de las claves, no el visitante.
+        $this->bff('');
+        $this->user = 1;
+        $_SERVER['PHP_AUTH_USER'] = 'ck_0123456789abcdef';
+        $this->assertFalse(hwe_access_can_view_product(30), 'exige sesión: con las claves, oculto');
+        unset($_SERVER['PHP_AUTH_USER']);
+        $this->assertTrue(hwe_access_can_view_product(30), 'con la sesión del cliente (JWT), visible');
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');
