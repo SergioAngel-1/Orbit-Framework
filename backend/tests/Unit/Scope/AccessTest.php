@@ -434,6 +434,23 @@ final class AccessTest extends TestCase
         }
     }
 
+    public function testFeedsLeaveOutVariationsAndWhatIsRestrictedByCategory(): void
+    {
+        // El feed se genera a veces por cron (sin petición): no depende de hwe_access_active().
+        $this->termMeta[5] = ['_hwe_access' => 'grant'];
+        $this->db->termCandidates = [5];
+        $this->db->termObjects = [6 => [10]];
+        $this->db->candidates = [20, 30];
+        $this->productTerms[10] = [6];
+        Functions\when('get_ancestors')->alias(static fn (int $id) => 6 === $id ? [5] : []);
+        Functions\when('get_term_children')->alias(static fn (int $id) => 5 === $id ? [6] : []);
+        Functions\when('wp_doing_cron')->justReturn(true);
+        $args = hwe_access_feed_args(['post_type' => ['product', 'product_variation'], 'post__in' => [10, 40]]);
+        $this->assertEqualsCanonicalizing([10, 20, 30], $args['post__not_in']);
+        $this->assertEqualsCanonicalizing([10, 20, 30], $args['post_parent__not_in'], 'sus variaciones tampoco');
+        $this->assertSame([40], $args['post__in']);
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');

@@ -542,8 +542,33 @@ function hwe_access_oembed_post_id( $post_id ) {
 }
 
 /**
+ * Productos que un visitante anónimo del sitio principal no ve, sin depender de la petición
+ * (los feeds se generan también por cron): los de una tienda y los que exigen acceso por sí
+ * mismos, por su tienda o por una categoría (o una de sus ascendientes).
+ *
+ * @return list<int>
+ */
+function hwe_access_publicly_hidden_ids(): array {
+	global $wpdb;
+	$sql   = "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key IN ('" . HWE_ACCESS_META . "', '_hwe_scope')";
+	$terms = hwe_access_restricted_term_tree();
+	if ( ! empty( $terms ) ) {
+		$sql .= " UNION SELECT tr.object_id FROM {$wpdb->term_relationships} tr
+			JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+			WHERE tt.term_id IN (" . implode( ',', $terms ) . ')';
+	}
+	$candidates = array_unique( array_map( 'intval', (array) $wpdb->get_col( $sql ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	return array_values(
+		array_filter(
+			$candidates,
+			static fn ( int $id ) => '' !== hwe_access_product_scope( $id ) || '' !== hwe_access_product_requirement( $id )
+		)
+	);
+}
+
+/**
  * Feeds de productos de WooCommerce: solo lo público del sitio principal (sin ámbito ni
- * requisito de acceso), también cuando se generan por cron.
+ * requisito de acceso, tampoco heredado de una categoría), y sin las variaciones de lo oculto.
  *
  * @param mixed $args
  * @return mixed
@@ -556,6 +581,19 @@ function hwe_access_feed_args( $args ) {
 	$meta_query[] = array( 'key' => '_hwe_scope', 'compare' => 'NOT EXISTS' );
 	$meta_query[] = array( 'key' => HWE_ACCESS_META, 'compare' => 'NOT EXISTS' );
 	$args['meta_query'] = $meta_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+	// Lo heredado de una categoría y las variaciones no llevan esas metas: por ids.
+	$hidden = hwe_access_publicly_hidden_ids();
+	if ( empty( $hidden ) ) {
+		return $args;
+	}
+	if ( ! empty( $args['post__in'] ) && is_array( $args['post__in'] ) ) {
+		$left             = array_values( array_diff( array_map( 'intval', $args['post__in'] ), $hidden ) );
+		$args['post__in'] = empty( $left ) ? array( 0 ) : $left;
+	}
+	foreach ( array( 'post__not_in', 'post_parent__not_in' ) as $key ) {
+		$current      = isset( $args[ $key ] ) && is_array( $args[ $key ] ) ? array_map( 'intval', $args[ $key ] ) : array();
+		$args[ $key ] = array_values( array_unique( array_merge( $current, $hidden ) ) );
+	}
 	return $args;
 }
 
