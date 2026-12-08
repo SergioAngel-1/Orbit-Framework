@@ -291,6 +291,34 @@ final class MemberDiscountTest extends TestCase
         $this->assertSame(0, \HWE_Memberships_Pricing::priceFor(self::USER, self::PRODUCT_OUT)['percent']);
     }
 
+    public function testTheInstanceSlotCanOnlyRemoveTheDiscount(): void
+    {
+        $this->setDiscount(10, 'all');
+        // Este test sustituye `apply_filters` por la identidad: aquí se simula la instancia.
+        Functions\when('apply_filters')->alias(
+            static fn (string $hook, mixed $value, mixed ...$args): mixed => 'hwe_memberships_discount_applies' === $hook
+                ? (self::PRODUCT_SALE === $args[0] ? false : 'yes')
+                : $value
+        );
+        $cart = $this->makeCart([
+            'removed'  => ['product_id' => self::PRODUCT_SALE],
+            'nonbool'  => ['product_id' => self::PRODUCT],
+        ]);
+
+        \HWE_Memberships_Pricing::applyCartDiscounts($cart);
+
+        $this->assertSame('80.00', $cart->get_cart()['removed']['data']->get_price('edit'));
+        $this->assertSame('100.00', $cart->get_cart()['nonbool']['data']->get_price('edit'), 'un valor no booleano no da el descuento');
+        $this->assertSame(0, \HWE_Memberships_Pricing::priceFor(self::USER, self::PRODUCT_SALE)['percent']);
+    }
+
+    public function testWithoutTheSlotTheDiscountAppliesAsAlways(): void
+    {
+        $this->setDiscount(10, 'categories', [100]);
+        $this->assertSame(10, \HWE_Memberships_Pricing::priceFor(self::USER, self::PRODUCT)['percent']);
+        $this->assertSame(0, \HWE_Memberships_Pricing::priceFor(self::USER, self::PRODUCT_OUT)['percent']);
+    }
+
     public function testTheDiscountIsCalculatedOnTheSalePrice(): void
     {
         $cart = $this->makeCart(['sale' => ['product_id' => self::PRODUCT_SALE]]);

@@ -363,6 +363,11 @@ historial. Siempre ids numéricos, nunca datos personales:
 `hwe_shipping_free_reason`, `hwe_control_center_schema`, `hwe_translatable_fields` y
 `hwe_revalidation_tags`.
 
+### Ranuras para tiendas por host (contrato 2.8.0)
+
+- `hwe_memberships_discount_applies` `( bool $applies, int $productId, array $config ): bool`: el descuento de socio de un producto (ficha, carrito y pedido). **Solo puede quitar**.
+- `hwe_memberships_free_delivery_allowed` `( bool $allowed ): bool`: el envío gratis de socio en el carrito actual. **Solo puede quitar**.
+
 ## Límites y comportamientos que conviene conocer
 
 - **Un pedido cancelado y reabierto no reactiva la membresía.** La concesión revocada queda como

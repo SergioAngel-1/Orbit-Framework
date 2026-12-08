@@ -343,6 +343,8 @@ Filtros:
 | `hwe_loyalty_entry_types` | `( array<string, "credit"\|"debit"> $types ): array` | Tipos de movimiento extra. Se descarta y se registra una entrada mal formada. |
 | `hwe_loyalty_participant_roles` | `( string[] $roles ): string[]` | Roles que participan. Los defaults son `customer` y `subscriber`. |
 | `hwe_loyalty_max_redeemable` | `( int $max, array $context ): int` | Tope de canje ya calculado (saldo, `max_redeem_per_order`, `min_cash_due`/tope de caja y `max_redeem_percent`). `$context` = `items_total`, `shipping_total`, `fees_total`, `balance` y `settings`. **Solo puede endurecer**: un valor mayor, negativo o no entero se ignora y se registra con `error_log('[hwe] loyalty: …')`. `0` se acepta y cierra el canje. Se aplica dentro de `quote()`, así que rige en el carrito y en la confirmación del pedido. |
+| `hwe_loyalty_event_earns` | `( bool $earns, string $event, int $userId, array $context ): bool` | ¿Abona el evento? `review` (`source`, `review_id`, `order_id`, `product_id`), `birthday` (`year`) y `registration`. **Solo puede quitar**: un valor distinto de `true` no abona. |
+| `hwe_loyalty_product_bonus_allowed` | `( bool $allowed, int $productId ): bool` | ¿Se ofrece el bono por producto? **Solo puede quitar**. |
 
 ### Funciones públicas (contrato para otros módulos)
 

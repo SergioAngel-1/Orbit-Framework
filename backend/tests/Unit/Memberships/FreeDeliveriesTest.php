@@ -682,6 +682,26 @@ final class FreeDeliveriesTest extends TestCase
         $this->assertSame($without, $mark($packages));
     }
 
+    public function testTheInstanceSlotCanOnlyRemoveTheFreeDelivery(): void
+    {
+        $this->makeLevel(self::LEVEL, 5, ['free_deliveries' => ['enabled' => true, 'count' => 1]]);
+        $this->seedActiveGrant(self::USER, self::LEVEL, 'grant:slot');
+        $benefit = new \HWE_Memberships_Benefit_Free_Deliveries();
+        $benefit->register();
+        $mark = fn (array $in): array => ($this->callbacks('woocommerce_cart_shipping_packages', 'filter')[0]['callback'])($in);
+        $packages = [['contents' => [], 'destination' => ['country' => 'CO']]];
+
+        $this->requestFreeDelivery(false);
+        $without = $mark($packages);
+        $this->requestFreeDelivery(true);
+        $allowed = $mark($packages);
+        $this->assertNotSame($without, $allowed, 'sin la ranura, el envío gratis se aplica como siempre');
+
+        // La instancia lo quita (p. ej. un pedido de otra tienda): pedido, pero no aplicado.
+        \add_filter('hwe_memberships_free_delivery_allowed', static fn (): bool => false);
+        $this->assertSame($without, $mark($packages));
+    }
+
     public function testAnExhaustedQuotaChangesThePackageToo(): void
     {
         $this->makeLevel(self::LEVEL, 5, ['free_deliveries' => ['enabled' => true, 'count' => 1]]);
