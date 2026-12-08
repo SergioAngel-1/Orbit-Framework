@@ -1,0 +1,438 @@
+<?php
+/**
+ * Visibilidad OCULTA de lo que exige acceso (`hwe-access.php`).
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/** ¿Hay que aplicar el acceso en esta petición? */
+function hwe_access_active(): bool {
+	if ( defined( 'WP_CLI' ) && WP_CLI ) {
+		return false;
+	}
+	if ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) {
+		return false;
+	}
+	if ( function_exists( 'is_admin' ) && is_admin() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+		return false;
+	}
+	return (bool) get_option( HWE_ACCESS_IN_USE_OPTION, false );
+}
+
+/** Ámbito de catálogo de un producto ('' = principal). */
+function hwe_access_product_scope( int $product_id ): string {
+	return function_exists( 'hwe_scope_of_product' ) ? hwe_scope_of_product( $product_id ) : '';
+}
+
+/** Categorías de un producto (con ancestros), para heredar su requisito. */
+function hwe_access_product_terms( int $product_id ): array {
+	$ids = function_exists( 'wp_get_post_terms' ) ? wp_get_post_terms( $product_id, 'product_cat', array( 'fields' => 'ids' ) ) : array();
+	$ids = is_array( $ids ) ? array_map( 'intval', $ids ) : array();
+	$all = $ids;
+	foreach ( $ids as $term_id ) {
+		$ancestors = function_exists( 'get_ancestors' ) ? get_ancestors( $term_id, 'product_cat', 'taxonomy' ) : array();
+		$all       = array_merge( $all, array_map( 'intval', (array) $ancestors ) );
+	}
+	return array_values( array_unique( $all ) );
+}
+
+/** Requisito propio de una meta (`session`, `grant` o ''). */
+function hwe_access_meta_requirement( string $value ): string {
+	return in_array( $value, array( 'session', 'grant' ), true ) ? $value : '';
+}
+
+/** Requisito efectivo de un producto: el más exigente de su tienda, él y sus categorías. */
+function hwe_access_product_requirement( int $product_id ): string {
+	if ( $product_id <= 0 ) {
+		return '';
+	}
+	$parent = function_exists( 'wp_get_post_parent_id' ) ? (int) wp_get_post_parent_id( $product_id ) : 0;
+	$id     = $parent > 0 ? $parent : $product_id;
+	$best   = '';
+	$config = hwe_access_scope_config( hwe_access_product_scope( $id ) );
+	$candidates = array( null !== $config ? $config['requirement'] : '' );
+	$candidates[] = hwe_access_meta_requirement( (string) get_post_meta( $id, HWE_ACCESS_META, true ) );
+	foreach ( hwe_access_product_terms( $id ) as $term_id ) {
+		$candidates[] = hwe_access_meta_requirement( (string) get_term_meta( $term_id, HWE_ACCESS_META, true ) );
+	}
+	foreach ( $candidates as $requirement ) {
+		if ( hwe_access_rank( $requirement ) > hwe_access_rank( $best ) ) {
+			$best = $requirement;
+		}
+	}
+	return $best;
+}
+
+/** ¿Cumple el usuario un requisito del ámbito? */
+function hwe_access_meets( string $requirement, int $user_id, string $scope ): bool {
+	if ( '' === $requirement ) {
+		return true;
+	}
+	if ( $user_id <= 0 ) {
+		return false;
+	}
+	return 'session' === $requirement || hwe_access_has_grant( $user_id, $scope );
+}
+
+/** ¿Puede el usuario de la petición ver (y comprar) el producto? */
+function hwe_access_can_view_product( int $product_id, ?int $user_id = null ): bool {
+	if ( ! hwe_access_active() ) {
+		return true;
+	}
+	$user_id = null === $user_id ? (int) get_current_user_id() : $user_id;
+	$parent  = function_exists( 'wp_get_post_parent_id' ) ? (int) wp_get_post_parent_id( $product_id ) : 0;
+	$id      = $parent > 0 ? $parent : $product_id;
+	return hwe_access_meets( hwe_access_product_requirement( $id ), $user_id, hwe_access_product_scope( $id ) );
+}
+
+/** Motivo estable de un bloqueo (`access_session_required` | `access_grant_required`). */
+function hwe_access_lock_reason( int $product_id ): string {
+	return get_current_user_id() > 0 && 'grant' === hwe_access_product_requirement( $product_id )
+		? 'access_grant_required'
+		: 'access_session_required';
+}
+
+/** ¿Puede el usuario ver la categoría? (su requisito y el de su tienda) */
+function hwe_access_can_view_term( int $term_id, ?int $user_id = null ): bool {
+	if ( ! hwe_access_active() ) {
+		return true;
+	}
+	$user_id = null === $user_id ? (int) get_current_user_id() : $user_id;
+	$scope   = function_exists( 'hwe_scope_of_term' ) ? hwe_scope_of_term( $term_id ) : '';
+	$config  = hwe_access_scope_config( $scope );
+	$req     = hwe_access_meta_requirement( (string) get_term_meta( $term_id, HWE_ACCESS_META, true ) );
+	if ( null !== $config && hwe_access_rank( $config['requirement'] ) > hwe_access_rank( $req ) ) {
+		$req = $config['requirement'];
+	}
+	return hwe_access_meets( $req, $user_id, $scope );
+}
+
+/**
+ * Ids de los productos que el usuario de la petición NO puede ver. Se calculan una vez por
+ * petición con SQL directo (sin `WP_Query`, que volvería a pasar por estos filtros).
+ *
+ * @return list<int>
+ */
+function hwe_access_hidden_product_ids(): array {
+	if ( ! hwe_access_active() ) {
+		return array();
+	}
+	$user = (int) get_current_user_id();
+	$key  = 'u' . $user;
+	if ( isset( $GLOBALS['hwe_access_hidden'][ $key ] ) ) {
+		return $GLOBALS['hwe_access_hidden'][ $key ];
+	}
+	global $wpdb;
+	$scopes = array_keys( array_filter( (array) get_option( HWE_ACCESS_SCOPES_OPTION, array() ) ) );
+	$sql    = "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_hwe_access'";
+	if ( ! empty( $scopes ) ) {
+		$in   = implode( ',', array_fill( 0, count( $scopes ), '%s' ) );
+		$sql .= $wpdb->prepare( " UNION SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_hwe_scope' AND meta_value IN ({$in})", ...$scopes ); // phpcs:ignore
+	}
+	$sql .= " UNION SELECT tr.object_id FROM {$wpdb->term_relationships} tr
+		JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+		JOIN {$wpdb->termmeta} tm ON tm.term_id = tt.term_id AND tm.meta_key = '_hwe_access'";
+	$candidates = array_map( 'intval', (array) $wpdb->get_col( $sql ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	$hidden     = array_values( array_filter( array_unique( $candidates ), static fn ( int $id ) => ! hwe_access_can_view_product( $id, $user ) ) );
+	$GLOBALS['hwe_access_hidden'][ $key ] = $hidden;
+	return $hidden;
+}
+
+/** Ids de las categorías que el usuario de la petición NO puede ver. */
+function hwe_access_hidden_term_ids(): array {
+	if ( ! hwe_access_active() ) {
+		return array();
+	}
+	global $wpdb;
+	$ids = array_map( 'intval', (array) $wpdb->get_col( "SELECT term_id FROM {$wpdb->termmeta} WHERE meta_key IN ('_hwe_access', '_hwe_scope')" ) );
+	return array_values( array_filter( array_unique( $ids ), static fn ( int $id ) => ! hwe_access_can_view_term( $id ) ) );
+}
+
+// ── Listados ────────────────────────────────────────────────────────────────
+
+function hwe_access_filter_posts( $query ): void {
+	if ( ! hwe_access_active() || ! function_exists( 'hwe_scope_query_reaches_products' ) || ! hwe_scope_query_reaches_products( $query ) ) {
+		return;
+	}
+	$hidden = hwe_access_hidden_product_ids();
+	if ( empty( $hidden ) ) {
+		return;
+	}
+	$current = $query->get( 'post__not_in' );
+	$query->set( 'post__not_in', array_values( array_unique( array_merge( is_array( $current ) ? $current : array(), $hidden ) ) ) );
+}
+
+function hwe_access_filter_terms( $query ): void {
+	if ( ! hwe_access_active() || ! is_object( $query ) || ! isset( $query->query_vars ) ) {
+		return;
+	}
+	$taxonomy = (array) ( $query->query_vars['taxonomy'] ?? array() );
+	if ( ! array_intersect( array( 'product_cat', 'product_tag', 'product_brand' ), $taxonomy ) ) {
+		return;
+	}
+	$hidden = hwe_access_hidden_term_ids();
+	if ( ! empty( $hidden ) ) {
+		$current = (array) ( $query->query_vars['exclude'] ?? array() );
+		$query->query_vars['exclude'] = array_values( array_unique( array_merge( array_map( 'intval', $current ), $hidden ) ) );
+	}
+}
+
+// ── Lecturas sueltas ────────────────────────────────────────────────────────
+
+/**
+ * @param mixed $result
+ * @param mixed $server
+ * @param mixed $request
+ * @return mixed
+ */
+function hwe_access_guard( $result, $server = null, $request = null ) {
+	if ( null !== $result || ! is_object( $request ) || ! method_exists( $request, 'get_route' ) || ! hwe_access_active() ) {
+		return $result;
+	}
+	$route   = (string) $request->get_route();
+	$product = function_exists( 'hwe_scope_route_product_id' ) ? hwe_scope_route_product_id( $route ) : 0;
+	if ( $product > 0 && ! hwe_access_can_view_product( $product ) ) {
+		return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
+	}
+	if ( preg_match( '#^/wp/v2/(product_cat|product_tag|product_brand)/(\d+)$#', $route, $m ) && ! hwe_access_can_view_term( (int) $m[2] ) ) {
+		return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
+	}
+	return $result;
+}
+
+/**
+ * GraphQL: lo que no se puede ver es un nodo privado.
+ *
+ * @param mixed $is_private
+ * @param mixed $model_name
+ * @param mixed $data
+ * @return mixed
+ */
+function hwe_access_graphql_private( $is_private, $model_name = '', $data = null ) {
+	if ( true === $is_private || ! hwe_access_active() || ! function_exists( 'hwe_scope_model_object_id' ) ) {
+		return $is_private;
+	}
+	list( $kind, $id, $type ) = hwe_scope_model_object_id( $data );
+	if ( 'term' === $kind && in_array( $type, array( 'product_cat', 'product_tag', 'product_brand' ), true ) ) {
+		return hwe_access_can_view_term( $id ) ? $is_private : true;
+	}
+	if ( 'post' === $kind && $id > 0 ) {
+		$post_type = '' !== $type ? $type : (string) get_post_type( $id );
+		if ( in_array( $post_type, array( 'product', 'product_variation' ), true ) && ! hwe_access_can_view_product( $id ) ) {
+			return true;
+		}
+		if ( 'attachment' === $post_type && ! hwe_access_attachment_visible( $id ) ) {
+			return true;
+		}
+	}
+	return $is_private;
+}
+
+// ── Compra ──────────────────────────────────────────────────────────────────
+
+/**
+ * No se añade al carrito lo que no se puede ver; motivo estable en el código del error.
+ *
+ * @param mixed $product
+ */
+function hwe_access_validate_add_to_cart( $product ): void {
+	$id = is_object( $product ) && method_exists( $product, 'get_id' ) ? (int) $product->get_id() : 0;
+	if ( $id <= 0 || hwe_access_can_view_product( $id ) ) {
+		return;
+	}
+	$reason = hwe_access_lock_reason( $id );
+	if ( class_exists( '\Automattic\WooCommerce\StoreApi\Exceptions\RouteException' ) ) {
+		throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException( $reason, 'Este producto exige acceso autorizado.', 403 );
+	}
+	throw new \RuntimeException( $reason );
+}
+
+/**
+ * Al cargar el carrito, se retiran las líneas que el cliente ya no puede ver (concesión
+ * revocada, sesión cerrada).
+ *
+ * @param mixed $cart
+ */
+function hwe_access_clean_cart( $cart ): void {
+	if ( ! hwe_access_active() || ! is_object( $cart ) || ! method_exists( $cart, 'get_cart' ) ) {
+		return;
+	}
+	foreach ( (array) $cart->get_cart() as $key => $item ) {
+		$id = (int) ( $item['product_id'] ?? 0 );
+		if ( $id > 0 && ! hwe_access_can_view_product( $id ) && method_exists( $cart, 'remove_cart_item' ) ) {
+			$cart->remove_cart_item( $key );
+		}
+	}
+}
+
+// ── Otras vías públicas ─────────────────────────────────────────────────────
+
+/** Carpeta de subidas de los medios restringidos (P9). */
+const HWE_ACCESS_RESTRICTED_UPLOADS = 'hwe-restricted';
+
+/** ¿Se puede ver el adjunto? (su producto padre y su carpeta) */
+function hwe_access_attachment_visible( int $attachment_id ): bool {
+	if ( ! hwe_access_active() && ! ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() ) ) {
+		return true;
+	}
+	$file = (string) get_post_meta( $attachment_id, '_wp_attached_file', true );
+	if ( 0 === strpos( $file, HWE_ACCESS_RESTRICTED_UPLOADS . '/' ) ) {
+		return false;
+	}
+	$parent = function_exists( 'wp_get_post_parent_id' ) ? (int) wp_get_post_parent_id( $attachment_id ) : 0;
+	return $parent <= 0 || hwe_access_product_public( $parent );
+}
+
+/** ¿Ve la petición el producto? (catálogo por ámbito y acceso) */
+function hwe_access_product_public( int $product_id ): bool {
+	if ( 'product' !== get_post_type( $product_id ) && 'product_variation' !== get_post_type( $product_id ) ) {
+		return true;
+	}
+	$scoped = ! function_exists( 'hwe_scope_product_visible' ) || hwe_scope_product_visible( $product_id );
+	return $scoped && hwe_access_can_view_product( $product_id );
+}
+
+/** ¿Apunta un enlace interno (`/products/<slug>`, `/categories/<slug>`) a algo que no se ve? */
+function hwe_access_link_hidden( string $link ): bool {
+	$path = (string) wp_parse_url( $link, PHP_URL_PATH );
+	if ( ! preg_match( '~/(products|categories)/([^/?#]+)~', $path, $m ) ) {
+		return false;
+	}
+	$slug = sanitize_title( urldecode( $m[2] ) );
+	if ( 'products' === $m[1] ) {
+		$post = get_page_by_path( $slug, OBJECT, 'product' );
+		return is_object( $post ) && ! hwe_access_product_public( (int) $post->ID );
+	}
+	$term = get_term_by( 'slug', $slug, 'product_cat' );
+	if ( ! is_object( $term ) ) {
+		return false;
+	}
+	$scope_ok = ! function_exists( 'hwe_scope_of_term' ) || ! ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() )
+		|| hwe_scope_of_term( (int) $term->term_id ) === hwe_request_scope();
+	return ! $scope_ok || ! hwe_access_can_view_term( (int) $term->term_id );
+}
+
+/** Quita, en cualquier nivel de un banner, las diapositivas que enlazan a algo que no se ve. */
+function hwe_access_strip_slides( $data ) {
+	if ( ! is_array( $data ) ) {
+		return $data;
+	}
+	foreach ( $data as $key => $value ) {
+		if ( 'slides' === $key && is_array( $value ) ) {
+			$data[ $key ] = array_values(
+				array_filter(
+					$value,
+					static fn ( $slide ) => ! ( is_array( $slide ) && isset( $slide['link'] ) && is_string( $slide['link'] ) && hwe_access_link_hidden( $slide['link'] ) )
+				)
+			);
+		} elseif ( is_array( $value ) ) {
+			$data[ $key ] = hwe_access_strip_slides( $value );
+		}
+	}
+	return $data;
+}
+
+/**
+ * Colecciones REST que nombran productos: se quita lo que no se ve (reseñas, comentarios,
+ * medios, búsqueda, más vendidos y banners).
+ *
+ * @param mixed $response
+ * @param mixed $handler
+ * @param mixed $request
+ * @return mixed
+ */
+function hwe_access_filter_collections( $response, $handler = null, $request = null ) {
+	if ( ! is_object( $request ) || ! method_exists( $request, 'get_route' ) || ! is_object( $response ) || ! method_exists( $response, 'get_data' ) ) {
+		return $response;
+	}
+	$any = hwe_access_active() || ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() );
+	if ( ! $any ) {
+		return $response;
+	}
+	$route = (string) $request->get_route();
+	$data  = $response->get_data();
+	if ( ! is_array( $data ) ) {
+		return $response;
+	}
+	$keep = null;
+	if ( preg_match( '#^/wc/store/v1/products/reviews$#', $route ) ) {
+		$keep = static fn ( $row ) => ! is_array( $row ) || hwe_access_product_public( (int) ( $row['product_id'] ?? 0 ) );
+	} elseif ( preg_match( '#^/wp/v2/comments(/\d+)?$#', $route ) ) {
+		$keep = static fn ( $row ) => ! is_array( $row ) || hwe_access_product_public( (int) ( $row['post'] ?? 0 ) );
+	} elseif ( preg_match( '#^/wp/v2/media(/\d+)?$#', $route ) ) {
+		$keep = static fn ( $row ) => ! is_array( $row ) || hwe_access_attachment_visible( (int) ( $row['id'] ?? 0 ) );
+	} elseif ( '/wp/v2/search' === $route ) {
+		$keep = static fn ( $row ) => ! is_array( $row ) || ! in_array( $row['subtype'] ?? '', array( 'product', 'product_variation' ), true ) || hwe_access_product_public( (int) ( $row['id'] ?? 0 ) );
+	} elseif ( '/hwe/v1/best-sellers' === $route && isset( $data['items'] ) && is_array( $data['items'] ) ) {
+		$data['items'] = array_values( array_filter( $data['items'], static fn ( $row ) => hwe_access_product_public( (int) ( $row['id'] ?? 0 ) ) ) );
+		$response->set_data( $data );
+		return $response;
+	} elseif ( preg_match( '#^/hwe/v1/banners(/[a-z0-9_-]+)?$#', $route ) ) {
+		$response->set_data( hwe_access_strip_slides( $data ) );
+		return $response;
+	}
+	if ( null === $keep ) {
+		return $response;
+	}
+	$single = isset( $data['id'] ) && ! isset( $data[0] );
+	if ( $single ) {
+		if ( ! $keep( $data ) ) {
+			return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
+		}
+		return $response;
+	}
+	$response->set_data( array_values( array_filter( $data, $keep ) ) );
+	return $response;
+}
+
+/** oEmbed: un producto que no se ve no tiene tarjeta. */
+function hwe_access_oembed_post_id( $post_id ) {
+	return (int) $post_id > 0 && ! hwe_access_product_public( (int) $post_id ) ? 0 : $post_id;
+}
+
+/**
+ * Feeds de productos de WooCommerce: solo lo público del sitio principal (sin ámbito ni
+ * requisito de acceso), también cuando se generan por cron.
+ *
+ * @param mixed $args
+ * @return mixed
+ */
+function hwe_access_feed_args( $args ) {
+	if ( ! is_array( $args ) ) {
+		return $args;
+	}
+	$meta_query   = isset( $args['meta_query'] ) && is_array( $args['meta_query'] ) ? $args['meta_query'] : array();
+	$meta_query[] = array( 'key' => '_hwe_scope', 'compare' => 'NOT EXISTS' );
+	$meta_query[] = array( 'key' => HWE_ACCESS_META, 'compare' => 'NOT EXISTS' );
+	$args['meta_query'] = $meta_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+	return $args;
+}
+
+/** IndexNow: lo que exige acceso no se anuncia. */
+function hwe_access_announceable( $announce, $product_id = 0 ) {
+	return '' !== hwe_access_product_requirement( (int) $product_id ) ? false : $announce;
+}
+
+if ( function_exists( 'add_action' ) ) {
+	add_action( 'pre_get_posts', 'hwe_access_filter_posts', 25, 1 );
+	add_action( 'pre_get_terms', 'hwe_access_filter_terms', 25, 1 );
+	add_filter( 'rest_pre_dispatch', 'hwe_access_guard', 16, 3 );
+	add_filter( 'graphql_data_is_private', 'hwe_access_graphql_private', 25, 3 );
+	add_action( 'woocommerce_store_api_validate_add_to_cart', 'hwe_access_validate_add_to_cart', 6, 1 );
+	add_action( 'woocommerce_cart_loaded_from_session', 'hwe_access_clean_cart', 20, 1 );
+	add_filter( 'rest_request_after_callbacks', 'hwe_access_filter_collections', 30, 3 );
+	add_filter( 'oembed_request_post_id', 'hwe_access_oembed_post_id', 20, 1 );
+	add_filter( 'woocommerce_product_feed_args', 'hwe_access_feed_args', 20, 1 );
+	add_filter( 'hwe_product_announceable', 'hwe_access_announceable', 11, 2 );
+	add_action( 'added_post_meta', 'hwe_access_mark_in_use', 10, 4 );
+	add_action( 'updated_post_meta', 'hwe_access_mark_in_use', 10, 4 );
+	add_action( 'added_term_meta', 'hwe_access_mark_in_use', 10, 4 );
+	add_action( 'updated_term_meta', 'hwe_access_mark_in_use', 10, 4 );
+}
+
+/** Marca el acceso en uso al guardar un requisito en un producto o una categoría. */
+function hwe_access_mark_in_use( $meta_id, $object_id, $meta_key, $meta_value ): void {
+	if ( HWE_ACCESS_META === $meta_key && '' !== hwe_access_meta_requirement( (string) $meta_value ) ) {
+		update_option( HWE_ACCESS_IN_USE_OPTION, 1, true );
+	}
+}

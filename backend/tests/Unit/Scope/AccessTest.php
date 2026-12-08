@@ -1,0 +1,378 @@
+<?php
+
+declare(strict_types=1);
+
+namespace HWE\Tests\Unit\Scope;
+
+use Brain\Monkey\Functions;
+use HWE\Tests\TestCase;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+
+/**
+ * `mu-plugins/hwe-access.php`: acceso por concesión con visibilidad OCULTA.
+ */
+#[RunTestsInSeparateProcesses]
+#[PreserveGlobalState(false)]
+final class AccessTest extends TestCase
+{
+    private const SECRET = 'secreto-interno-de-prueba-0123456789';
+
+    /** @var array<string,mixed> */
+    private array $options = [];
+
+    /** @var array<int,array<string,string>> */
+    private array $postMeta = [];
+
+    /** @var array<int,array<string,string>> */
+    private array $termMeta = [];
+
+    /** @var array<int,list<int>> */
+    private array $productTerms = [];
+
+    private int $user = 0;
+
+    private object $db;
+
+    protected function setUp(): void
+    {
+        define('HWE_REVALIDATION_SECRET', self::SECRET);
+        define('REST_REQUEST', true);
+        define('ARRAY_A', 'ARRAY_A');
+        define('OBJECT', 'OBJECT');
+        parent::setUp();
+        $_SERVER = [];
+        $this->db = new class {
+            public string $prefix = 'wp_';
+            public string $postmeta = 'wp_postmeta';
+            public string $termmeta = 'wp_termmeta';
+            public string $term_relationships = 'wp_term_relationships';
+            public string $term_taxonomy = 'wp_term_taxonomy';
+            /** @var list<int> */
+            public array $candidates = [];
+            /** @var array<string,array<string,mixed>> */
+            public array $rows = [];
+            /** @var list<mixed> */
+            private array $args = [];
+            private int $next = 1;
+
+            public function prepare(string $sql, ...$args): string
+            {
+                $this->args = $args;
+                return $sql;
+            }
+
+            public function get_charset_collate(): string
+            {
+                return '';
+            }
+
+            public function get_row(string $sql, $mode)
+            {
+                return $this->rows[$this->args[0] . '|' . $this->args[1]] ?? null;
+            }
+
+            public function query(string $sql): int
+            {
+                [$user, $scope, $status, $data, $reason, $by, $now] = $this->args;
+                $key = $user . '|' . $scope;
+                $this->rows[$key] = [
+                    'id' => $this->rows[$key]['id'] ?? $this->next++,
+                    'user_id' => $user, 'scope' => $scope, 'status' => $status, 'data' => $data,
+                    'reason' => $reason, 'decided_by' => $by,
+                    'created_at' => $this->rows[$key]['created_at'] ?? $now, 'updated_at' => $now,
+                ];
+                return 1;
+            }
+
+            public function get_col(string $sql): array
+            {
+                return str_contains($sql, 'termmeta WHERE') ? [] : $this->candidates;
+            }
+
+            public function get_results(string $sql, $mode): array
+            {
+                return array_values(array_filter($this->rows, fn ($r) => (int) $r['user_id'] === (int) ($this->args[0] ?? 0)));
+            }
+
+            public function delete(string $table, array $where): void
+            {
+                foreach ($this->rows as $k => $r) {
+                    if ((int) $r['user_id'] === (int) $where['user_id']) {
+                        unset($this->rows[$k]);
+                    }
+                }
+            }
+        };
+        $GLOBALS['wpdb'] = $this->db;
+        Functions\when('wp_unslash')->returnArg();
+        Functions\when('error_log')->justReturn(true);
+        Functions\when('is_admin')->justReturn(false);
+        Functions\when('wp_doing_cron')->justReturn(false);
+        Functions\when('get_option')->alias(fn (string $k, $d = false) => $this->options[$k] ?? $d);
+        Functions\when('update_option')->alias(function (string $k, $v): bool {
+            $this->options[$k] = $v;
+            return true;
+        });
+        Functions\when('get_post_meta')->alias(fn (int $id, string $k) => $this->postMeta[$id][$k] ?? '');
+        Functions\when('get_term_meta')->alias(fn (int $id, string $k) => $this->termMeta[$id][$k] ?? '');
+        Functions\when('wp_get_post_terms')->alias(fn (int $id) => $this->productTerms[$id] ?? []);
+        Functions\when('get_ancestors')->justReturn([]);
+        Functions\when('wp_get_post_parent_id')->justReturn(0);
+        Functions\when('get_post_type')->justReturn('product');
+        Functions\when('get_current_user_id')->alias(fn () => $this->user);
+        Functions\when('wp_json_encode')->alias(static fn ($v) => json_encode($v));
+        $this->options['hwe_access_db_version'] = '1';
+        $this->options['hwe_access_in_use'] = 1;
+        $this->options['hwe_scope_catalog_in_use'] = 1;
+        // Tienda «sur»: registro aprobado (concesión), manual, con fecha y declaración.
+        $this->options['hwe_access_scopes'] = ['sur' => ['requirement' => 'grant', 'approval' => 'manual', 'fields' => ['birthdate', 'declaration']]];
+        $this->postMeta = [
+            10 => [],                              // principal, público
+            20 => ['_hwe_scope' => 'sur'],         // de la tienda con acceso
+            30 => ['_hwe_access' => 'session'],    // principal, con sesión
+        ];
+        $this->loadOwnFile('mu-plugins/hwe-scope-catalog.php');
+        $this->loadOwnFile('mu-plugins/hwe-access.php');
+    }
+
+    private function bff(string $scope = ''): void
+    {
+        $_SERVER = ['HTTP_X_HWE_INTERNAL_SECRET' => self::SECRET];
+        if ('' !== $scope) {
+            $_SERVER['HTTP_X_HWE_SCOPE'] = $scope;
+        }
+    }
+
+    private function grant(int $user, string $scope, string $status): void
+    {
+        $this->db->rows[$user . '|' . $scope] = ['id' => 1, 'user_id' => $user, 'scope' => $scope, 'status' => $status, 'data' => '{}', 'reason' => 'x', 'created_at' => 'a', 'updated_at' => 'b'];
+        hwe_access_forget_cache();
+    }
+
+    public function testRequirementsAndWhoCanSee(): void
+    {
+        $this->bff('sur');
+        $this->assertSame('grant', hwe_access_product_requirement(20));
+        $this->assertSame('session', hwe_access_product_requirement(30));
+        $this->assertSame('', hwe_access_product_requirement(10));
+
+        $this->assertFalse(hwe_access_can_view_product(20, 0), 'sin sesión, oculto');
+        $this->assertFalse(hwe_access_can_view_product(20, 7), 'con sesión y sin concesión, oculto');
+        $this->grant(7, 'sur', 'pending');
+        $this->assertFalse(hwe_access_can_view_product(20, 7), 'pendiente no basta');
+        $this->grant(7, 'sur', 'approved');
+        $this->assertTrue(hwe_access_can_view_product(20, 7));
+        $this->grant(7, 'sur', 'revoked');
+        $this->assertFalse(hwe_access_can_view_product(20, 7), 'revocada, otra vez oculto');
+
+        $this->assertFalse(hwe_access_can_view_product(30, 0));
+        $this->assertTrue(hwe_access_can_view_product(30, 7));
+    }
+
+    public function testACategoryRequirementIsInherited(): void
+    {
+        $this->productTerms[10] = [5];
+        $this->termMeta[5] = ['_hwe_access' => 'session'];
+        $this->assertSame('session', hwe_access_product_requirement(10));
+    }
+
+    public function testWithoutAnyRequirementNothingIsFiltered(): void
+    {
+        $this->options['hwe_access_in_use'] = 0;
+        $this->assertTrue(hwe_access_can_view_product(20, 0));
+        $this->assertSame([], hwe_access_hidden_product_ids());
+    }
+
+    public function testListingsExcludeWhatTheVisitorCannotSee(): void
+    {
+        $this->bff('sur');
+        $this->db->candidates = [20, 30];
+        $query = new class (['post_type' => 'product']) {
+            public function __construct(public array $query_vars)
+            {
+            }
+
+            public function get(string $k)
+            {
+                return $this->query_vars[$k] ?? '';
+            }
+
+            public function set(string $k, $v): void
+            {
+                $this->query_vars[$k] = $v;
+            }
+        };
+        hwe_access_filter_posts($query);
+        $this->assertSame([20, 30], $query->query_vars['post__not_in']);
+
+        $this->user = 7;
+        $this->grant(7, 'sur', 'approved');
+        unset($GLOBALS['hwe_access_hidden']);
+        $query->query_vars = ['post_type' => 'product'];
+        hwe_access_filter_posts($query);
+        $this->assertArrayNotHasKey('post__not_in', $query->query_vars, 'con concesión y sesión, se ve todo');
+    }
+
+    public function testSingleReadsGraphqlAndCart(): void
+    {
+        $this->bff('sur');
+        $route = new class {
+            public function get_route(): string
+            {
+                return '/wc/store/v1/products/20';
+            }
+        };
+        $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $route));
+        $this->assertTrue(hwe_access_graphql_private(false, 'PostObject', (object) ['ID' => 20, 'post_type' => 'product']));
+
+        $removed = [];
+        $cart = new class ($removed) {
+            public function __construct(public array &$removed)
+            {
+            }
+
+            public function get_cart(): array
+            {
+                return ['a' => ['product_id' => 20], 'b' => ['product_id' => 10]];
+            }
+
+            public function remove_cart_item(string $key): void
+            {
+                $this->removed[] = $key;
+            }
+        };
+        hwe_access_clean_cart($cart);
+        $this->assertSame(['a'], $removed, 'una concesión revocada retira sus líneas');
+
+        $product = new class {
+            public function get_id(): int
+            {
+                return 20;
+            }
+        };
+        $this->expectExceptionMessage('access_session_required');
+        hwe_access_validate_add_to_cart($product);
+    }
+
+    public function testAddToCartWithSessionAndWithoutGrantGivesTheGrantReason(): void
+    {
+        $this->bff('sur');
+        $this->user = 7;
+        $product = new class {
+            public function get_id(): int
+            {
+                return 20;
+            }
+        };
+        $this->expectExceptionMessage('access_grant_required');
+        hwe_access_validate_add_to_cart($product);
+    }
+
+    public function testAMembershipRankOrRoleNeverGivesTheGrant(): void
+    {
+        $this->bff('sur');
+        $this->user = 1;
+        Functions\when('current_user_can')->justReturn(true);
+        $this->assertFalse(hwe_access_can_view_product(20, 1));
+    }
+
+    public function testRequestValidationAndApprovalModes(): void
+    {
+        $this->assertSame('access_session_required', hwe_access_request(0, 'sur', [])['error']);
+        $this->assertSame('access_birthdate_invalid', hwe_access_request(7, 'sur', ['birthdate' => '2026-13-40'])['error']);
+        $minor = (new \DateTimeImmutable('-17 years'))->format('Y-m-d');
+        $this->assertSame('access_underage', hwe_access_request(7, 'sur', ['birthdate' => $minor, 'declaration' => true])['error']);
+        $this->assertSame('access_declaration_required', hwe_access_request(7, 'sur', ['birthdate' => '1990-01-01'])['error']);
+
+        $ok = hwe_access_request(7, 'sur', ['birthdate' => '1990-01-01', 'declaration' => true]);
+        $this->assertTrue($ok['ok']);
+        $this->assertSame('pending', $ok['grant']['status'], 'aprobación manual: queda pendiente');
+        $this->assertSame(['birthdate' => '1990-01-01', 'declaration' => 'accepted'], $ok['grant']['data']);
+
+        $this->options['hwe_access_scopes']['sur']['approval'] = 'auto';
+        $auto = hwe_access_request(8, 'sur', ['birthdate' => '1990-01-01', 'declaration' => true]);
+        $this->assertSame('approved', $auto['grant']['status'], 'aprobación automática');
+    }
+
+    public function testDecisionsNeedAReasonToRejectOrRevoke(): void
+    {
+        hwe_access_request(7, 'sur', ['birthdate' => '1990-01-01', 'declaration' => true]);
+        $this->assertSame('access_reason_required', hwe_access_decide(7, 'sur', 'rejected', ' ', 1)['error']);
+        $this->assertTrue(hwe_access_decide(7, 'sur', 'rejected', 'Datos incompletos', 1)['ok']);
+        $payload = hwe_access_status_payload('sur', 7);
+        $this->assertSame(['rejected', 'Datos incompletos'], [$payload['status'], $payload['reason']]);
+        $this->assertTrue(hwe_access_decide(7, 'sur', 'approved', '', 1)['ok']);
+        $this->assertNull(hwe_access_status_payload('sur', 7)['reason'], 'el motivo solo con rechazo o revocación');
+        $this->assertSame('none', hwe_access_status_payload('sur', 9)['status']);
+    }
+
+    public function testPublicCollectionsDropWhatIsHidden(): void
+    {
+        $this->bff();
+        $response = fn (array $data) => new \WP_REST_Response($data);
+        $request = fn (string $route) => new class ($route) {
+            public function __construct(private string $route)
+            {
+            }
+
+            public function get_route(): string
+            {
+                return $this->route;
+            }
+        };
+        $reviews = hwe_access_filter_collections($response([['product_id' => 20], ['product_id' => 10]]), null, $request('/wc/store/v1/products/reviews'));
+        $this->assertSame([['product_id' => 10]], $reviews->get_data());
+
+        $comments = hwe_access_filter_collections($response([['post' => 30], ['post' => 10]]), null, $request('/wp/v2/comments'));
+        $this->assertSame([['post' => 10]], $comments->get_data());
+
+        $this->postMeta[50] = ['_wp_attached_file' => 'hwe-restricted/sur/foto.jpg'];
+        $this->postMeta[51] = ['_wp_attached_file' => '2026/12/foto.jpg'];
+        $media = hwe_access_filter_collections($response([['id' => 50], ['id' => 51]]), null, $request('/wp/v2/media'));
+        $this->assertSame([['id' => 51]], $media->get_data());
+
+        $search = hwe_access_filter_collections($response([['id' => 20, 'subtype' => 'product'], ['id' => 3, 'subtype' => 'post']]), null, $request('/wp/v2/search'));
+        $this->assertSame([['id' => 3, 'subtype' => 'post']], $search->get_data());
+
+        $best = hwe_access_filter_collections($response(['items' => [['id' => 20], ['id' => 10]]]), null, $request('/hwe/v1/best-sellers'));
+        $this->assertSame(['items' => [['id' => 10]]], $best->get_data());
+
+        Functions\when('wp_parse_url')->alias(static fn ($url, $part) => parse_url($url, $part));
+        Functions\when('sanitize_title')->returnArg();
+        Functions\when('get_page_by_path')->alias(static fn (string $slug) => 'oculto' === $slug ? (object) ['ID' => 20] : null);
+        Functions\when('get_term_by')->justReturn(false);
+        $banners = hwe_access_filter_collections(
+            $response(['hero' => ['slides' => [['link' => '/products/oculto'], ['link' => '/products/vela'], ['link' => '']]]]),
+            null,
+            $request('/hwe/v1/banners')
+        );
+        $this->assertSame([['link' => '/products/vela'], ['link' => '']], $banners->get_data()['hero']['slides']);
+
+        $single = hwe_access_filter_collections($response(['id' => 50]), null, $request('/wp/v2/media/50'));
+        $this->assertInstanceOf(\WP_Error::class, $single);
+    }
+
+    public function testFeedsOembedAndIndexNow(): void
+    {
+        $args = hwe_access_feed_args(['status' => ['publish']]);
+        $this->assertSame(['key' => '_hwe_scope', 'compare' => 'NOT EXISTS'], $args['meta_query'][0]);
+        $this->assertSame(['key' => '_hwe_access', 'compare' => 'NOT EXISTS'], $args['meta_query'][1]);
+        $this->bff();
+        $this->assertSame(0, hwe_access_oembed_post_id(30));
+        $this->assertSame(10, hwe_access_oembed_post_id(10));
+        $this->assertFalse(hwe_access_announceable(true, 30));
+    }
+
+    public function testPrivacyExportAndErase(): void
+    {
+        $this->grant(7, 'sur', 'approved');
+        Functions\when('get_user_by')->justReturn((object) ['ID' => 7]);
+        $export = hwe_access_privacy_export('ana@example.test');
+        $this->assertCount(1, $export['data']);
+        $this->assertSame('hwe-access', $export['data'][0]['group_id']);
+        $erase = hwe_access_privacy_erase('ana@example.test');
+        $this->assertTrue($erase['items_removed']);
+        $this->assertSame([], $this->db->rows);
+    }
+}
