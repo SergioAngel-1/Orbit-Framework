@@ -51,6 +51,13 @@ responde 404 a todo (falla cerrado).
   apagada sin la variable), y entonces se llaman `<base>_sh`; el resto son siempre del host. En un
   host cerrado ninguna lleva dominio y todas se llaman `__Host-…`. Cada modo tiene su nombre: dos
   variantes nunca conviven con el mismo. El origen permitido de una escritura es el del propio host.
+- **Lecturas de pedidos y clientes sin petición de un host** (`runUnscoped`): con el mapa
+  encendido, toda lectura de `/orders` o `/customers` por `wc/v3` se aísla en el ámbito del `Host`,
+  y fuera de una petición, en el principal. Una ruta **de servidor a servidor** de la instancia
+  que deba ver los pedidos de todas las tiendas (un webhook de pago, una conciliación, una
+  exportación) envuelve su trabajo en `runUnscoped(fn)` (`@/lib/hosts/scope-context`), como el
+  webhook de pago del núcleo. Solo en rutas autenticadas por firma o secreto, nunca en una que
+  responda a un cliente: le enseñaría pedidos de otras tiendas.
 - **Datos de compra:** pedidos (marcados con `_hwe_scope`), carrito (un `Cart-Token` propio del
   host, sin carrito persistente de Woo en las tiendas), favoritos, libreta y dirección de la
   cuenta, por tienda (`hwe-scope-data.php`).

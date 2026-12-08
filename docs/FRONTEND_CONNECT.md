@@ -805,6 +805,8 @@ Guía completa: `docs/HOSTS.md`. Con `HWE_HOSTS` apagado nada de esto aplica.
   vistas de una tienda viven en `app/hwe-scope/[locale]/[scope]/` (instancia) y leen con
   `runInStore(params.scope, …)`: en una tienda con `"access": true` el catálogo va con el JWT del
   cliente y sin caché compartida.
+- **Rutas de servidor a servidor que lean pedidos o clientes de todas las tiendas** (webhook,
+  conciliación): `runUnscoped(fn)`; sin él, se aíslan en el ámbito del `Host` (`docs/HOSTS.md` §3).
 - **`GET /api/access`** (tienda del `Host`; en el principal, 404): `{ scope, requirement:
   "session"|"grant"|null, approval, fields: ("birthdate"|"declaration")[], signed_in, status:
   "none"|"pending"|"approved"|"rejected"|"revoked", reason }` (`reason` solo con `rejected` o
