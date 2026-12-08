@@ -143,6 +143,25 @@ function hwe_scope_partitions_query( $query ): bool {
 }
 
 /**
+ * Marca como internas (`hwe_scope_unpartitioned`) las consultas de WooCommerce cuyo resultado va
+ * a una caché común a todos los ámbitos: los ids de destacados (`get_featured_product_ids()`,
+ * transitorio `wc_featured_products`: `fields => 'id=>parent'` y `tax_query` de
+ * `product_visibility`). Quien la consume (`post__in` con esos ids) se parte después.
+ */
+function hwe_scope_mark_internal_queries( $query ): void {
+	if ( ! is_object( $query ) || ! method_exists( $query, 'get' ) || 'id=>parent' !== $query->get( 'fields' ) ) {
+		return;
+	}
+	$tax = $query->get( 'tax_query' );
+	foreach ( is_array( $tax ) ? $tax : array() as $clause ) {
+		if ( is_array( $clause ) && 'product_visibility' === ( $clause['taxonomy'] ?? '' ) ) {
+			$query->set( 'hwe_scope_unpartitioned', true );
+			return;
+		}
+	}
+}
+
+/**
  * Productos (y sus variaciones) que la partición deja fuera de `$scope`: para el principal, los
  * de cualquier tienda; para una tienda, los suyos van en `post__in`. Una consulta por petición.
  *
@@ -394,6 +413,7 @@ function hwe_scope_catalog_save( int $post_id ): void {
 }
 
 if ( function_exists( 'add_action' ) ) {
+	add_action( 'pre_get_posts', 'hwe_scope_mark_internal_queries', 5, 1 );
 	add_action( 'pre_get_posts', 'hwe_scope_catalog_posts', 20, 1 );
 	add_filter( 'posts_clauses', 'hwe_scope_catalog_clauses', 20, 2 );
 	add_action( 'pre_get_terms', 'hwe_scope_catalog_terms', 20, 1 );

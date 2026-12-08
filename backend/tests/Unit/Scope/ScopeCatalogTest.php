@@ -186,6 +186,24 @@ final class ScopeCatalogTest extends TestCase
         $this->assertSame([10], $query->query_vars['post__in']);
     }
 
+    public function testWooFeaturedIdsQueryIsInternalAndNotPartitioned(): void
+    {
+        // `get_featured_product_ids()` alimenta el transitorio común `wc_featured_products`:
+        // si se partiera, quedaría según el ámbito de quien lo pidió primero.
+        $this->wpdbWithScopedIds();
+        $this->bff('norte');
+        $query = $this->wpQuery([
+            'post_type' => ['product', 'product_variation'],
+            'suppress_filters' => true,
+            'fields' => 'id=>parent',
+            'tax_query' => ['relation' => 'AND', ['taxonomy' => 'product_visibility', 'terms' => [7]]],
+        ]);
+        hwe_scope_mark_internal_queries($query);
+        hwe_scope_catalog_posts($query);
+        $this->assertTrue($query->query_vars['hwe_scope_unpartitioned']);
+        $this->assertArrayNotHasKey('post__in', $query->query_vars);
+    }
+
     public function testChildrenAndExplicitlyUnpartitionedQueriesAreNotPartitioned(): void
     {
         $this->bff('norte');
