@@ -203,6 +203,67 @@ final class RestrictedUploadsTest extends TestCase
         $this->assertStringStartsWith('hwe-restricted/sur/', $meta[90]['_wp_attached_file'], 'tienda con requisito');
     }
 
+    /** `$wpdb` que dice qué productos usan un adjunto (destacada, galería o padre). */
+    private function owners(array $productIds): void
+    {
+        $GLOBALS['wpdb'] = new class ($productIds) {
+            public string $posts = 'wp_posts';
+            public string $postmeta = 'wp_postmeta';
+
+            public function __construct(private array $ids)
+            {
+            }
+
+            public function prepare(string $sql, ...$args): string
+            {
+                return $sql;
+            }
+
+            public function get_col(string $sql): array
+            {
+                return $this->ids;
+            }
+        };
+    }
+
+    public function testDeletingARestrictedProductNeverPublishesItsMedia(): void
+    {
+        // Al borrar (o vaciar la papelera), WordPress borra sus metas: `_hwe_scope` cae y el
+        // producto deja de parecer restringido. Durante el borrado no se publica nada.
+        $meta = [
+            20 => ['_thumbnail_id' => '90'],
+            90 => ['_wp_attached_file' => 'hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', '_wp_attachment_metadata' => []],
+        ];
+        $base = $this->mediaFixture($meta, ['hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg']);
+        $this->owners([20]);
+        hwe_access_mark_deleting(20);
+        hwe_access_restrict_on_meta(1, 20, '_hwe_scope', 'sur');
+        hwe_access_restrict_on_terms(20, [], [], 'product_cat');
+        $this->assertSame('hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', $meta[90]['_wp_attached_file']);
+        $this->assertFileExists($base . '/hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg');
+    }
+
+    public function testASharedImageKeepsTheMostRestrictiveState(): void
+    {
+        // La imagen 90 la usan el producto 20 (público) y el 21 (restringido de «sur»).
+        $meta = [
+            20 => ['_thumbnail_id' => '90'],
+            21 => ['_hwe_scope' => 'sur', '_thumbnail_id' => '90'],
+            90 => ['_wp_attached_file' => 'hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', '_wp_attachment_metadata' => []],
+        ];
+        $this->mediaFixture($meta, ['hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg']);
+        $this->owners([20, 21]);
+        hwe_access_restrict_product_media(20);
+        $this->assertSame('hwe-restricted/sur/2026/12/foto-0123456789abcdef.jpg', $meta[90]['_wp_attached_file'], 'guardar el público no la publica');
+
+        // Y en público, si el restringido la usa, se cierra.
+        $meta[90]['_wp_attached_file'] = '2026/12/foto.jpg';
+        $base = $this->mediaFixture($meta, ['2026/12/foto.jpg']);
+        hwe_access_restrict_product_media(20);
+        $this->assertStringStartsWith('hwe-restricted/sur/', $meta[90]['_wp_attached_file']);
+        $this->assertFileDoesNotExist($base . '/2026/12/foto.jpg');
+    }
+
     public function testTheRestrictedUrlPointsToTheStoreHost(): void
     {
         $this->assertSame(

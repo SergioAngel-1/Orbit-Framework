@@ -89,8 +89,9 @@ responde 404 a todo (falla cerrado).
   importación REST) se mueve allí al guardar el requisito del producto, de su categoría o de la
   tienda, el ámbito, sus categorías o sus imágenes, con un sufijo aleatorio en cada fichero
   (también `-scaled`, el original y los tamaños). Al quitar el requisito o devolver el producto
-  al principal, vuelven a la carpeta pública. Un adjunto compartido sigue al último producto
-  guardado. **Límite de la v1:** quien conozca la URL los abre sin
+  al principal, vuelven a la carpeta pública. Un adjunto compartido sigue al producto más
+  restrictivo que lo use (nunca se publica mientras un restringido lo use), y borrar un producto
+  restringido no publica sus medios. **Límite de la v1:** quien conozca la URL los abre sin
   concesión; los productos con acceso del sitio principal conservan su carpeta.
 - **Página de acceso:** `/api/access` (estado y solicitud); la vista es de la instancia (el ejemplo
   vivo trae una mínima en `app/hwe-scope/[locale]/[scope]/access`). Responde 200 con `noindex` en un host

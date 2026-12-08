@@ -102,8 +102,51 @@ function hwe_access_restrict_product_media( int $product_id ): void {
 	$child = function_exists( 'get_children' ) ? get_children( array( 'post_parent' => $product_id, 'post_type' => 'attachment', 'fields' => 'ids' ) ) : array();
 	$ids   = array_merge( $ids, array_map( 'intval', is_array( $child ) ? array_values( $child ) : array() ) );
 	foreach ( array_unique( array_filter( $ids ) ) as $attachment_id ) {
-		hwe_access_restrict_attachment( (int) $attachment_id, $scope );
+		hwe_access_restrict_attachment( (int) $attachment_id, $scope, $product_id );
 	}
+}
+
+/**
+ * Ámbitos restringidos de los OTROS productos que usan un adjunto (imagen destacada, galería o
+ * padre). Una imagen compartida sigue al más restrictivo: nunca se publica mientras un producto
+ * restringido la use.
+ *
+ * @return list<string>
+ */
+function hwe_access_attachment_other_scopes( int $attachment_id, int $except_product ): array {
+	global $wpdb;
+	if ( ! isset( $wpdb ) || ! is_object( $wpdb ) || ! method_exists( $wpdb, 'get_col' ) ) {
+		return array();
+	}
+	$owners = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' AND meta_value = %d
+			UNION SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_product_image_gallery' AND FIND_IN_SET(%d, meta_value)
+			UNION SELECT post_parent FROM {$wpdb->posts} WHERE ID = %d AND post_parent > 0", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$attachment_id,
+			$attachment_id,
+			$attachment_id
+		)
+	);
+	$scopes = array();
+	foreach ( array_unique( array_map( 'intval', (array) $owners ) ) as $owner ) {
+		if ( $owner > 0 && $owner !== $except_product && ! hwe_access_is_deleting( $owner ) && 'product' === get_post_type( $owner ) ) {
+			$scope = hwe_access_product_restricted_scope( $owner );
+			if ( '' !== $scope ) {
+				$scopes[] = $scope;
+			}
+		}
+	}
+	return array_values( array_unique( $scopes ) );
+}
+
+/** Productos que se están borrando en esta petición: durante el borrado nunca se publica nada. */
+function hwe_access_mark_deleting( $post_id ): void {
+	$GLOBALS['hwe_access_deleting'][ (int) $post_id ] = true;
+}
+
+function hwe_access_is_deleting( int $post_id ): bool {
+	return ! empty( $GLOBALS['hwe_access_deleting'][ $post_id ] );
 }
 
 /**
@@ -112,10 +155,20 @@ function hwe_access_restrict_product_media( int $product_id ): void {
  * sufijo aleatorio (nombre no adivinable); entre carpetas restringidas o de vuelta, conserva el
  * nombre.
  */
-function hwe_access_restrict_attachment( int $attachment_id, string $scope ): void {
+function hwe_access_restrict_attachment( int $attachment_id, string $scope, int $product_id = 0 ): void {
 	$file = (string) get_post_meta( $attachment_id, '_wp_attached_file', true );
 	if ( '' === $file || ( '' !== $scope && ! hwe_scope_is_valid_id( $scope ) ) ) {
 		return;
+	}
+	// Imagen compartida: gana el más restrictivo (falla hacia cerrado). Si otro producto
+	// restringido la usa en su carpeta, se queda; si iba a publicarse, se cierra con ese otro.
+	$others  = hwe_access_attachment_other_scopes( $attachment_id, $product_id );
+	$current = 0 === strpos( $file, HWE_ACCESS_RESTRICTED_UPLOADS . '/' ) ? ( explode( '/', $file, 3 )[1] ?? '' ) : '';
+	if ( '' !== $current && in_array( $current, $others, true ) ) {
+		return;
+	}
+	if ( '' === $scope && ! empty( $others ) ) {
+		$scope = $others[0];
 	}
 	$prefix = HWE_ACCESS_RESTRICTED_UPLOADS . '/';
 	$public = $file;
@@ -174,6 +227,9 @@ function hwe_access_restrict_attachment( int $attachment_id, string $scope ): vo
 
 /** Al guardar el requisito, el ámbito o las imágenes de un producto, se restringen sus medios. */
 function hwe_access_restrict_on_meta( $meta_id, $object_id, $meta_key, $meta_value ): void {
+	if ( hwe_access_is_deleting( (int) $object_id ) ) {
+		return;
+	}
 	if ( ! in_array( $meta_key, array( HWE_ACCESS_META, '_hwe_scope', '_thumbnail_id', '_product_image_gallery' ), true ) ) {
 		return;
 	}
@@ -187,7 +243,7 @@ function hwe_access_restrict_new_attachment( $attachment_id ): void {
 	$parent = function_exists( 'wp_get_post_parent_id' ) ? (int) wp_get_post_parent_id( (int) $attachment_id ) : 0;
 	$scope  = $parent > 0 && 'product' === get_post_type( $parent ) ? hwe_access_product_restricted_scope( $parent ) : '';
 	if ( '' !== $scope ) {
-		hwe_access_restrict_attachment( (int) $attachment_id, $scope );
+		hwe_access_restrict_attachment( (int) $attachment_id, $scope, $parent );
 	}
 }
 
@@ -208,6 +264,9 @@ function hwe_access_restrict_on_term_meta( $meta_id, $term_id, $meta_key, $meta_
 
 /** Categorías asignadas a un producto (CRUD de Woo, asignación en bloque, importación). */
 function hwe_access_restrict_on_terms( $object_id, $terms = array(), $tt_ids = array(), $taxonomy = '' ): void {
+	if ( hwe_access_is_deleting( (int) $object_id ) ) {
+		return;
+	}
 	if ( 'product_cat' === $taxonomy && 'product' === get_post_type( (int) $object_id ) ) {
 		hwe_access_restrict_product_media( (int) $object_id );
 	}
@@ -221,6 +280,7 @@ function hwe_access_restrict_on_scope_saved( string $scope, ?array $config = nul
 }
 
 if ( function_exists( 'add_filter' ) ) {
+	add_action( 'before_delete_post', 'hwe_access_mark_deleting', 1, 1 );
 	add_action( 'added_post_meta', 'hwe_access_restrict_on_meta', 20, 4 );
 	add_action( 'deleted_post_meta', 'hwe_access_restrict_on_meta', 20, 4 );
 	add_action( 'deleted_term_meta', 'hwe_access_restrict_on_term_meta', 20, 4 );
