@@ -46,6 +46,10 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   (`CADDY_IMAGE`, `CADDY_DNS_TOKEN`, `caddy/certs/`).
 
 ### Fixed
+- **Seguridad: rutas REST con otras mayúsculas.** WordPress empareja las rutas sin distinguir mayúsculas y
+  `hwe-bff-only` comparaba la ruta tal cual: `/wp-json/WC/Store/v1/cart` o `/HWE/v1/Auth/login` llegaban a la
+  Store API y a la autenticación sin el secreto del BFF. Ahora se comparan en minúsculas (también los guardas
+  de tiendas por host y acceso).
 - **Borrado de cookies tras la fusión de Next.** Al juntar las cookies de `cookies()` con las de la respuesta,
   Next vuelve a parsear estas y descarta `Max-Age=0`; las opciones de borrado llevan también una fecha pasada
   (`expires`), así que la cookie se borra en vez de quedarse como cookie de sesión vacía.
