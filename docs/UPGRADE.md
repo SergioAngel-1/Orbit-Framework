@@ -654,6 +654,43 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec wordpress \
   `.wasm`, `.txt`, `.html`…) reciben ahora 404: revisa la consola y la pestaña de red.
 - WooCommerce → método de descarga «Solo redirigir»: deja de funcionar; usa «Forzar descargas».
 
+## 3.16 Contrato `2.8.0`: tiendas por host, sin publicar (nota de actualización)
+
+**Aditivo y apagado por defecto.** Sin `HWE_HOSTS`, nada cambia al actualizar salvo un arreglo:
+con `COOKIE_DOMAIN` definida, la renovación del token en el proxy dejaba una segunda cookie de
+acceso solo del host y el borrado no alcanzaba la del dominio (ahora usa la misma política que el
+BFF). Guía completa: `docs/HOSTS.md`.
+
+Lo nuevo del contrato:
+
+- **Frontend:** `InstanceRegistry.hosts` (listas blancas por clase de host), el árbol
+  `app/[locale]/hwe-scope/[scope]/` para las vistas de las tiendas, y `lib/hosts/`
+  (`runWithScope`, `configForScope`, `closedPageMetadata`, `structuredDataAllowed`,
+  `measurementAllowed`).
+- **WordPress:** `hwe_request_scope()`, `hwe_scope_isolated()` y los filtros
+  `hwe_request_scope`, `hwe_product_announceable`, `hwe_email_frontend_base`,
+  `hwe_email_brand_name`, `hwe_email_logo_url`, `hwe_email_color`, `hwe_email_from_address`,
+  `hwe_email_from_name`, `hwe_memberships_discount_applies`,
+  `hwe_memberships_free_delivery_allowed`, `hwe_loyalty_event_earns` y
+  `hwe_loyalty_product_bonus_allowed` (`docs/PLUGIN_DEVELOPMENT.md` §0). Los pedidos de la REST y
+  de los webhooks llevan `hwe_scope` (de solo lectura).
+- **Despliegue:** `HWE_HOSTS` y `COOKIE_DOMAIN` llegan al frontend; `HEADLESS_EXTRA_ALLOWED_ORIGINS`
+  a WordPress; `CADDY_IMAGE`, `CADDY_DNS_TOKEN` y `caddy/certs/` para un comodín;
+  `caddy/store.caddy.example` y `caddy/store-closed.caddy.example`.
+
+**Encender** (en este orden): DNS y certificados → sitios en `caddy/conf.d/` → `HWE_HOSTS` (y
+`HEADLESS_EXTRA_ALLOWED_ORIGINS`) en `.env.prod` → recrear `frontend`, `wordpress` y `caddy`.
+Comprobación: un host que no está en el mapa responde 404 y el principal sigue sirviendo su ISR
+(`x-nextjs-cache: HIT` en la segunda petición).
+
+**Sesión compartida (opcional):** `COOKIE_DOMAIN=.<dominio>` comparte solo las cookies de sesión.
+Al encenderla, login, refresh y logout expiran la variante antigua (solo del host) de esas cookies;
+las de carrito, CSRF o consentimiento que una instalación anterior hubiera dejado con dominio
+caducan solas.
+
+**Revertir:** vaciar `HWE_HOSTS` y recrear el frontend; quitar los sitios de `conf.d/` y recargar
+Caddy. Los pedidos marcados con `_hwe_scope` se quedan en WordPress.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

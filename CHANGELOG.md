@@ -6,9 +6,35 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-Endurecimiento de `/wp-content/*` en Caddy. **Al actualizar:** recrear el contenedor `caddy`, volver a copiar
+**Tiendas por host** (contrato **2.8.0**, aditivo y apagado por defecto: `docs/HOSTS.md`,
+`docs/UPGRADE.md` §3.16) y endurecimiento de `/wp-content/*` en Caddy. **Al actualizar:** recrear el contenedor `caddy`, volver a copiar
 `caddy/admin.caddy.example` si se usa el panel en su propio host y revisar que no haya `.php` inesperados en
 `uploads/` (`docs/UPGRADE.md` §3.15). Sin cambios de contrato.
+
+### Added
+- **Tiendas por host (`HWE_HOSTS`).** Un despliegue sirve varias tiendas, cada una en su host. El proxy
+  responde 404 a los hosts desconocidos, cada tienda sirve su lista blanca (`InstanceRegistry.hosts`) y sus
+  páginas se reescriben al árbol `app/[locale]/hwe-scope/[scope]/` de la instancia, que no se sirve por su URL.
+  El ámbito sale siempre del `Host` (también en las rutas con punto) y WordPress solo cree `X-HWE-Scope` con el
+  secreto interno. La ISR del host principal no cambia.
+- **Rutas con punto por host y modo cerrado:** `robots.txt` sin ningún `Allow` en un host cerrado; sitemap,
+  `llms.txt`, `indexnow.txt` y `security.txt` por host; IndexNow solo anuncia lo que WordPress marca como
+  anunciable (`hwe_product_announceable`).
+- **Cookies, sesión y orígenes por host:** solo la sesión se comparte con `COOKIE_DOMAIN`; en un host cerrado,
+  cookies `__Host-` y sin dominio; borrado doble para migrar; origen permitido = el del propio host.
+- **Datos de compra por tienda:** pedidos (`_hwe_scope` y aislamiento en `wc/v3/orders`), carrito con
+  `Cart-Token` propio del host, favoritos, libreta y dirección de la cuenta (`hwe-scope-data.php`).
+- **Medición por ámbito:** `measurementAllowed`; sin medición, ni CAPI, ni contexto de seguimiento, ni aviso
+  externo, ni Sentry; CSP sin analítica en el host cerrado.
+- **Correos por tienda:** filtros `hwe_email_*` (base de enlaces, marca, colores y remitente).
+- **Ranuras «solo quitan»:** `hwe_memberships_discount_applies`, `hwe_memberships_free_delivery_allowed`,
+  `hwe_loyalty_event_earns`, `hwe_loyalty_product_bonus_allowed`.
+- **Caddy:** `caddy/store.caddy.example`, `caddy/store-closed.caddy.example` y comodín opcional
+  (`CADDY_IMAGE`, `CADDY_DNS_TOKEN`, `caddy/certs/`).
+
+### Fixed
+- **Proxy · Con `COOKIE_DOMAIN`, la renovación del token dejaba una segunda cookie de acceso** solo del host y
+  el borrado no alcanzaba la del dominio: `authCookie()` y `cookies.delete()` no usaban la política de cookies.
 
 ### Security
 - **Caddy · El 404 de los `.php` en `uploads/` no se estaba aplicando.** Caddy reordena los `handle` hermanos

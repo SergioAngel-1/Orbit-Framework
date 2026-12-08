@@ -1,0 +1,113 @@
+# Tiendas por host
+
+Un mismo despliegue puede servir **varias tiendas, cada una en su host** (`norte.tienda.com`,
+`sur.tienda.com`…), con el catálogo, el checkout, la cuenta y los correos del framework. Está
+**apagado por defecto**: sin `HWE_HOSTS`, el framework se comporta exactamente igual que siempre.
+
+Contrato de instancia **2.8.0** (`docs/UPGRADE.md` §3.16).
+
+## 1. Conceptos
+
+| Término | Qué es |
+|---|---|
+| **Ámbito** | Identificador de una tienda (`[a-z][a-z0-9-]{0,39}`). El ámbito **principal** es el sitio de siempre (sin id). |
+| **Clase** | `store` (tienda normal) o `closed` (tienda aislada: sin indexación, sin medición, sesión propia, sin la marca del principal). |
+| **Mapa** | `HWE_HOSTS`: qué hosts son del principal y cuáles de cada tienda. Se lee en ejecución. |
+| **Árbol de la tienda** | `app/[locale]/hwe-scope/[scope]/…`: las vistas de las tiendas. Son de la **instancia**; el núcleo reescribe hacia él. |
+
+## 2. El mapa (`HWE_HOSTS`)
+
+```json
+{
+  "main": ["tienda.com"],
+  "scopes": {
+    "norte": { "hosts": ["norte.tienda.com"], "class": "store", "sitemap": true },
+    "sur":   { "hosts": ["sur.tienda.com"],   "class": "closed", "access": true }
+  }
+}
+```
+
+Por ámbito: `sitemap` y `llms` (por defecto `false`: 404), `measurement` (por defecto `true`;
+siempre `false` en `closed`) y `access` (catálogo con acceso por concesión, entrega B). Un mapa mal
+formado aborta el arranque en producción (`secret-guard`) y, si llegara a cargarse, el proxy
+responde 404 a todo (falla cerrado).
+
+## 3. Qué hace el núcleo con el mapa encendido
+
+- **Proxy:** un host fuera del mapa → 404. Un host de tienda solo sirve su lista blanca de páginas
+  (`InstanceRegistry.hosts.<clase>.pages`; por defecto `DEFAULT_STORE_PAGES`) y de rutas del BFF
+  (`…api`; por defecto `DEFAULT_STORE_API`), y sus páginas se reescriben a
+  `/<idioma>/hwe-scope/<ámbito>/…`. Ese árbol responde 404 si se pide por su URL, con o sin mapa.
+  Las rutas firmadas (webhooks, revalidación) y `/api/health` no dependen del host.
+- **Ámbito de la petición:** sale **siempre del `Host`** (`withHostScope` en los Route Handlers,
+  `runWithScope` en las páginas de la tienda). Nunca de una cabecera de la petición: las rutas con
+  punto (`/api/x/12.0`) no pasan por el proxy. Hacia WordPress, el BFF manda `X-HWE-Scope`, que
+  `hwe-scope.php` solo cree con el secreto interno.
+- **Rutas con punto:** `robots.txt` de un host cerrado = `User-agent: *` y `Disallow: /`, sin
+  ningún `Allow` (también con `HWE_NOINDEX`). Sitemap, `llms.txt`, `indexnow.txt` y
+  `security.txt` por host. IndexNow solo anuncia productos que WordPress marca como anunciables
+  (`hwe_product_announceable`).
+- **Cookies:** solo las de sesión pueden compartirse con `COOKIE_DOMAIN` (sesión compartida,
+  apagada sin la variable); el resto son siempre del host. En un host cerrado ninguna lleva
+  dominio y las de sesión se llaman `__Host-…`. El origen permitido de una escritura es el del
+  propio host.
+- **Datos de compra:** pedidos (marcados con `_hwe_scope`), carrito (un `Cart-Token` propio del
+  host, sin carrito persistente de Woo en las tiendas), favoritos, libreta y dirección de la
+  cuenta, por tienda (`hwe-scope-data.php`).
+- **Medición:** `measurementAllowed(ámbito)`. Sin medición, ni CAPI, ni contexto de seguimiento
+  en el pedido, ni aviso externo, ni Sentry; el host cerrado lleva una CSP sin analítica.
+- **Correos:** el de un pedido de una tienda usa los filtros `hwe_email_*` de la instancia.
+- **Programas:** ranuras «solo quitan» (`hwe_memberships_discount_applies`,
+  `hwe_memberships_free_delivery_allowed`, `hwe_loyalty_event_earns`,
+  `hwe_loyalty_product_bonus_allowed`).
+
+## 4. Qué hace la instancia
+
+- Las vistas de `app/[locale]/hwe-scope/[scope]/` (el ejemplo vivo trae una mínima). En un host
+  cerrado: `closedPageMetadata()` y nada de JSON-LD ni Open Graph de producto
+  (`structuredDataAllowed()`). Para URLs absolutas, `configForScope(config, ámbito)`.
+- Su proveedor de analítica y su banner consultan `measurementAllowed`.
+- Los filtros de correo, las ranuras de los programas y los productos de cada tienda.
+- Un sitio de Caddy por tienda (`caddy/README.md`, «Tiendas por host») y sus orígenes en
+  `HEADLESS_EXTRA_ALLOWED_ORIGINS`.
+
+## 5. Encender y apagar
+
+1. DNS y certificado de cada host (`caddy/README.md`).
+2. `HWE_HOSTS` (y, si se quiere sesión compartida, `COOKIE_DOMAIN`) en el entorno del frontend;
+   `HEADLESS_EXTRA_ALLOWED_ORIGINS` con los orígenes de las tiendas para WordPress.
+3. Un sitio en `caddy/conf.d/` por tienda.
+4. Recrear `frontend`, `wordpress` y `caddy`.
+
+**Revertir:** vaciar `HWE_HOSTS` y recrear el frontend (todo vuelve al comportamiento de un solo
+host; los pedidos marcados siguen en WordPress y sus clientes los ven al volver a encenderlo), y
+quitar los sitios de `conf.d/`.
+
+## 6. Pruebas en local con varios hosts
+
+Objetivo: probar varios hosts con cookies de dominio padre sin tocar el DNS público ni el sistema.
+
+1. **Dominio:** uno bajo `.test` (reservado, no está en la lista de sufijos públicos, así que acepta
+   cookies de dominio): principal `shop.test`, tiendas `a.shop.test` y `b.shop.test`, cerrada
+   `c.shop.test`. **No** `*.localhost`: los navegadores lo tratan como contexto especial y las
+   cookies de dominio no son fiables.
+2. **Pila:** el compose de producción en local con un proyecto propio
+   (`docker compose -p <proyecto> -f docker-compose.prod.yml --env-file <env> up -d`), con
+   `PUBLIC_DOMAIN=shop.test`, el mapa, `COOKIE_DOMAIN=.shop.test` si se prueba la sesión compartida y
+   `HEADLESS_EXTRA_ALLOWED_ORIGINS` con las tiendas. Un sitio por tienda en `caddy/conf.d/`.
+3. **TLS:** las cookies `Secure` y `__Host-` exigen HTTPS. Añade `tls internal` a cada sitio de
+   prueba (la CA interna de Caddy) y usa `curl --cacert` con la raíz que Caddy deja en su volumen de
+   datos (`/data/caddy/pki/authorities/local/root.crt`), o `-k` solo en pruebas.
+4. **Resolución sin `/etc/hosts`:** `curl --resolve <host>:443:127.0.0.1 https://<host>/…`. El
+   navegador (solo si hace falta una revisión visual) necesita cuatro líneas en `/etc/hosts`.
+5. **Cookies:** un tarro de `curl` (`-c` y `-b`) compartido entre hosts reproduce lo que hace el
+   navegador con `Domain=.shop.test` y con `__Host-`.
+6. **Comprobaciones mínimas:**
+   - host desconocido → 404; ruta fuera de la lista blanca → 404;
+   - `robots.txt` del cerrado sin `Allow`; `X-Robots-Tag` y `Referrer-Policy: no-referrer` en sus
+     páginas;
+   - login en `a.shop.test`: con sesión compartida vale en `b.shop.test` y nunca en `c.shop.test`;
+   - el carrito de `a` no aparece en `b` ni en el principal;
+   - segunda petición a una página ISR del principal con `x-nextjs-cache: HIT`.
+7. **Limpieza:** `docker compose -p <proyecto> down`. El Docker local puede ser compartido: no podes
+   imágenes ni cachés globales.

@@ -29,6 +29,11 @@ export const instanceRegistry: InstanceRegistry = {
     exclude: ["/legal/cookies"],
   },
   timeZone: "America/Bogota",
+  // Tiendas por host (contrato 2.8): la clase cerrada sirve menos páginas que la normal.
+  // Solo actúa con `HWE_HOSTS`; sin el mapa, el núcleo no lo lee.
+  hosts: {
+    closed: { pages: ["/", "/access", "/login", "/register", "/products", "/cart", "/checkout"] },
+  },
   // Campos de producto declarativos: las mismas claves y tipos que `hwe_product_fields` del
   // backend (`mu-plugins/instance/50-example-product-field.php`).
   productFields: {
