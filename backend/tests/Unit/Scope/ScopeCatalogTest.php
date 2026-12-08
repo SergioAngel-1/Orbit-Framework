@@ -177,6 +177,15 @@ final class ScopeCatalogTest extends TestCase
         $this->assertArrayNotHasKey('post__in', $main->query_vars);
     }
 
+    public function testIncludeInTheMainSiteDoesNotBringProductsOfAStore(): void
+    {
+        $this->wpdbWithScopedIds();
+        $this->bff();
+        $query = $this->wpQuery(['post_type' => 'product', 'suppress_filters' => true, 'post__in' => [10, 20]]);
+        hwe_scope_catalog_posts($query);
+        $this->assertSame([10], $query->query_vars['post__in']);
+    }
+
     public function testChildrenAndExplicitlyUnpartitionedQueriesAreNotPartitioned(): void
     {
         $this->bff('norte');

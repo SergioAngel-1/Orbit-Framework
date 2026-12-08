@@ -191,6 +191,12 @@ function hwe_scope_catalog_posts( $query ): void {
 		$query->set( 'post__in', empty( $allowed ) ? array( 0 ) : $allowed );
 	}
 	if ( ! empty( $ids['not_in'] ) ) {
+		// `WP_Query` ignora `post__not_in` cuando hay `post__in`: también se resta de este.
+		$in = $query->get( 'post__in' );
+		if ( is_array( $in ) && ! empty( $in ) ) {
+			$left = array_values( array_diff( array_map( 'intval', $in ), $ids['not_in'] ) );
+			$query->set( 'post__in', empty( $left ) ? array( 0 ) : $left );
+		}
 		$current = $query->get( 'post__not_in' );
 		$query->set( 'post__not_in', array_values( array_unique( array_merge( is_array( $current ) ? array_map( 'intval', $current ) : array(), $ids['not_in'] ) ) ) );
 	}

@@ -226,8 +226,8 @@ function hwe_access_filter_posts( $query ): void {
 	if ( empty( $hidden ) ) {
 		return;
 	}
-	$current = $query->get( 'post__not_in' );
-	$query->set( 'post__not_in', array_values( array_unique( array_merge( is_array( $current ) ? $current : array(), $hidden ) ) ) );
+	// También del propio `post__in` (`?include=`, ofertas de la Store API, `wc_get_products`).
+	hwe_access_exclude_posts( $query, $hidden );
 	// Las variaciones de un producto oculto, también.
 	$parents = $query->get( 'post_parent__not_in' );
 	$query->set( 'post_parent__not_in', array_values( array_unique( array_merge( is_array( $parents ) ? $parents : array(), $hidden ) ) ) );
@@ -247,6 +247,13 @@ function hwe_access_filter_terms( $query ): void {
 		return;
 	}
 	$hidden = hwe_access_hidden_term_ids();
+	$include = $query->query_vars['include'] ?? array();
+	$include = is_string( $include ) ? wp_parse_id_list( $include ) : (array) $include;
+	if ( ! empty( $hidden ) && ! empty( $include ) ) {
+		// `include` manda sobre `exclude` en WP_Term_Query: se resta del propio `include`.
+		$left = array_values( array_diff( array_map( 'intval', $include ), $hidden ) );
+		$query->query_vars['include'] = empty( $left ) ? array( 0 ) : $left;
+	}
 	if ( ! empty( $hidden ) ) {
 		$current = (array) ( $query->query_vars['exclude'] ?? array() );
 		$query->query_vars['exclude'] = array_values( array_unique( array_merge( array_map( 'intval', $current ), $hidden ) ) );

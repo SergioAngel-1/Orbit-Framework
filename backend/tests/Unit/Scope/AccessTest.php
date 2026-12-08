@@ -363,6 +363,26 @@ final class AccessTest extends TestCase
         $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest('/wp/v2/product_cat', ['post' => '20'])));
     }
 
+    public function testIncludeDoesNotOverrideTheHiding(): void
+    {
+        // WP_Query ignora post__not_in con post__in (y WP_Term_Query, exclude con include).
+        $this->bff('sur');
+        $this->db->candidates = [20, 30];
+        $query = $this->postsQuery(['post_type' => 'product', 'post__in' => [20, 10]]);
+        hwe_access_filter_posts($query);
+        $this->assertSame([10], $query->query_vars['post__in']);
+        $only = $this->postsQuery(['post_type' => 'product', 'post__in' => [20]]);
+        hwe_access_filter_posts($only);
+        $this->assertSame([0], $only->query_vars['post__in'], 'nada que ver: ningún resultado');
+
+        $this->termMeta[5] = ['_hwe_access' => 'grant'];
+        $this->db->termCandidates = [5];
+        $terms = $this->postsQuery([]);
+        $terms->query_vars = ['taxonomy' => ['product_cat'], 'include' => [5, 6]];
+        hwe_access_filter_terms($terms);
+        $this->assertSame([6], $terms->query_vars['include']);
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');
