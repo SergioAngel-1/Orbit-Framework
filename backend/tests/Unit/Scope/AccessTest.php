@@ -605,6 +605,19 @@ final class AccessTest extends TestCase
         $this->assertLessThan(strpos($html, 'revoked'), strpos($html, 'pending'), 'en orden');
     }
 
+    public function testATrailingNewlineInTheRouteDoesNotSkipTheFilters(): void
+    {
+        // WordPress empareja `@^…$@i` y `$` admite un salto de línea final (`?rest_route=…%0A`).
+        $this->bff();
+        $response = hwe_access_filter_collections(
+            new \WP_REST_Response(['items' => [['id' => 30], ['id' => 10]]]),
+            null,
+            $this->restRequest("/hwe/v1/best-sellers\n")
+        );
+        $this->assertSame([['id' => 10]], $response->get_data()['items']);
+        $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest("/wp/v2/product/30\n")));
+    }
+
     public function testSingleReadsGraphqlAndCart(): void
     {
         $this->bff('sur');

@@ -37,13 +37,15 @@ function hwe_scope_is_valid_id( string $scope ): bool {
 }
 
 /**
- * Ruta REST de una petición en minúsculas. WordPress empareja las rutas sin distinguir
- * mayúsculas (`@^…$@i`): un guarda que compare la ruta tal cual se salta con `/wp/v2/Product/1`.
+ * Ruta REST de una petición, normalizada. WordPress empareja las rutas sin distinguir mayúsculas
+ * (`@^…$@i`), y `$` admite un salto de línea final: un guarda que compare la ruta tal cual se
+ * salta con `/wp/v2/Product/1` o con `/hwe/v1/best-sellers%0A`.
  *
  * @param mixed $request
  */
 function hwe_rest_route( $request ): string {
-	return is_object( $request ) && method_exists( $request, 'get_route' ) ? strtolower( (string) $request->get_route() ) : '';
+	// Y sin espacios ni saltos de línea en los extremos: `$` admite un salto final (`…%0A`).
+	return is_object( $request ) && method_exists( $request, 'get_route' ) ? strtolower( trim( (string) $request->get_route() ) ) : '';
 }
 
 /**
