@@ -19,6 +19,8 @@ export interface CookieOptions {
   sameSite: "lax" | "strict" | "none";
   path: string;
   maxAge?: number;
+  /** Fecha de caducidad; al expirar, la época (ver `expiredCookieOptions`). */
+  expires?: Date;
   domain?: string;
 }
 
@@ -148,6 +150,9 @@ export function staleSessionCookies(
     sameSite: "lax",
     path: "/",
     maxAge: 0,
+    // Next vuelve a parsear las cookies de una respuesta al fusionarlas con las de `cookies()`
+    // y descarta `Max-Age=0` (valor falso): la fecha pasada es la que caduca la cookie.
+    expires: new Date(0),
   };
   return bases.map((name) => ({ name, options }));
 }

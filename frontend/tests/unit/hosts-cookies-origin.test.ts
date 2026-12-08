@@ -152,6 +152,9 @@ describe("sesión en el proxy con tiendas por host", () => {
     const stale = lines.find((l) => l.startsWith("hwe_at="));
     expect(stale).toMatch(/^hwe_at=;/);
     expect(stale).not.toMatch(/domain=/i);
+    // Next vuelve a parsear las cookies de la respuesta al fusionar y descarta `Max-Age=0`:
+    // sin una caducidad explícita, el navegador la guardaría como cookie de sesión vacía.
+    expect(stale).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/i);
     expect(lines.some((l) => l.startsWith("hwe_ref=ABCD2345"))).toBe(true);
   });
 });
@@ -198,6 +201,12 @@ describe("migración a la sesión compartida con la fusión real de Next", () =>
     const stale = lines.find((l) => l.startsWith("hwe_at="));
     expect(stale).toMatch(/^hwe_at=;/);
     expect(stale).not.toMatch(/domain=/i);
+    // Al fusionar, Next vuelve a parsear la respuesta y descarta `Max-Age=0`: hace falta un
+    // `Expires` en el pasado o el navegador la guarda como cookie de sesión vacía.
+    expect(stale).toMatch(/Expires=Thu, 01 Jan 1970/i);
+    expect(lines.find((l) => l.startsWith("hwe_rt="))).toMatch(
+      /Expires=Thu, 01 Jan 1970/i,
+    );
   });
 
   it("logout: expira la compartida (con dominio) y la de siempre (sin dominio)", async () => {

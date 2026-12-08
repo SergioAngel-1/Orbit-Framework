@@ -81,7 +81,14 @@ export function expiredCookieOptions(
   path = "/",
   kind: CookieKind = "device",
 ): CookieOptions {
-  return { ...cookieOptionsFor(kind, hostClass()), path, maxAge: 0 };
+  // `expires` además de `maxAge: 0`: Next descarta `Max-Age=0` al volver a parsear las cookies
+  // de una respuesta (fusión con `cookies()`), y sin caducidad quedaría una cookie vacía.
+  return {
+    ...cookieOptionsFor(kind, hostClass()),
+    path,
+    maxAge: 0,
+    expires: new Date(0),
+  };
 }
 
 /**

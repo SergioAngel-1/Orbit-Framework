@@ -104,7 +104,7 @@ describe("las cookies existentes conservan sus opciones", () => {
     });
   });
 
-  it("borrado: maxAge 0 y path configurable", async () => {
+  it("borrado: maxAge 0, fecha pasada y path configurable", async () => {
     const { expiredCookieOptions } = await import("./cookies");
 
     expect(expiredCookieOptions()).toEqual({
@@ -113,6 +113,7 @@ describe("las cookies existentes conservan sus opciones", () => {
       sameSite: "lax",
       path: "/",
       maxAge: 0,
+      expires: new Date(0),
     });
     expect(expiredCookieOptions("/checkout").path).toBe("/checkout");
   });
