@@ -46,6 +46,7 @@ final class AccessTest extends TestCase
             public string $prefix = 'wp_';
             public string $postmeta = 'wp_postmeta';
             public string $termmeta = 'wp_termmeta';
+            public string $comments = 'wp_comments';
             public string $term_relationships = 'wp_term_relationships';
             public string $term_taxonomy = 'wp_term_taxonomy';
             /** @var list<int> */
@@ -616,6 +617,61 @@ final class AccessTest extends TestCase
         );
         $this->assertSame([['id' => 10]], $response->get_data()['items']);
         $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest("/wp/v2/product/30\n")));
+    }
+
+    /** Consulta de comentarios con `query_vars` como `WP_Comment_Query`. */
+    private function commentQuery(array $vars): object
+    {
+        return new class ($vars) {
+            public function __construct(public array $query_vars)
+            {
+            }
+        };
+    }
+
+    public function testReviewsAreFilteredInTheCommentQueryNotInTheResponse(): void
+    {
+        // `wp/v2/comments?type=review` (y `?post=`, `_fields`): partición por el ámbito del
+        // producto y ocultación por acceso en el SQL.
+        $this->bff();
+        $this->db->candidates = [20, 30];
+        $query = $this->commentQuery(['type' => 'review']);
+        hwe_access_filter_comment_query($query);
+        $clauses = hwe_access_comment_clauses(['join' => '', 'where' => 'comment_approved = 1'], $query);
+        $this->assertStringContainsString('wp_comments.comment_post_ID NOT IN (20,30)', $clauses['where']);
+        // Partición por ámbito: en el principal, los productos sin ámbito (y lo que no es producto).
+        $this->assertStringContainsString("hwe_cp.post_type NOT IN ('product', 'product_variation')", $clauses['where']);
+        $this->assertStringContainsString('hwe_cpm.meta_id IS NULL', $clauses['where']);
+    }
+
+    public function testTheCommentQueryCacheKeyDependsOnScopeAndCustomer(): void
+    {
+        // WP_Comment_Query cachea por sus variables de consulta, no por el SQL: sin separar la
+        // clave, una tienda (o un cliente con concesión) envenenaría la caché de otra.
+        $this->bff('sur');
+        $a = $this->commentQuery(['type' => 'review']);
+        hwe_access_filter_comment_query($a);
+        $this->bff();
+        $b = $this->commentQuery(['type' => 'review']);
+        hwe_access_filter_comment_query($b);
+        $this->assertNotSame($a->query_vars['comment__not_in'], $b->query_vars['comment__not_in']);
+        $this->user = 7;
+        $c = $this->commentQuery(['type' => 'review']);
+        hwe_access_filter_comment_query($c);
+        $this->assertNotSame($b->query_vars['comment__not_in'], $c->query_vars['comment__not_in']);
+        foreach ([$a, $b, $c] as $q) {
+            $this->assertLessThan(0, $q->query_vars['comment__not_in'][0], 'un id que no existe: no excluye nada');
+        }
+    }
+
+    public function testASingleReviewOfAHiddenProductIsNotFound(): void
+    {
+        Functions\when('get_comment')->alias(static fn (int $id) => (object) ['comment_post_ID' => 55 === $id ? 20 : 10]);
+        $this->bff();
+        foreach (['/wp/v2/comments/55', '/wp/v2/Comments/55', "/wp/v2/comments/55\n"] as $route) {
+            $this->assertInstanceOf(\WP_Error::class, hwe_access_guard(null, null, $this->restRequest($route)), $route);
+        }
+        $this->assertNull(hwe_access_guard(null, null, $this->restRequest('/wp/v2/comments/56')));
     }
 
     public function testSingleReadsGraphqlAndCart(): void

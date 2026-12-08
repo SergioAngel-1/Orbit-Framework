@@ -276,6 +276,60 @@ function hwe_access_filter_attachments( $query ): void {
 	hwe_access_exclude_posts( $query, hwe_access_hidden_attachment_ids() );
 }
 
+// ── Comentarios y reseñas ───────────────────────────────────────────────────
+
+/** ¿Se filtran los comentarios en esta petición? (catálogo por ámbito o acceso) */
+function hwe_access_comments_active(): bool {
+	return hwe_access_active() || ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() );
+}
+
+/**
+ * Comentarios y reseñas (`wp/v2/comments?type=review`, `?post=`, con `_fields`): las de un
+ * producto de otro ámbito o que el visitante no puede ver salen de la CONSULTA
+ * (`hwe_access_comment_clauses`). `WP_Comment_Query` cachea por sus variables de consulta, no por
+ * el SQL: un id inexistente (negativo) en `comment__not_in`, distinto por ámbito y cliente, separa
+ * la clave de la caché sin excluir nada.
+ */
+function hwe_access_filter_comment_query( $query ): void {
+	if ( ! is_object( $query ) || ! isset( $query->query_vars ) || ! hwe_access_comments_active() ) {
+		return;
+	}
+	$scope    = function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '';
+	$sentinel = -1 - ( abs( crc32( $scope . '|u' . hwe_access_current_user() ) ) % 2147483646 );
+	$current  = $query->query_vars['comment__not_in'] ?? array();
+	$current  = is_array( $current ) ? $current : wp_parse_id_list( $current );
+	$query->query_vars['comment__not_in']  = array_values( array_merge( array( $sentinel ), array_map( 'intval', $current ) ) );
+	$query->query_vars['hwe_access_filter'] = true;
+}
+
+/**
+ * SQL de la partición de comentarios: los de un producto solo si el producto es del ámbito de la
+ * petición, y nunca los de un producto oculto. Los de entradas y páginas no se tocan.
+ *
+ * @param array<string,string> $clauses
+ * @return array<string,string>
+ */
+function hwe_access_comment_clauses( $clauses, $query = null ) {
+	if ( ! is_array( $clauses ) || ! is_object( $query ) || empty( $query->query_vars['hwe_access_filter'] ) ) {
+		return $clauses;
+	}
+	global $wpdb;
+	$comments = $wpdb->comments;
+	if ( function_exists( 'hwe_scope_catalog_active' ) && hwe_scope_catalog_active() ) {
+		$scope = function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '';
+		$clauses['join'] = ( $clauses['join'] ?? '' ) . " LEFT JOIN {$wpdb->posts} hwe_cp ON hwe_cp.ID = {$comments}.comment_post_ID
+			LEFT JOIN {$wpdb->postmeta} hwe_cpm ON hwe_cpm.post_id = (CASE WHEN hwe_cp.post_type = 'product_variation' THEN hwe_cp.post_parent ELSE hwe_cp.ID END)
+				AND hwe_cpm.meta_key = '_hwe_scope'";
+		$owned = '' === $scope ? 'hwe_cpm.meta_id IS NULL' : $wpdb->prepare( 'hwe_cpm.meta_value = %s', $scope );
+		$clauses['where'] = ( $clauses['where'] ?? '' ) . " AND (hwe_cp.ID IS NULL OR hwe_cp.post_type NOT IN ('product', 'product_variation') OR {$owned})";
+	}
+	$hidden = hwe_access_hidden_product_ids();
+	if ( ! empty( $hidden ) ) {
+		$clauses['where'] = ( $clauses['where'] ?? '' ) . " AND {$comments}.comment_post_ID NOT IN (" . implode( ',', array_map( 'intval', $hidden ) ) . ')';
+	}
+	return $clauses;
+}
+
 // ── Listados ────────────────────────────────────────────────────────────────
 
 function hwe_access_filter_posts( $query ): void {
@@ -342,6 +396,13 @@ function hwe_access_guard( $result, $server = null, $request = null ) {
 	// Un medio suelto (`wp/v2/media/<id>`, también con `_fields`): catálogo por ámbito o acceso.
 	if ( preg_match( '#^/wp/v2/media/(\d+)$#', $route, $m ) && ! hwe_access_attachment_visible( (int) $m[1] ) ) {
 		return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
+	}
+	// Un comentario o una reseña sueltos (`wp/v2/comments/<id>`): los de un producto que no se ve.
+	if ( preg_match( '#^/wp/v2/comments/(\d+)$#', $route, $m ) && hwe_access_comments_active() && function_exists( 'get_comment' ) ) {
+		$comment = get_comment( (int) $m[1] );
+		if ( is_object( $comment ) && ! hwe_access_product_public( (int) $comment->comment_post_ID ) ) {
+			return new WP_Error( 'hwe_access_not_found', 'No encontrado.', array( 'status' => 404 ) );
+		}
 	}
 	// Los términos de un producto (`wp/v2/product_cat?post=<id>`, etiquetas y marcas): si el
 	// producto no se ve, 404. Se decide aquí, antes de la consulta de términos, para no partir ni
@@ -645,6 +706,8 @@ function hwe_access_announceable( $announce, $product_id = 0 ) {
 if ( function_exists( 'add_action' ) ) {
 	add_action( 'pre_get_posts', 'hwe_access_filter_posts', 25, 1 );
 	add_action( 'pre_get_posts', 'hwe_access_filter_attachments', 25, 1 );
+	add_action( 'pre_get_comments', 'hwe_access_filter_comment_query', 25, 1 );
+	add_filter( 'comments_clauses', 'hwe_access_comment_clauses', 25, 2 );
 	add_action( 'pre_get_terms', 'hwe_access_filter_terms', 25, 1 );
 	add_filter( 'rest_pre_dispatch', 'hwe_access_guard', 16, 3 );
 	add_filter( 'graphql_data_is_private', 'hwe_access_graphql_private', 25, 3 );

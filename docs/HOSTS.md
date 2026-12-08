@@ -75,7 +75,8 @@ responde 404 a todo (falla cerrado).
   Un rango de membresía no da la concesión ni la concesión da un rango; si el catálogo exclusivo
   de `memberships` también restringe un producto, hacen falta los dos.
 - **Oculto:** lo que el cliente no puede ver no existe para él en listados, lecturas sueltas,
-  GraphQL, búsqueda, reseñas, comentarios, medios, oEmbed, feeds, banners, más vendidos e
+  GraphQL, búsqueda, reseñas y comentarios (también `wp/v2/comments?type=review`, partidos por el
+  ámbito del producto en la consulta), medios, oEmbed, feeds, banners, más vendidos e
   IndexNow, y no se puede comprar. Al revocar, sus líneas salen del carrito.
 - **Concesiones:** pendiente → aprobada, rechazada o revocada, con fecha, autor (obligatorio) y
   motivo (obligatorio al rechazar o revocar). Cada solicitud y cada decisión quedan en un historial
