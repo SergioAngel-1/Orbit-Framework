@@ -84,7 +84,8 @@ describe("Route Handlers de una tienda con acceso (búsqueda, listados)", () => 
     getSession.mockResolvedValue({ token: "jwt-cliente", userId: 7 });
     const { withHostScope } = await import("@/lib/hosts/route");
     const { fetchGraphQL } = await import("@/lib/graphql-client");
-    const handler = withHostScope(async (_request: Request) => {
+    const handler = withHostScope(async (request: Request) => {
+      expect(request.headers.get("host")).toBe("sur.tienda.example");
       await fetchGraphQL("{ ok }", { revalidate: 300 });
       return new Response("ok");
     });
@@ -103,7 +104,9 @@ describe("Route Handlers de una tienda con acceso (búsqueda, listados)", () => 
   it("en una tienda sin acceso no se consulta la sesión", async () => {
     graphqlOk();
     const { withHostScope } = await import("@/lib/hosts/route");
-    const handler = withHostScope(async (_request: Request) => new Response("ok"));
+    const handler = withHostScope(
+      async (request: Request) => new Response(request.headers.get("host")),
+    );
     await handler(
       new Request("https://norte.tienda.example/api/store/products", {
         headers: { host: "norte.tienda.example" },
