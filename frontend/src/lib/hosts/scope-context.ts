@@ -21,6 +21,8 @@ import { hostMapFromEnv } from "./map";
 
 interface ScopeStore {
   scope: string | null;
+  /** Contexto de servidor a servidor (webhooks): sin ámbito ni aislamiento, lo ve todo. */
+  unscoped?: boolean;
   /** JWT del cliente para las lecturas del catálogo en una tienda con acceso. */
   authToken?: string | null;
 }
@@ -34,6 +36,15 @@ export function runWithScope<T>(
   options: { authToken?: string | null } = {},
 ): T {
   return storage.run({ scope, authToken: options.authToken ?? null }, fn);
+}
+
+/**
+ * Ejecuta `fn` SIN ámbito ni aislamiento: para las rutas de servidor a servidor (webhooks de
+ * pago, por ejemplo) que tienen que leer cualquier pedido. Con tiendas por host, las lecturas de
+ * pedidos y clientes se aíslan por defecto con el ámbito del `Host` (`lib/woocommerce/client.ts`).
+ */
+export function runUnscoped<T>(fn: () => T): T {
+  return storage.run({ scope: null, unscoped: true }, fn);
 }
 
 /**
@@ -66,8 +77,10 @@ export function scopeHeaders(
   scope: string | null = currentScope(),
 ): Record<string, string> {
   const headers: Record<string, string> = scope ? { [SCOPE_HEADER]: scope } : {};
-  if (hasScopeContext() && hostMapFromEnv().enabled)
+  const store = storage.getStore();
+  if (store && !store.unscoped && hostMapFromEnv().enabled) {
     headers[SCOPE_ISOLATION_HEADER] = "1";
+  }
   return headers;
 }
 
