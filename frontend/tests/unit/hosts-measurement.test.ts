@@ -173,3 +173,24 @@ describe("CSP del host cerrado", () => {
     expect(main.headers.get("content-security-policy")).toBeNull();
   });
 });
+
+describe("Sentry: errores de petición del servidor en un host cerrado", () => {
+  it("quita la ruta de extra.path (onRequestError) y el host", async () => {
+    const { beforeSend } = await import("@/lib/observability/sentry-privacy");
+    const event = beforeSend({
+      type: undefined,
+      extra: { path: "/products/x", method: "GET", host: "sur.tienda.example" },
+    } as ErrorEvent);
+    expect(event.extra).toEqual({ path: "[closed-host]", method: "GET" });
+    expect(JSON.stringify(event)).not.toMatch(/products\/x|sur\.tienda/);
+  });
+
+  it("en el principal conserva la ruta", async () => {
+    const { beforeSend } = await import("@/lib/observability/sentry-privacy");
+    const event = beforeSend({
+      type: undefined,
+      extra: { path: "/products/x", host: "tienda.example" },
+    } as ErrorEvent);
+    expect((event.extra as { path: string }).path).toBe("/products/x");
+  });
+});

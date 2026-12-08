@@ -240,20 +240,32 @@ export const CLOSED_HOST_URL = "https://closed-host.invalid/";
  * no existe (es una variable de servidor) y esto no hace nada: allí el SDK ni se carga en
  * un host cerrado (`/monitoring` no da DSN y no reenvía nada).
  */
-function redactClosedHost<T extends AnyEvent>(event: T): void {
+function eventHost(event: AnyEvent): string | null {
   const url = event.request?.url;
-  if (typeof url !== "string") return;
-  let host: string;
-  try {
-    host = new URL(url).host;
-  } catch {
-    return;
+  if (typeof url === "string") {
+    try {
+      return new URL(url).host;
+    } catch {
+      /* sigue con `extra.host` */
+    }
   }
+  const extraHost = (event.extra as Record<string, unknown> | undefined)?.host;
+  return typeof extraHost === "string" ? extraHost : null;
+}
+
+function redactClosedHost<T extends AnyEvent>(event: T): void {
+  const host = eventHost(event);
+  if (!host) return;
   const resolution = resolveHost(host);
   if (!resolution.known || resolution.scope === null || !("settings" in resolution))
     return;
   if (resolution.settings.class !== "closed") return;
   event.request = { method: event.request?.method, url: CLOSED_HOST_URL };
+  if (event.extra) {
+    const extra = event.extra as Record<string, unknown>;
+    if ("path" in extra) extra.path = "[closed-host]";
+    delete extra.host;
+  }
   if (typeof event.transaction === "string") event.transaction = "[closed-host]";
   event.breadcrumbs = [];
   if (event.tags) delete (event.tags as Record<string, unknown>).url;
