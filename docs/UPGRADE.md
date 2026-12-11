@@ -623,7 +623,7 @@ seguridad antes, y termina con `wp --allow-root wc update` para migrar la base d
 dependencias del frontend (`cross-spawn`, `glob`, `minimatch`, `terser`) llegan con la imagen del frontend que
 despliega el CD.
 
-## 3.15 `/wp-content/*` solo publica estáticos, sin publicar (nota de actualización)
+## 3.15 v2.13 → v2.14: `/wp-content/*` solo publica estáticos (nota de actualización)
 
 Sin cambios de contrato. Cambian el `Caddyfile` y `caddy/admin.caddy.example` (qué se publica:
 `docs/DEPLOYMENT.md`, «Qué publica `/wp-content/*`»). Además corrige que el 404 de los `.php` de `uploads/` **no
@@ -654,7 +654,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec wordpress \
   `.wasm`, `.txt`, `.html`…) reciben ahora 404: revisa la consola y la pestaña de red.
 - WooCommerce → método de descarga «Solo redirigir»: deja de funcionar; usa «Forzar descargas».
 
-## 3.16 Contrato `2.8.0`: tiendas por host, sin publicar (nota de actualización)
+## 3.16 v2.13 → v2.14: contrato `2.8.0`, tiendas por host (nota de actualización)
 
 **Aditivo y apagado por defecto.** Sin `HWE_HOSTS`, nada cambia al actualizar salvo un arreglo:
 con `COOKIE_DOMAIN` definida, la renovación del token en el proxy dejaba una segunda cookie de

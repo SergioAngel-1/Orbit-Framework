@@ -6,10 +6,13 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-**Tiendas por host** (contrato **2.8.0**, aditivo y apagado por defecto: `docs/HOSTS.md`,
-`docs/UPGRADE.md` §3.16) y endurecimiento de `/wp-content/*` en Caddy. **Al actualizar:** recrear el contenedor `caddy`, volver a copiar
-`caddy/admin.caddy.example` si se usa el panel en su propio host y revisar que no haya `.php` inesperados en
-`uploads/` (`docs/UPGRADE.md` §3.15). Sin cambios de contrato.
+## [2.14.0] — 2026-12-11
+
+**Tiendas por host** (contrato **2.8.0**, aditivo y apagado por defecto: sin `HWE_HOSTS` todo funciona como
+antes; `docs/HOSTS.md`, `docs/UPGRADE.md` §3.16) y endurecimiento de `/wp-content/*` en Caddy. Sin cambios
+incompatibles. **Al actualizar:** recrear el contenedor `caddy`, volver a copiar `caddy/admin.caddy.example` si
+se usa el panel en su propio host y revisar que no haya `.php` inesperados en `uploads/` (`docs/UPGRADE.md`
+§3.15).
 
 ### Added
 - **Acceso por concesión, endurecido.** Historial de solicitudes y decisiones con autor obligatorio; campo del
