@@ -847,7 +847,7 @@ final class HWE_Loyalty_Referrals {
 		}
 
 		$registration = (int) ( $settings['events']['registration'] ?? 0 );
-		if ( $registration > 0 ) {
+		if ( $registration > 0 && HWE_Loyalty_Events::eventEarns( 'registration', $userId ) ) {
 			self::credit( $userId, $registration, 'registration', 'registration:' . $userId, $userId );
 		}
 	}

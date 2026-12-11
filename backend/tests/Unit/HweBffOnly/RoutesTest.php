@@ -42,6 +42,21 @@ final class RoutesTest extends HweBffOnlyTestCase
         $this->assertNull($this->dispatch($route));
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function otherCaseRoutes(): iterable
+    {
+        // WordPress empareja las rutas REST sin distinguir mayúsculas (`@^…$@i`).
+        yield 'Store API' => ['/WC/Store/v1/cart'];
+        yield 'autenticación' => ['/HWE/v1/Auth/login'];
+        yield 'acceso' => ['/hwe/v1/Access/sur'];
+    }
+
+    #[DataProvider('otherCaseRoutes')]
+    public function testOtherCaseStillReachesTheGate(string $route): void
+    {
+        $this->assertInstanceOf(\WP_Error::class, $this->dispatch($route));
+    }
+
     public function testAnAlreadyResolvedResultIsNotOverwritten(): void
     {
         $existing = new \WP_Error('otro', 'otro error');

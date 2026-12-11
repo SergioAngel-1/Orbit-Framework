@@ -75,6 +75,13 @@
             handle @uploads_private {
                 respond "Not Found" 404
             }
+            # Medios restringidos de las tiendas por host (`uploads/hwe-restricted/`,
+            # docs/HOSTS.md): solo los sirve el host de su tienda, nunca el panel (aquí
+            # salían como estático público, con caché de un año y sin noindex).
+            @uploads_restricted path_regexp uploads_restricted (?i)^/wp-content/uploads/hwe-restricted(/|$)
+            handle @uploads_restricted {
+                respond "Not Found" 404
+            }
             @wp_asset {
                 path *.css *.js *.mjs *.map *.png *.jpg *.jpeg *.gif *.webp *.avif *.svg *.ico *.woff *.woff2 *.ttf *.otf *.eot *.mp4 *.webm *.mp3 *.ogg /wp-content/plugins/woocommerce/sample-data/sample_tax_rates.csv
                 not path_regexp wp_dotfile /\.

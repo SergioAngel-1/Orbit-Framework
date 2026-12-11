@@ -110,8 +110,12 @@ add_action(
 add_filter(
 	'wp_mail_from',
 	function ( $email ) {
-		$c = hwe_smtp_config();
-		return ( hwe_smtp_is_active() && '' !== $c['from'] ) ? $c['from'] : $email;
+		$c    = hwe_smtp_config();
+		$from = ( hwe_smtp_is_active() && '' !== $c['from'] ) ? $c['from'] : $email;
+		// Tiendas por host: remitente de la tienda de la petición (correos de cuenta).
+		return function_exists( 'hwe_email_scoped_value' )
+			? hwe_email_scoped_value( 'hwe_email_from_address', (string) $from, hwe_email_scope() )
+			: $from;
 	},
 	20
 );
@@ -119,8 +123,11 @@ add_filter(
 add_filter(
 	'wp_mail_from_name',
 	function ( $name ) {
-		$c = hwe_smtp_config();
-		return ( hwe_smtp_is_active() && '' !== $c['from_name'] ) ? $c['from_name'] : $name;
+		$c    = hwe_smtp_config();
+		$from = ( hwe_smtp_is_active() && '' !== $c['from_name'] ) ? $c['from_name'] : $name;
+		return function_exists( 'hwe_email_scoped_value' )
+			? hwe_email_scoped_value( 'hwe_email_from_name', (string) $from, hwe_email_scope() )
+			: $from;
 	},
 	20
 );
@@ -130,20 +137,29 @@ add_filter(
  * ------------------------------------------------------------------------ */
 add_filter(
 	'woocommerce_email_from_address',
-	function ( $email ) {
-		$c = hwe_smtp_config();
-		return ( hwe_smtp_is_active() && '' !== $c['from'] ) ? $c['from'] : $email;
+	function ( $email, $wc_email = null ) {
+		$c    = hwe_smtp_config();
+		$from = ( hwe_smtp_is_active() && '' !== $c['from'] ) ? $c['from'] : $email;
+		// Tiendas por host: remitente de la tienda del pedido del correo.
+		return function_exists( 'hwe_email_scoped_value' )
+			? hwe_email_scoped_value( 'hwe_email_from_address', (string) $from, hwe_email_scope_of( $wc_email ) )
+			: $from;
 	},
-	20
+	20,
+	2
 );
 
 add_filter(
 	'woocommerce_email_from_name',
-	function ( $name ) {
-		$c = hwe_smtp_config();
-		return ( hwe_smtp_is_active() && '' !== $c['from_name'] ) ? $c['from_name'] : $name;
+	function ( $name, $wc_email = null ) {
+		$c    = hwe_smtp_config();
+		$from = ( hwe_smtp_is_active() && '' !== $c['from_name'] ) ? $c['from_name'] : $name;
+		return function_exists( 'hwe_email_scoped_value' )
+			? hwe_email_scoped_value( 'hwe_email_from_name', (string) $from, hwe_email_scope_of( $wc_email ) )
+			: $from;
 	},
-	20
+	20,
+	2
 );
 
 /* ---------------------------------------------------------------------------

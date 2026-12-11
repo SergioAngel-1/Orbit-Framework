@@ -41,7 +41,11 @@ export async function register() {
 
 export async function onRequestError(
   error: unknown,
-  request: { path?: string; method?: string },
+  request: {
+    path?: string;
+    method?: string;
+    headers?: Record<string, string | string[] | undefined>;
+  },
 ) {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { logger } = await import("@/lib/observability/logger");
@@ -61,8 +65,15 @@ export async function onRequestError(
     const { ensureServerSentry } = await import("../sentry.server.config");
     if (await ensureServerSentry()) {
       const Sentry = await import("@sentry/nextjs");
+      // El host va con el evento para que `sentry-privacy` sepa si es un host cerrado
+      // (tiendas por host) y quite su ruta antes de enviarlo.
+      const host = request?.headers?.host;
       Sentry.captureException(error, {
-        extra: { path: request?.path, method: request?.method },
+        extra: {
+          path: request?.path,
+          method: request?.method,
+          ...(typeof host === "string" ? { host } : {}),
+        },
       });
     }
   } catch {

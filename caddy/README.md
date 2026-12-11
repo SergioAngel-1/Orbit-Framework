@@ -50,3 +50,38 @@ responde 404 (y el host público, que envía todo lo demás a Next.js, ya no ree
 esas peticiones al frontend). Si una instancia necesita alguno —por ejemplo,
 comentarios nativos—, quita su ruta de ese bloque; lo mismo `wp-signup.php` y
 `wp-activate.php` en una instalación multisite (el framework es de sitio único).
+
+## Tiendas por host (`HWE_HOSTS`)
+
+Cada tienda de `HWE_HOSTS` (ver `docs/HOSTS.md`) necesita su sitio en Caddy:
+
+1. **DNS**: un registro `A`/`AAAA` para el host de la tienda (o un comodín `*.dominio`).
+2. Copia el ejemplo a `caddy/conf.d/<ámbito>.caddy` y cambia el host:
+   - tienda normal: `store.caddy.example`;
+   - tienda cerrada (`"class": "closed"`): `store-closed.caddy.example`, que además pisa
+     `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow` en todo, no publica
+     iconos, manifiesto ni `security.txt` y sirve los medios restringidos de esa tienda
+     (`/wp-content/uploads/hwe-restricted/<ámbito>/`). Cambia el ámbito en esa ruta.
+3. `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d caddy`.
+
+Los dos ejemplos solo sirven el **frontend**: WordPress (`/wp-admin`, el login, `/wp-json`,
+`/graphql`, los ficheros raíz) responde 404 en el host de una tienda.
+
+**Apagar una tienda** (dos niveles): quitar su archivo de `conf.d/` y recargar Caddy (el host deja
+de responder) y quitarla de `HWE_HOSTS` (el frontend la trata como host desconocido: 404).
+
+### Certificado comodín
+
+Por defecto Caddy pide un certificado por host, y cada uno queda en los registros públicos de
+Certificate Transparency (el host de una tienda cerrada sería público). Para un comodín
+`*.dominio` hace falta el desafío DNS. Dos vías genéricas:
+
+- **Certificado montado.** Emítelo fuera de Caddy (por ejemplo con Certbot y el plugin de tu
+  proveedor de DNS), déjalo en `caddy/certs/` (montado en `/etc/caddy/certs`, ignorado por git) y
+  usa `tls /etc/caddy/certs/<cert> /etc/caddy/certs/<clave>` en el sitio. La renovación es tuya
+  (un temporizador que renueve y recargue Caddy).
+- **Imagen de Caddy con módulo DNS.** Construye una imagen con `xcaddy` y el módulo
+  `caddy-dns/<proveedor>`, ponla en `CADDY_IMAGE` y la credencial en `CADDY_DNS_TOKEN`, y usa
+  `tls { dns <proveedor> {env.CADDY_DNS_TOKEN} }` en el sitio. Caddy renueva solo.
+
+Sin `CADDY_IMAGE` ni nada en `caddy/certs/`, todo sigue como antes.

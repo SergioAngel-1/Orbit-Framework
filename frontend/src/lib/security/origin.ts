@@ -1,4 +1,13 @@
 import "server-only";
+import { allowedOriginFor, originMatches, originRestricted } from "./origin-policy";
+
+function hostOfUrl(url: string): string | null {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
 
 // ============================================================================
 //  Verificación de origen para endpoints de escritura (mitigación CSRF base).
@@ -14,24 +23,24 @@ import "server-only";
  *          Una petición de escritura sin Origin ni Referer se rechaza.
  */
 export function assertAllowedOrigin(request: Request): boolean {
-  const allowed = process.env.ALLOWED_ORIGIN;
-  if (!allowed) {
+  // Sin tiendas por host, `ALLOWED_ORIGIN`; con ellas, el origen del propio host
+  // de la petición (`lib/security/origin-policy.ts`).
+  if (!originRestricted()) {
     return true;
   }
+  const allowed = allowedOriginFor(
+    request.headers.get("host") ?? hostOfUrl(request.url),
+  );
 
   const origin = request.headers.get("origin");
   if (origin) {
-    return origin === allowed;
+    return originMatches(origin, allowed);
   }
 
   // Algunos navegadores omiten Origin en ciertas peticiones; usamos Referer.
   const referer = request.headers.get("referer");
   if (referer) {
-    try {
-      return new URL(referer).origin === allowed;
-    } catch {
-      return false;
-    }
+    return originMatches(referer, allowed);
   }
 
   // Petición de escritura sin Origin ni Referer -> no fiable.

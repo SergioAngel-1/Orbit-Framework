@@ -16,6 +16,7 @@ import {
 } from "@/lib/memberships/checkout";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -129,11 +130,15 @@ async function handle(request: Request, requested: boolean): Promise<NextRespons
 }
 
 /** POST /api/store/cart/free-delivery — declara el uso de un envío gratis. */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   return handle(request, true);
 }
 
 /** DELETE /api/store/cart/free-delivery — retira la declaración. */
-export async function DELETE(request: Request) {
+export const DELETE = withHostScope(handleDelete);
+
+async function handleDelete(request: Request) {
   return handle(request, false);
 }

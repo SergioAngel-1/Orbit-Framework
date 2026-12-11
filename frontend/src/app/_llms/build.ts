@@ -8,6 +8,11 @@ import { absoluteLocalized } from "@/lib/seo/urls";
 import { metaDescription } from "@/lib/seo/meta-description";
 import { isPathAnnounced } from "@/lib/seo/announce";
 import { isSitemapPathExcluded, resolveInstanceSitemap } from "@/lib/instance/sitemap";
+import { currentScope } from "@/lib/hosts/scope-context";
+import { configForScope } from "@/lib/hosts/base-url";
+import { storePageAllowed } from "@/lib/hosts/routes";
+import { toInternalPath } from "@/lib/instance/public-paths";
+import { routing } from "@/i18n/routing";
 
 // ============================================================================
 //  /llms.txt — superficie machine-readable para agentes de IA.
@@ -43,7 +48,9 @@ const LEGAL_SLUGS = ["privacy", "cookies", "terms", "returns"] as const;
  * responde 404: con `brand.url` por defecto las URLs absolutas serían falsas).
  */
 export async function buildLlmsTxt(locale: string): Promise<string | null> {
-  const config = await getSiteConfig();
+  // Tiendas por host: en una tienda, su host y solo los enlaces de su lista blanca.
+  const scope = currentScope();
+  const config = configForScope(await getSiteConfig(), scope);
   if (!config.geo.llms_txt_enabled) return null;
   if (isFallbackSiteConfig(config)) return null;
 
@@ -144,7 +151,37 @@ export async function buildLlmsTxt(locale: string): Promise<string | null> {
     `- [${t("sitemap")}](${base}/sitemap.xml)`,
   );
   lines.push("");
-  return absolutizeLinks(lines.join("\n"), base);
+  const body = absolutizeLinks(lines.join("\n"), base);
+  return scope === null ? body : onlyStoreLinks(body, base);
+}
+
+/**
+ * Quita las líneas que enlazan a páginas que una tienda no sirve (blog, guías, legales
+ * del sitio principal…). Se conserva el enlace al sitemap del propio host.
+ */
+export function onlyStoreLinks(markdown: string, base: string): string {
+  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const link = new RegExp(`\\]\\(${escaped}(/[^)\\s]*)?\\)`, "g");
+  return markdown
+    .split("\n")
+    .filter((line) => {
+      for (const match of line.matchAll(link)) {
+        const path = (match[1] ?? "/").split(/[?#]/)[0] || "/";
+        if (path === "/sitemap.xml") continue;
+        const parts = path.split("/");
+        const locale = (routing.locales as readonly string[]).includes(parts[1] ?? "")
+          ? parts[1]!
+          : routing.defaultLocale;
+        const rest =
+          locale !== routing.defaultLocale || parts[1] === routing.defaultLocale
+            ? `/${parts.slice(2).join("/")}`
+            : path;
+        if (!storePageAllowed("store", toInternalPath(rest || "/", locale)))
+          return false;
+      }
+      return true;
+    })
+    .join("\n");
 }
 
 /**

@@ -4,6 +4,7 @@ import { getSiteConfig } from "@/lib/config";
 import { requireModule } from "@/lib/api/modules";
 import { requireFlag } from "@/lib/api/flags";
 import { getUsedUpCouponCodes } from "@/lib/coupons/public-coupons";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,9 @@ export const dynamic = "force-dynamic";
 //  Es del módulo `coupon-rules` y de `ecommerce.coupons_enabled`: apagados, 404.
 // ============================================================================
 
-export async function GET() {
+export const GET = withHostScope(handleGet);
+
+async function handleGet() {
   const config = await getSiteConfig();
   const disabled = requireModule(config, "coupon-rules");
   if (disabled) return disabled;

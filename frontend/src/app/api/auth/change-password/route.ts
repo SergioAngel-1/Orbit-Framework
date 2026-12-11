@@ -1,3 +1,9 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
+import {
+  expireStaleSessionCookies,
+  sessionCookieOptions,
+  refreshCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { BodyTooLarge, bodyTooLarge, readJsonBody } from "@/lib/api/body";
 import { cookies } from "next/headers";
@@ -6,18 +12,14 @@ import { requireSession, revokeAllSessions } from "@/lib/auth/session";
 import { revokeToken } from "@/lib/auth/revocation";
 import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import { LOGIN_MUTATION } from "@/lib/auth/mutations";
-import {
-  AUTH_COOKIE,
-  REFRESH_COOKIE,
-  REFRESH_TOKEN_MAX_AGE,
-} from "@/lib/auth/constants";
+import { REFRESH_TOKEN_MAX_AGE } from "@/lib/auth/constants";
 import { getCustomer } from "@/lib/account/data";
 import { fetchGraphQL } from "@/lib/graphql-client";
-import { sessionCookieOptions, refreshCookieOptions } from "@/lib/security/cookies";
 import { guardMutation } from "@/lib/api/guard";
 import { logger } from "@/lib/observability/logger";
 import type { LoginResponse } from "@/types/auth";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -47,12 +49,12 @@ async function reissueCurrentSession(
 
     const store = await cookies();
     store.set(
-      AUTH_COOKIE,
+      authCookieName(),
       authToken,
       sessionCookieOptions(getTokenMaxAgeSeconds(authToken)),
     );
     store.set(
-      REFRESH_COOKIE,
+      refreshCookieName(),
       refreshToken,
       refreshCookieOptions(REFRESH_TOKEN_MAX_AGE),
     );
@@ -71,7 +73,9 @@ async function reissueCurrentSession(
   }
 }
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "change_password", limit: 5, windowSeconds: 60, strict: true },
   });
@@ -192,8 +196,7 @@ export async function POST(request: Request) {
     otherSessionsRevoked,
     sessionKept,
   });
-  return NextResponse.json(
-    { ok: true, otherSessionsRevoked, sessionKept },
-    { status: 200 },
+  return expireStaleSessionCookies(
+    NextResponse.json({ ok: true, otherSessionsRevoked, sessionKept }, { status: 200 }),
   );
 }

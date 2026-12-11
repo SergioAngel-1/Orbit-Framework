@@ -6,9 +6,55 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-Endurecimiento de `/wp-content/*` en Caddy. **Al actualizar:** recrear el contenedor `caddy`, volver a copiar
+**Tiendas por host** (contrato **2.8.0**, aditivo y apagado por defecto: `docs/HOSTS.md`,
+`docs/UPGRADE.md` §3.16) y endurecimiento de `/wp-content/*` en Caddy. **Al actualizar:** recrear el contenedor `caddy`, volver a copiar
 `caddy/admin.caddy.example` si se usa el panel en su propio host y revisar que no haya `.php` inesperados en
 `uploads/` (`docs/UPGRADE.md` §3.15). Sin cambios de contrato.
+
+### Added
+- **Acceso por concesión, endurecido.** Historial de solicitudes y decisiones con autor obligatorio; campo del
+  requisito en el producto y la categoría (que heredan sus subcategorías); los medios subidos antes del
+  requisito se mueven a la carpeta restringida; ranura `hwe_memberships_product_visible`. Lo oculto tampoco
+  sale por `include`/`post__in`, `wp/v2/media` (también con `_fields`), `wp/v2/product_cat?post=`, el feed,
+  las rutas de membresías ni las lecturas con las claves de WooCommerce.
+- **Correo de una tienda enlazado a su host.** Con `HWE_HOSTS` en WordPress, `hwe_email_frontend_base()` usa
+  el primer host de la tienda del pedido; la instancia lo cambia con el filtro `hwe_email_frontend_base`.
+- **Tiendas por host (`HWE_HOSTS`).** Un despliegue sirve varias tiendas, cada una en su host. El proxy
+  responde 404 a los hosts desconocidos, cada tienda sirve su lista blanca (`InstanceRegistry.hosts`) y sus
+  páginas se reescriben al árbol `app/hwe-scope/[locale]/[scope]/` de la instancia, que no se sirve por su URL.
+  El ámbito sale siempre del `Host` (también en las rutas con punto) y WordPress solo cree `X-HWE-Scope` con el
+  secreto interno. La ISR del host principal no cambia.
+- **Rutas con punto por host y modo cerrado:** `robots.txt` sin ningún `Allow` en un host cerrado; sitemap,
+  `llms.txt`, `indexnow.txt` y `security.txt` por host; IndexNow solo anuncia lo que WordPress marca como
+  anunciable (`hwe_product_announceable`).
+- **Cookies, sesión y orígenes por host:** solo la sesión se comparte con `COOKIE_DOMAIN`; en un host cerrado,
+  cookies `__Host-` y sin dominio; borrado doble para migrar; origen permitido = el del propio host.
+- **Datos de compra por tienda:** pedidos (`_hwe_scope` y aislamiento en `wc/v3/orders`), carrito con
+  `Cart-Token` propio del host, favoritos, libreta y dirección de la cuenta (`hwe-scope-data.php`).
+- **Medición por ámbito:** `measurementAllowed`; sin medición, ni CAPI, ni contexto de seguimiento, ni aviso
+  externo, ni Sentry; CSP sin analítica en el host cerrado.
+- **Correos por tienda:** filtros `hwe_email_*` (base de enlaces, marca, colores y remitente).
+- **Ranuras «solo quitan»:** `hwe_memberships_discount_applies`, `hwe_memberships_free_delivery_allowed`,
+  `hwe_loyalty_event_earns`, `hwe_loyalty_product_bonus_allowed`.
+- **Catálogo por ámbito** (`hwe-scope-catalog.php`): cada tienda solo lista y lee sus productos y categorías;
+  más vendidos y reclamar el pedido de invitado, también por ámbito.
+- **Acceso por concesión** (`hwe-access.php`): requisito `session` o `grant` por tienda, producto o categoría;
+  lo que no se puede ver es oculto en todas las vías y no se compra; concesiones con estados, motivo, aprobación
+  manual o automática, pantalla en el panel, exportación y borrado; `/api/access` y `runInStore` (catálogo con la
+  sesión y sin caché compartida); medios restringidos solo en el host de su tienda (`uploads/hwe-restricted/`).
+- **Caddy:** `caddy/store.caddy.example`, `caddy/store-closed.caddy.example` y comodín opcional
+  (`CADDY_IMAGE`, `CADDY_DNS_TOKEN`, `caddy/certs/`).
+
+### Fixed
+- **Seguridad: rutas REST con otras mayúsculas.** WordPress empareja las rutas sin distinguir mayúsculas y
+  `hwe-bff-only` comparaba la ruta tal cual: `/wp-json/WC/Store/v1/cart` o `/HWE/v1/Auth/login` llegaban a la
+  Store API y a la autenticación sin el secreto del BFF. Ahora se comparan en minúsculas (también los guardas
+  de tiendas por host y acceso).
+- **Borrado de cookies tras la fusión de Next.** Al juntar las cookies de `cookies()` con las de la respuesta,
+  Next vuelve a parsear estas y descarta `Max-Age=0`; las opciones de borrado llevan también una fecha pasada
+  (`expires`), así que la cookie se borra en vez de quedarse como cookie de sesión vacía.
+- **Proxy · Con `COOKIE_DOMAIN`, la renovación del token dejaba una segunda cookie de acceso** solo del host y
+  el borrado no alcanzaba la del dominio: `authCookie()` y `cookies.delete()` no usaban la política de cookies.
 
 ### Security
 - **Caddy · El 404 de los `.php` en `uploads/` no se estaba aplicando.** Caddy reordena los `handle` hermanos

@@ -236,15 +236,40 @@ export async function fetchGraphQL<TData>(
     /* sin contexto: no añadimos cabecera */
   }
 
+  // Ámbito de la tienda (tiendas por host). En el principal no se manda nada, así que
+  // la clave de la caché de datos de Next (que incluye las cabeceras) no cambia; en
+  // una tienda, su caché queda separada de la del principal.
+  // En una tienda con acceso por concesión, la página fija el JWT del cliente: la lectura
+  // va con él y SIN caché compartida (lo que ve depende de su concesión).
+  let scopedUser = false;
+  if (typeof window === "undefined") {
+    try {
+      const { scopeHeaders, currentScopeAuthToken } =
+        await import("@/lib/hosts/scope-context");
+      Object.assign(headers, scopeHeaders());
+      const scopedToken = authToken ? null : currentScopeAuthToken();
+      if (scopedToken) {
+        headers.Authorization = `Bearer ${scopedToken}`;
+        scopedUser = true;
+      }
+    } catch {
+      /* sin contexto de servidor: ámbito principal */
+    }
+  }
+
   const init: RequestInit = {
     method: "POST",
     headers: { ...headers, ...internalSecretHeaders() },
     body: JSON.stringify({ query, variables }),
     // Integración con la caché de Next.js (ISR / revalidación on-demand).
-    next: {
-      ...(typeof revalidate === "number" ? { revalidate } : {}),
-      ...(tags && tags.length > 0 ? { tags } : {}),
-    },
+    ...(scopedUser
+      ? { cache: "no-store" as const }
+      : {
+          next: {
+            ...(typeof revalidate === "number" ? { revalidate } : {}),
+            ...(tags && tags.length > 0 ? { tags } : {}),
+          },
+        }),
   } as RequestInit;
 
   // Las mutations no son idempotentes de forma segura: un 5xx después de que

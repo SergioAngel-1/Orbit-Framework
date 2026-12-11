@@ -9,6 +9,7 @@ import type { WooOrder } from "@/types/woocommerce";
 import { metaEvent, purchaseParams } from "./ecommerce";
 import { latestConsentDecision } from "./consent-ledger";
 import { getMetaCapiCredentials } from "./meta-capi-credentials";
+import { measurementAllowed, orderScope } from "@/lib/hosts/measurement";
 import {
   ORDER_TRACKING_META,
   optOutDefaultEnabled,
@@ -168,6 +169,15 @@ function alreadySent(order: WooOrder): boolean {
 export async function sendPurchaseToMeta(order: WooOrder): Promise<PurchaseSendResult> {
   const log = { orderId: order.id };
   try {
+    // Tiendas por host: un pedido de un ámbito sin medición (siempre los de clase
+    // cerrada) no sale hacia Meta, haya o no consentimiento.
+    if (!measurementAllowed(orderScope(order))) {
+      logger.info(
+        { event: "analytics.meta_capi.scope_off", ...log },
+        "Ámbito sin medición",
+      );
+      return "no_consent";
+    }
     if (!countsAsPurchase(order)) return "not_a_purchase";
     if (alreadySent(order)) return "already_sent";
     const tracking = readOrderTracking(order.meta_data);

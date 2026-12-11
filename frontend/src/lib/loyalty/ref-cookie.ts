@@ -1,5 +1,5 @@
 import { instanceRegistry } from "@/instance/registry";
-import { baseCookieOptions, type CookieOptions } from "@/lib/security/cookie-policy";
+import { cookieOptionsFor, type CookieOptions } from "@/lib/security/cookie-policy";
 
 // ============================================================================
 //  Cookie del código de referido (`hwe_ref`).
@@ -48,5 +48,7 @@ export function refCookieMaxAge(
  * propia de esta cookie.
  */
 export function refCookieOptions(): CookieOptions {
-  return { ...baseCookieOptions(), maxAge: refCookieMaxAge() };
+  // Cookie del dispositivo en el sitio principal (el proxy no la deja en las tiendas):
+  // con tiendas por host nunca lleva dominio; sin mapa, la política de siempre.
+  return { ...cookieOptionsFor("device", "main"), maxAge: refCookieMaxAge() };
 }

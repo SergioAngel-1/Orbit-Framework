@@ -86,8 +86,9 @@ export function findAddressIndex(
  */
 export function parseSavedAddresses(
   metaData: WooCustomer["meta_data"] | undefined,
+  key: string = ADDRESSES_META_KEY,
 ): SavedAddress[] {
-  const meta = metaData?.find((m) => m.key === ADDRESSES_META_KEY);
+  const meta = metaData?.find((m) => m.key === key);
   if (!meta?.value) return [];
   try {
     const parsed = typeof meta.value === "string" ? JSON.parse(meta.value) : meta.value;

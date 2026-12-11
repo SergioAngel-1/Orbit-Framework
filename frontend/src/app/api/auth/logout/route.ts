@@ -1,10 +1,14 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
+import {
+  expireStaleSessionCookies,
+  expiredCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
-import { expiredCookieOptions } from "@/lib/security/cookies";
 import { guardMutation } from "@/lib/api/guard";
 import { revokeToken } from "@/lib/auth/revocation";
 import { logger } from "@/lib/observability/logger";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +18,9 @@ export const dynamic = "force-dynamic";
  * cookies de sesión, de modo que el token deje de servir aunque se hubiera
  * copiado. Para invalidación global usar /api/auth/logout-all.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "logout", limit: 30, windowSeconds: 60, strict: true },
   });
@@ -23,15 +29,15 @@ export async function POST(request: Request) {
   const store = await cookies();
 
   // Revocar el token de acceso vigente antes de borrar la cookie.
-  const currentToken = store.get(AUTH_COOKIE)?.value;
+  const currentToken = store.get(authCookieName())?.value;
   if (currentToken) {
     await revokeToken(currentToken);
   }
 
-  store.set(AUTH_COOKIE, "", expiredCookieOptions("/"));
-  store.set(REFRESH_COOKIE, "", expiredCookieOptions("/"));
+  store.set(authCookieName(), "", expiredCookieOptions("/", "session"));
+  store.set(refreshCookieName(), "", expiredCookieOptions("/", "session"));
 
   logger.info({ event: "auth.logout" }, "Sesión cerrada correctamente");
 
-  return NextResponse.json({ ok: true }, { status: 200 });
+  return expireStaleSessionCookies(NextResponse.json({ ok: true }, { status: 200 }));
 }

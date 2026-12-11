@@ -1,3 +1,9 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
+import {
+  expireStaleSessionCookies,
+  sessionCookieOptions,
+  refreshCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { BodyTooLarge, bodyTooLarge, readJsonBody } from "@/lib/api/body";
 import { cookies } from "next/headers";
@@ -7,12 +13,7 @@ import { guardMutation } from "@/lib/api/guard";
 import { syncAuthenticatedCart } from "@/lib/woocommerce/cart-session";
 import { claimGuestOrder } from "@/lib/checkout/guest-order-claim";
 import { linkConsentReceipt } from "@/lib/analytics/consent-ledger";
-import {
-  AUTH_COOKIE,
-  REFRESH_COOKIE,
-  REFRESH_TOKEN_MAX_AGE,
-} from "@/lib/auth/constants";
-import { sessionCookieOptions, refreshCookieOptions } from "@/lib/security/cookies";
+import { REFRESH_TOKEN_MAX_AGE } from "@/lib/auth/constants";
 import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import {
   getPendingLogin,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/auth/pending-login";
 import { logger } from "@/lib/observability/logger";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +50,9 @@ async function rejectBadCode(
   return NextResponse.json({ error: message }, { status: 401 });
 }
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "verify_2fa", limit: 5, windowSeconds: 60, strict: true },
   });
@@ -190,12 +194,12 @@ export async function POST(request: Request) {
     // Set session cookies
     const store = await cookies();
     store.set(
-      AUTH_COOKIE,
+      authCookieName(),
       session.authToken,
       sessionCookieOptions(getTokenMaxAgeSeconds(session.authToken)),
     );
     store.set(
-      REFRESH_COOKIE,
+      refreshCookieName(),
       session.refreshToken,
       refreshCookieOptions(REFRESH_TOKEN_MAX_AGE),
     );
@@ -211,7 +215,7 @@ export async function POST(request: Request) {
     await linkConsentReceipt(request, ephemeral.userId);
 
     logger.info({ event: "2fa.verify_login.success", userId: ephemeral.userId });
-    return NextResponse.json({ ok: true }, { status: 200 });
+    return expireStaleSessionCookies(NextResponse.json({ ok: true }, { status: 200 }));
   } catch (error) {
     logger.error({
       event: "2fa.verify_login.error",

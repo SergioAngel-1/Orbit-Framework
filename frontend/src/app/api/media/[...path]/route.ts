@@ -1,4 +1,6 @@
+import { RESTRICTED_UPLOADS_SEGMENT } from "@/lib/wordpress/media";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -85,12 +87,17 @@ async function readCapped(
   return out;
 }
 
-export async function GET(
+export const GET = withHostScope(handleGet);
+
+async function handleGet(
   _request: Request,
   { params }: { params: Promise<{ path?: string[] }> },
 ): Promise<Response> {
   const segments = safeSegments((await params).path);
   if (!segments) return notFound();
+  // Medios restringidos (acceso por concesión): nunca por aquí, en ningún host. Los
+  // sirve Caddy solo en el host de su tienda.
+  if (segments[0] === RESTRICTED_UPLOADS_SEGMENT) return notFound();
 
   let upstream: Response;
   try {

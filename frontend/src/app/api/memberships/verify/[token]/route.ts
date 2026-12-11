@@ -9,6 +9,7 @@ import { requestLocale } from "@/lib/i18n/request-locale";
 import { logReadFailure } from "@/lib/observability/read-failure";
 import { logger } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,9 @@ const RATE_WINDOW_SECONDS = 60;
 /** Token emitido por `HWE_Memberships_Card`: 32 bytes en hexadecimal. */
 const CARD_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 
-export async function GET(
+export const GET = withHostScope(handleGet);
+
+async function handleGet(
   request: Request,
   { params }: { params: Promise<{ token: string }> },
 ) {

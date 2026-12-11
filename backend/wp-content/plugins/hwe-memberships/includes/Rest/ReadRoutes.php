@@ -871,7 +871,7 @@ final class HWE_Memberships_ReadRoutes {
 		foreach ( $ids as $productId ) {
 			// Solo lo publicado: la ruta es de cualquier cliente con sesión y no puede cotizar un
 			// borrador, un producto privado o pendiente (se cotiza a cero, como un id ajeno).
-			$quote = self::isPublishedProduct( $productId )
+			$quote = self::isVisibleProduct( $productId, $userId )
 				? HWE_Memberships_Pricing::priceFor( $userId, $productId )
 				: array();
 
@@ -1002,7 +1002,7 @@ final class HWE_Memberships_ReadRoutes {
 			$productId = self::productIdBySlug( trim( (string) $rawSlug ) );
 		}
 
-		if ( $productId <= 0 || ! self::isPublishedProduct( $productId ) ) {
+		if ( $productId <= 0 || ! self::isVisibleProduct( $productId, self::userId( $request ) ) ) {
 			return 0;
 		}
 
@@ -1018,6 +1018,16 @@ final class HWE_Memberships_ReadRoutes {
 		$post = get_page_by_path( $slug, 'OBJECT', 'product' );
 
 		return is_object( $post ) && isset( $post->ID ) ? (int) $post->ID : 0;
+	}
+
+	/**
+	 * ¿Puede verlo este socio? Publicado y visible para el núcleo: tiendas por host y acceso por
+	 * concesión ocultan un producto de otro ámbito o sin concesión con el filtro
+	 * `hwe_memberships_product_visible` (se responde y se cotiza como un producto inexistente).
+	 */
+	private static function isVisibleProduct( int $productId, int $userId ): bool {
+		return self::isPublishedProduct( $productId )
+			&& (bool) apply_filters( 'hwe_memberships_product_visible', true, $productId, $userId );
 	}
 
 	/** ¿Es un producto publicado? Nunca se sirven borradores, privados, pendientes ni programados. */

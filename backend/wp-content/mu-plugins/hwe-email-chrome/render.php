@@ -25,7 +25,23 @@ function hwe_email_greeting( $order ): string {
  *
  * @param array<string,mixed> $vars Variables de la plantilla de WooCommerce.
  */
+/**
+ * Renderiza un correo de pedido con el ámbito de su pedido (tiendas por host): enlaces,
+ * marca y colores salen de esa tienda si la instancia los da (`hwe-email-chrome/scope.php`).
+ */
 function hwe_email_render_order_email( string $id, array $vars ): void {
+	$order = $vars['order'] ?? null;
+	$scope = function_exists( 'hwe_scope_of_order' ) ? hwe_scope_of_order( $order ) : '';
+	hwe_email_with_scope(
+		$scope,
+		static function () use ( $id, $vars ): void {
+			hwe_email_render_order_email_body( $id, $vars );
+		}
+	);
+}
+
+/** Cuerpo de un correo de pedido (ver `hwe_email_render_order_email`). */
+function hwe_email_render_order_email_body( string $id, array $vars ): void {
 	$order         = $vars['order'] ?? null;
 	$email         = $vars['email'] ?? null;
 	$heading       = (string) ( $vars['email_heading'] ?? '' );

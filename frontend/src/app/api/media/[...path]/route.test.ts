@@ -152,3 +152,28 @@ describe("GET /api/media", () => {
     );
   });
 });
+
+describe("medios restringidos (acceso por concesión)", () => {
+  it("la carpeta restringida responde 404 en cualquier host y no se pide a WordPress", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    for (const host of ["tienda.example", "sur.tienda.example"]) {
+      const res = await GET(
+        new Request(
+          `https://${host}/api/media/hwe-restricted/sur/2026/12/foto-ab.jpg`,
+          {
+            headers: { host },
+          },
+        ),
+        {
+          params: Promise.resolve({
+            path: ["hwe-restricted", "sur", "2026", "12", "foto-ab.jpg"],
+          }),
+        },
+      );
+      expect(res.status).toBe(404);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+});

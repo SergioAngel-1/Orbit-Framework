@@ -12,6 +12,7 @@ import {
 import { getMembershipHistory } from "@/lib/memberships/server";
 import type { MembershipHistoryEntry } from "@/lib/memberships/types";
 import { requestLocale } from "@/lib/i18n/request-locale";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,9 @@ const querySchema = z.object({
     .default(PER_PAGE_DEFAULT),
 });
 
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   const config = await getSiteConfig();
 
   const moduleOff = requireModule(config, "memberships");

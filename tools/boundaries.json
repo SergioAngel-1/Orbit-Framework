@@ -13,6 +13,7 @@
     { "path": "frontend/tests/e2e/instance/**", "owner": "instance" },
     { "path": "frontend/src/components/**", "owner": "instance" },
     { "path": "frontend/src/app/[locale]/**", "owner": "instance" },
+    { "path": "frontend/src/app/hwe-scope/**", "owner": "instance" },
     { "path": "frontend/src/i18n/messages/**", "owner": "instance" },
     { "path": "PRODUCT.md", "owner": "instance" },
     { "path": "DESIGN.md", "owner": "instance" },

@@ -1,19 +1,17 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
+import {
+  expireStaleSessionCookies,
+  sessionCookieOptions,
+  refreshCookieOptions,
+  expiredCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse, after } from "next/server";
 import { BodyTooLarge, bodyTooLarge, readJsonBody } from "@/lib/api/body";
 import { cookies } from "next/headers";
 import { fetchGraphQL } from "@/lib/graphql-client";
 import { REGISTER_USER_MUTATION, LOGIN_MUTATION } from "@/lib/auth/mutations";
 import { registerSchema } from "@/lib/validation/auth";
-import {
-  AUTH_COOKIE,
-  REFRESH_COOKIE,
-  REFRESH_TOKEN_MAX_AGE,
-} from "@/lib/auth/constants";
-import {
-  sessionCookieOptions,
-  refreshCookieOptions,
-  expiredCookieOptions,
-} from "@/lib/security/cookies";
+import { REFRESH_TOKEN_MAX_AGE } from "@/lib/auth/constants";
 import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import { guardMutation } from "@/lib/api/guard";
 import { syncAuthenticatedCart } from "@/lib/woocommerce/cart-session";
@@ -33,6 +31,7 @@ import { checkDocument } from "@/lib/validation/identity";
 import { attributeReferral } from "@/lib/loyalty/server";
 import { normalizeReferralCode } from "@/lib/loyalty/referral-code";
 import { REF_COOKIE } from "@/lib/loyalty/ref-cookie";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -141,7 +140,9 @@ async function attributeRegistrationReferral(
  * Crea un usuario (requiere registro habilitado en WordPress) y, si tiene éxito,
  * inicia sesión automáticamente fijando las cookies httpOnly.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "register", limit: 5, windowSeconds: 60, strict: true },
   });
@@ -325,12 +326,12 @@ export async function POST(request: Request) {
     const { authToken, refreshToken, user } = data.login;
     const store = await cookies();
     store.set(
-      AUTH_COOKIE,
+      authCookieName(),
       authToken,
       sessionCookieOptions(getTokenMaxAgeSeconds(authToken)),
     );
     store.set(
-      REFRESH_COOKIE,
+      refreshCookieName(),
       refreshToken,
       refreshCookieOptions(REFRESH_TOKEN_MAX_AGE),
     );
@@ -370,7 +371,7 @@ export async function POST(request: Request) {
     // (módulo `consent-log`; en `after()`, no retrasa la respuesta).
     await linkConsentReceipt(request, user.databaseId);
 
-    return NextResponse.json({ user }, { status: 201 });
+    return expireStaleSessionCookies(NextResponse.json({ user }, { status: 201 }));
   } catch {
     await attribution;
     logger.warn(

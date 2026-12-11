@@ -10,11 +10,14 @@ import { handleApiError } from "@/lib/api/errors";
 import { selectShippingRateSchema } from "@/lib/validation/store";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
 /** PUT /api/store/shipping — selecciona una tarifa de envío. */
-export async function PUT(request: Request) {
+export const PUT = withHostScope(handlePut);
+
+async function handlePut(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "shipping", limit: 30, windowSeconds: 60 },
   });

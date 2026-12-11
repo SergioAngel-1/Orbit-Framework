@@ -535,7 +535,10 @@ describe("core de WordPress: el volumen no se actualiza solo", () => {
 
 describe("Caddy: CI valida con la versión de producción", () => {
   it("la imagen del `caddy validate` de CI es la misma que la de docker-compose.prod.yml", () => {
-    const image = (source: string) => /image:\s*(caddy:[\w.-]+)/.exec(source)?.[1];
+    // La imagen admite `CADDY_IMAGE` (comodín por DNS); lo que se compara es su valor
+    // por defecto, que es el que valida el CI.
+    const image = (source: string) =>
+      /image:\s*(?:\$\{CADDY_IMAGE:-)?(caddy:[\w.-]+)/.exec(source)?.[1];
     const inCi = /\b(caddy:[\w.-]+)/.exec(
       ci.slice(ci.indexOf("Validar Caddyfile")),
     )?.[1];

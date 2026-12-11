@@ -9,6 +9,7 @@ import {
 } from "@/lib/memberships/http";
 import { getMembershipState } from "@/lib/memberships/server";
 import { requestLocale } from "@/lib/i18n/request-locale";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,9 @@ export const dynamic = "force-dynamic";
 //  SIEMPRE de la sesión verificada; la query se ignora a propósito.
 // ============================================================================
 
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   const config = await getSiteConfig();
 
   const moduleOff = requireModule(config, "memberships");

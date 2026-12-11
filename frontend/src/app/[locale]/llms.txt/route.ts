@@ -1,5 +1,7 @@
 import { routing } from "@/i18n/routing";
 import { buildLlmsTxt, llmsResponse } from "@/app/_llms/build";
+import { dotRouteHost, hostNotFound } from "@/lib/hosts/dot-routes";
+import { runWithScope } from "@/lib/hosts/scope-context";
 
 // ============================================================================
 //  /<idioma>/llms.txt — el mismo mapa que `/llms.txt`, en cada idioma que no es
@@ -24,12 +26,21 @@ const SECONDARY_LOCALES = routing.locales.filter(
 );
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ locale: string }> },
 ): Promise<Response> {
   const { locale } = await params;
   if (!SECONDARY_LOCALES.includes(locale as (typeof SECONDARY_LOCALES)[number])) {
     return new Response("Not found", { status: 404 });
+  }
+  // Tiendas por host: cerrado, desconocido o tienda sin `llms` → 404.
+  const host = dotRouteHost(request);
+  if (host.kind === "unknown") return hostNotFound();
+  if (host.kind === "store") {
+    if (host.settings.class === "closed" || !host.settings.llms) return hostNotFound();
+    const scoped = await runWithScope(host.scope, () => buildLlmsTxt(locale));
+    if (scoped === null) return hostNotFound();
+    return llmsResponse(scoped);
   }
   const body = await buildLlmsTxt(locale);
   if (body === null) return new Response("Not found", { status: 404 });

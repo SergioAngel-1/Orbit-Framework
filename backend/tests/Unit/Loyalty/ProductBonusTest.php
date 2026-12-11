@@ -86,4 +86,11 @@ final class ProductBonusTest extends TestCase
         $this->assertSame(0, \HWE_Loyalty_ProductBonus::bonusFor(999), 'Sin meta no hay bono.');
         $this->assertSame(0, \HWE_Loyalty_ProductBonus::bonusFor(0), 'Un id inválido no consulta nada.');
     }
+
+    public function test_the_instance_slot_can_only_remove_the_bonus(): void
+    {
+        $this->postMeta[5][\HWE_Loyalty_ProductBonus::META] = '7';
+        \Brain\Monkey\Filters\expectApplied('hwe_loyalty_product_bonus_allowed')->andReturn(false);
+        $this->assertSame(0, \HWE_Loyalty_ProductBonus::bonusFor(5));
+    }
 }

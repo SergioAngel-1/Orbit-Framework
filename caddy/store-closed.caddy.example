@@ -1,0 +1,101 @@
+# ============================================================================
+#  Sitio de una tienda CERRADA (`HWE_HOSTS` con `"class": "closed"`, docs/HOSTS.md).
+#  Copia este archivo a `caddy/conf.d/<ámbito>.caddy`, cambia el host y recarga.
+#
+#  Además de lo de `store.caddy.example`:
+#    - ninguna respuesta se indexa ni deja `Referer` (cabeceras puestas aquí, también
+#      en lo que no pasa por el proxy del frontend: estáticos, errores, 404);
+#    - no se publican los iconos, el manifiesto ni `security.txt`, que llevan la marca
+#      y la URL del sitio principal;
+#    - los medios restringidos de la tienda (`/wp-content/uploads/hwe-restricted/<ámbito>/`)
+#      se sirven solo aquí, nunca por el dominio público.
+# ============================================================================
+
+sur.mi-dominio.com {
+    # Certificado: ver `store.caddy.example`. En una tienda cerrada conviene el comodín:
+    # un certificado propio publicaría su host en Certificate Transparency.
+    # tls /etc/caddy/certs/comodin.crt /etc/caddy/certs/comodin.key
+
+    request_header X-Request-Id {http.request.uuid}
+
+    header >Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+    header >X-Content-Type-Options "nosniff"
+    header >Referrer-Policy "no-referrer"
+    header >X-Robots-Tag "noindex, nofollow"
+    header >-Server
+    header >-X-Powered-By
+
+    @wordpress {
+        path /wp-admin /wp-admin/* /wp-login.php /wp-login.php/* /wp-json /wp-json/* /graphql /graphql/* /xmlrpc.php /xmlrpc.php/* /wp-cron.php /wp-signup.php /wp-activate.php /wp-links-opml.php /wp-trackback.php /wp-mail.php /wp-comments-post.php
+    }
+    handle @wordpress {
+        respond "Not Found" 404
+    }
+
+    # Marca y URL del sitio principal: no se publican en un host cerrado.
+    @brand {
+        path /favicon.ico /icon /icon/* /apple-icon /apple-icon/* /manifest.webmanifest /.well-known/security.txt /api/og /api/og/* /api/icon /api/icon/*
+    }
+    handle @brand {
+        respond "Not Found" 404
+    }
+
+    # Medios restringidos de ESTA tienda (cámbialo por su ámbito): sin listado, sin
+    # caché compartida y sin indexar. El resto de /wp-content, 404.
+    handle /wp-content/* {
+        route {
+            @restricted_php path_regexp restricted_php (?i)\.php(/|$)
+            handle @restricted_php {
+                respond "Not Found" 404
+            }
+            @restricted path /wp-content/uploads/hwe-restricted/sur/*
+            handle @restricted {
+                root * /var/www/html
+                file_server
+                header >Cache-Control "private, max-age=3600"
+                header >X-Robots-Tag "noindex, nofollow, noimageindex"
+            }
+            handle {
+                respond "Not Found" 404
+            }
+        }
+    }
+
+    handle /api/* {
+        request_body {
+            max_size 1MB
+        }
+        reverse_proxy frontend:3000 {
+            lb_try_duration 30s
+            lb_try_interval 250ms
+        }
+    }
+
+    handle {
+        request_body {
+            max_size 1MB
+        }
+        reverse_proxy frontend:3000 {
+            lb_try_duration 30s
+            lb_try_interval 250ms
+        }
+    }
+
+    handle_errors {
+        header >Cache-Control "no-store"
+        header >X-Robots-Tag "noindex, nofollow"
+        respond "{http.error.status_code} {http.error.status_text}" {http.error.status_code}
+    }
+
+    encode {
+        zstd {
+            level better
+        }
+        gzip 7
+    }
+
+    log {
+        output stdout
+        format json
+    }
+}

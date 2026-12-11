@@ -1,5 +1,8 @@
 import { routing } from "@/i18n/routing";
 import { localizedPath } from "@/lib/seo/urls";
+import { hostMapFromEnv } from "@/lib/hosts/map";
+import { scopeOrigin } from "@/lib/hosts/base-url";
+import { currentScope } from "@/lib/hosts/scope-context";
 
 // ============================================================================
 //  Idioma y enlaces de los correos de auth (recuperar contraseña, verificar
@@ -19,8 +22,14 @@ export function authEmailLocale(value: unknown): string {
     : routing.defaultLocale;
 }
 
-/** Origen público del frontend (sin barra final). */
+/**
+ * Origen público del frontend (sin barra final). Con tiendas por host (`HWE_HOSTS`), el de
+ * la tienda de la petición (WordPress solo acepta orígenes de su lista, así que hay que
+ * darlo de alta en `HEADLESS_EXTRA_ALLOWED_ORIGINS`); sin mapa, el de siempre.
+ */
 export function frontendOrigin(): string {
+  const scoped = hostMapFromEnv().enabled ? scopeOrigin(currentScope()) : null;
+  if (scoped) return scoped;
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(
     /\/+$/,
     "",

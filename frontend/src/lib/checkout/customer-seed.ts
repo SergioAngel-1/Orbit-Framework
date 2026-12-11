@@ -42,6 +42,8 @@ type SeedSource = Pick<
 export function checkoutSeedFromCustomer(
   customer: SeedSource,
   defaultCountry: string,
+  /** Clave de la libreta (por ámbito con tiendas por host; la de siempre si se omite). */
+  addressesKey?: string,
 ): CheckoutCustomerSeed {
   const { billing, shipping } = customer;
   return {
@@ -52,7 +54,7 @@ export function checkoutSeedFromCustomer(
     city: billing?.city?.trim() || shipping?.city?.trim() || "",
     state: billing?.state?.trim() || shipping?.state?.trim() || "",
     country: billing?.country?.trim() || shipping?.country?.trim() || defaultCountry,
-    addresses: parseSavedAddresses(customer.meta_data),
+    addresses: parseSavedAddresses(customer.meta_data, addressesKey),
     identity: identityFromMeta(customer.meta_data),
   };
 }

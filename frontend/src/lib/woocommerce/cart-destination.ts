@@ -1,8 +1,13 @@
+import { scopedMetaKey } from "@/lib/hosts/scope-context";
 import "server-only";
 import { storeFetch, type StoreApiResult } from "@/lib/woocommerce/store-client";
 import { wcFetch } from "@/lib/woocommerce/client";
 import { destinationFromAddress } from "@/lib/shipping/destination";
-import { defaultAddress, parseSavedAddresses } from "@/lib/customer/addresses";
+import {
+  ADDRESSES_META_KEY,
+  defaultAddress,
+  parseSavedAddresses,
+} from "@/lib/customer/addresses";
 import { getSiteConfig } from "@/lib/config";
 import { isModuleEnabled } from "@/lib/config/modules";
 import { syncDeliveryPoint } from "@/lib/shipping/delivery-point";
@@ -126,7 +131,7 @@ export async function readDestinationAddresses(
   if (!(await shippingEnabled())) return null;
   try {
     const customer = await wcFetch<WooCustomer>(`/customers/${Number(userId)}`);
-    return parseSavedAddresses(customer.meta_data);
+    return parseSavedAddresses(customer.meta_data, scopedMetaKey(ADDRESSES_META_KEY));
   } catch (error) {
     logger.warn(
       {

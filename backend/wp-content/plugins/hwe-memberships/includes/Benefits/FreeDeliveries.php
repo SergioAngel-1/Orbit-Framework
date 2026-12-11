@@ -838,13 +838,21 @@ final class HWE_Memberships_Benefit_Free_Deliveries extends HWE_Memberships_Bene
 		return $already ? self::OUTCOME_ALREADY_FREE : self::OUTCOME_NOT_ELIGIBLE;
 	}
 
-	/** ¿El cliente pidió usar un envío gratis en este carrito? */
+	/**
+	 * ¿El cliente pidió usar un envío gratis en este carrito, y lo permite la instancia?
+	 * `hwe_memberships_free_delivery_allowed` (bool) es una ranura que solo puede QUITAR (p. ej.
+	 * tiendas por host: el envío de socio solo en los pedidos de la tienda principal).
+	 */
 	private function requested(): bool {
 		if ( ! class_exists( 'HWE_Memberships_StoreApi' ) ) {
 			return false;
 		}
 		try {
-			return HWE_Memberships_StoreApi::requestedFreeDelivery();
+			if ( ! HWE_Memberships_StoreApi::requestedFreeDelivery() ) {
+				return false;
+			}
+			return ! function_exists( 'apply_filters' )
+				|| true === apply_filters( 'hwe_memberships_free_delivery_allowed', true );
 		} catch ( \Throwable $e ) {
 			self::logOnce( 'requested', 'no se pudo leer la petición de envío gratis; se trata como no pedida.' );
 			return false;

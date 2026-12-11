@@ -14,6 +14,7 @@ import { requireLoyalty } from "@/lib/loyalty/guard";
 import { cartPointsSchema } from "@/lib/validation/store";
 import { logger } from "@/lib/observability/logger";
 import type { StoreCart } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,9 @@ async function updatePoints(request: Request, points: number): Promise<NextRespo
 }
 
 /** POST /api/store/cart/points — aplica `{ points }` (entero ≥ 0). */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, { rateLimit: RATE_LIMIT });
   if (blocked) return blocked;
 
@@ -116,7 +119,9 @@ export async function POST(request: Request) {
 }
 
 /** DELETE /api/store/cart/points — quita el canje enviando 0. */
-export async function DELETE(request: Request) {
+export const DELETE = withHostScope(handleDelete);
+
+async function handleDelete(request: Request) {
   const blocked = await guardMutation(request, { rateLimit: RATE_LIMIT });
   if (blocked) return blocked;
 

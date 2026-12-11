@@ -1420,6 +1420,29 @@ final class ReadRoutesTest extends TestCase
         $this->assertSame(['', 'en'], $this->fieldLocales, 'Los campos de instancia se resuelven al idioma pedido.');
     }
 
+    public function testAProductHiddenByTheCoreIsNotFoundAndIsNotQuoted(): void
+    {
+        // Tiendas por host y acceso por concesión: el núcleo oculta un producto de otro ámbito o
+        // sin concesión (`hwe_memberships_product_visible`). Ni ficha ni precio.
+        $seen = [];
+        Functions\when('apply_filters')->alias(static function (string $hook, mixed $value, mixed ...$args) use (&$seen) {
+            if ('hwe_memberships_product_visible' === $hook) {
+                $seen[] = $args;
+                return self::PRODUCT_PUBLIC !== $args[0];
+            }
+            return $value;
+        });
+        $product = \HWE_Memberships_ReadRoutes::handleProduct(
+            new \WP_REST_Request(['user_id' => self::USER, 'id' => self::PRODUCT_PUBLIC])
+        );
+        $this->assertSame(404, $product->get_status());
+        $prices = \HWE_Memberships_ReadRoutes::handlePrices(
+            new \WP_REST_Request(['user_id' => self::USER, 'ids' => (string) self::PRODUCT_PUBLIC])
+        );
+        $this->assertSame('0.00', $prices->get_data()['items'][0]['price']);
+        $this->assertContains([self::PRODUCT_PUBLIC, self::USER], $seen, 'el filtro recibe el producto y el socio');
+    }
+
     public function testProductThatDoesNotExistOrIsNotPublishedAnswers404(): void    {
         $missing = \HWE_Memberships_ReadRoutes::handleProduct(
             new \WP_REST_Request(['user_id' => self::USER, 'id' => 987654])

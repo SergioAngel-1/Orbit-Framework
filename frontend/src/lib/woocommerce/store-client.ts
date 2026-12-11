@@ -1,4 +1,5 @@
 import "server-only";
+import { scopeHeaders } from "@/lib/hosts/scope-context";
 import { WooCommerceError } from "./client";
 import { currentRequestId } from "@/lib/observability/request-context";
 import { internalSecretHeaders } from "@/lib/security/internal-secret";
@@ -51,6 +52,8 @@ export async function storeFetch<T>(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
+    // Ámbito de la tienda (tiendas por host); vacío en el principal.
+    ...scopeHeaders(),
     // `hwe-bff-only` solo deja pasar a la Store API a quien presente el secreto.
     ...internalSecretHeaders(),
   };

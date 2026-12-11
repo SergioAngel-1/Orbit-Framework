@@ -6,6 +6,7 @@ import { twoFactorIssuer } from "@/lib/auth/two-factor-issuer";
 import { buildOtpauthUri } from "@/lib/auth/otpauth";
 import { getCustomer } from "@/lib/account/data";
 import { logger } from "@/lib/observability/logger";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,9 @@ export const dynamic = "force-dynamic";
  *
  * La respuesta es `no-store`: la imagen contiene el secreto.
  */
-export async function GET() {
+export const GET = withHostScope(handleGet);
+
+async function handleGet() {
   let session;
   try {
     session = await requireSession();

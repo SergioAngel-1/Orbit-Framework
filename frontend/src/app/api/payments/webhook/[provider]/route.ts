@@ -1,3 +1,4 @@
+import { runUnscoped } from "@/lib/hosts/scope-context";
 import "@/lib/payments/providers"; // efecto secundario: registra las pasarelas
 import { NextResponse, after } from "next/server";
 import {
@@ -56,7 +57,17 @@ function measurePurchase(order: Parameters<typeof sendPurchaseToMeta>[0]): void 
  * No lleva CSRF ni Origin (es server-to-server): la autenticidad la da la firma
  * del proveedor. Idempotente: reentregas no duplican el efecto.
  */
+/**
+ * Servidor a servidor (la pasarela): lee el pedido sea de la tienda que sea, así que va sin
+ * ámbito ni aislamiento (`runUnscoped`). El pedido lleva su ámbito y la medición lo respeta.
+ */
 export async function POST(
+  ...args: Parameters<typeof handlePost>
+): Promise<Awaited<ReturnType<typeof handlePost>>> {
+  return runUnscoped(() => handlePost(...args));
+}
+
+async function handlePost(
   request: Request,
   { params }: { params: Promise<{ provider: string }> },
 ) {

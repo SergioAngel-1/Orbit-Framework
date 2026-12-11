@@ -25,6 +25,7 @@ import {
   reviewedProductIds,
 } from "@/lib/reviews/publish-product-reviews";
 import type { WooCustomer, WooProductReview } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export type { ReviewEligibilityReason } from "@/lib/account/review-eligibility";
 
@@ -44,7 +45,9 @@ export const dynamic = "force-dynamic";
  * recargar) · null (puede reseñar: viene con `order`, el pedido completado del
  * que sale, y cuántos otros productos suyos aún no reseñó).
  */
-export async function GET(
+export const GET = withHostScope(handleGet);
+
+async function handleGet(
   request: Request,
   { params }: { params: Promise<{ productId: string }> },
 ) {
@@ -154,7 +157,9 @@ async function resolveEligibility(
  * publica en los demás productos de ese pedido aún sin reseñar
  * (`othersReviewed` en la respuesta); si ese paso falla, la principal ya quedó.
  */
-export async function POST(
+export const POST = withHostScope(handlePost);
+
+async function handlePost(
   request: Request,
   { params }: { params: Promise<{ productId: string }> },
 ) {

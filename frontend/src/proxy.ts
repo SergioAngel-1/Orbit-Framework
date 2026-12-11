@@ -16,13 +16,36 @@ import {
   REQUEST_ID_HEADER,
 } from "@/lib/observability/request-id";
 import { isPublicMachineRoute, isSignedRoute } from "@/lib/security/signed-routes";
-import { internalSecretHeaders } from "@/lib/security/internal-secret";
+import {
+  hasValidInternalSecret,
+  internalSecretHeaders,
+} from "@/lib/security/internal-secret";
 import { toInternalPath, toPublicPath } from "@/lib/instance/public-paths";
 import { compileRedirects, matchRedirect } from "@/lib/instance/redirects";
 import { ENV_NOINDEX_HEADER, indexingBlockedByEnv } from "@/lib/seo/indexing";
 import { normalizeReferralCode } from "@/lib/loyalty/referral-code";
 import { REF_COOKIE, refCookieOptions } from "@/lib/loyalty/ref-cookie";
-import { baseCookieOptions } from "@/lib/security/cookie-policy";
+import {
+  cookieOptionsFor,
+  sessionCookieName,
+  staleSessionCookies,
+  type CookieHostClass,
+} from "@/lib/security/cookie-policy";
+import { resolveHost, type HostResolution } from "@/lib/hosts/map";
+import { CLOSED_ROBOTS_HEADER } from "@/lib/hosts/indexing";
+import { closedHostCsp } from "@/lib/hosts/closed-csp";
+import {
+  allowedOriginFor,
+  originMatches,
+  originRestricted,
+} from "@/lib/security/origin-policy";
+import {
+  isHostExempt,
+  isScopeTreePath,
+  scopeTreePath,
+  storeApiAllowed,
+  storePageAllowed,
+} from "@/lib/hosts/routes";
 
 // ============================================================================
 //  Proxy compuesto (antes "middleware"; Next 16 renombró el convenio a `proxy`,
@@ -34,6 +57,10 @@ import { baseCookieOptions } from "@/lib/security/cookie-policy";
 //      navegador y al request en curso (para que el SSR vea el token fresco).
 //   5. Captura de `?ref=<código>` en páginas: deja la cookie httpOnly `hwe_ref`
 //      sin consultar WordPress ni la config (edge). La URL no cambia.
+//   6. Tiendas por host (`HWE_HOSTS`, `lib/hosts/`): con el mapa encendido, un
+//      host desconocido responde 404; un host de tienda solo sirve su lista blanca
+//      y sus páginas se reescriben al árbol interno de la instancia. Ese árbol
+//      responde 404 si se pide directamente, con o sin mapa.
 //
 //  next-intl NO debe tocar /api ni archivos (sitemap.xml, *.png…): el matcher
 //  excluye rutas con punto, y /api se gestiona en su propia rama.
@@ -261,15 +288,33 @@ interface SessionCookieOps {
  *    puede ser de configuración o de BD, ver `isDefinitiveRejection`). Fallo
  *    transitorio: el siguiente request reintenta, como siempre.
  */
+/** Nombres de las cookies de sesión en esta clase de host (`__Host-…` en uno cerrado). */
+interface SessionNames {
+  auth: string;
+  refresh: string;
+  backoff: string;
+  hostClass: CookieHostClass;
+}
+
+function sessionNames(hostClass: CookieHostClass): SessionNames {
+  return {
+    auth: sessionCookieName(AUTH_COOKIE, hostClass),
+    refresh: sessionCookieName(REFRESH_COOKIE, hostClass),
+    backoff: sessionCookieName(REFRESH_BACKOFF_COOKIE, hostClass),
+    hostClass,
+  };
+}
+
 async function resolveSession(
   request: NextRequest,
+  names: SessionNames,
 ): Promise<{ newToken: string | null; ops: SessionCookieOps }> {
-  const authToken = request.cookies.get(AUTH_COOKIE)?.value;
-  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+  const authToken = request.cookies.get(names.auth)?.value;
+  const refreshToken = request.cookies.get(names.refresh)?.value;
   if (!refreshToken || (authToken && !isExpired(authToken))) {
     return { newToken: null, ops: {} };
   }
-  const backoff = request.cookies.get(REFRESH_BACKOFF_COOKIE)?.value;
+  const backoff = request.cookies.get(names.backoff)?.value;
 
   if (refreshTokenExpired(refreshToken)) {
     logEdgeWarning("proxy.refresh_expired", {});
@@ -305,18 +350,37 @@ async function resolveSession(
   return { newToken: null, ops: { clearAuth: authToken ? "delete" : undefined } };
 }
 
-function applySessionCookies(response: NextResponse, ops: SessionCookieOps): void {
-  if (ops.setAuth) response.cookies.set(authCookie(ops.setAuth));
-  if (ops.clearAuth === "delete") response.cookies.delete(AUTH_COOKIE);
-  if (ops.clearAuth === "expire") expireSessionCookie(response, AUTH_COOKIE);
-  if (ops.expireRefresh) expireSessionCookie(response, REFRESH_COOKIE);
+function applySessionCookies(
+  response: NextResponse,
+  ops: SessionCookieOps,
+  names: SessionNames,
+): void {
+  const options = cookieOptionsFor("session", names.hostClass);
+  if (ops.setAuth) {
+    response.cookies.set(names.auth, ops.setAuth, {
+      ...options,
+      maxAge: maxAgeFromToken(ops.setAuth),
+    });
+    // Sesión compartida por el dominio padre: la cookie de siempre (solo del host) queda
+    // obsoleta. Tiene otro nombre que la vigente, así que se expira sin pisarla.
+    for (const { name, options: stale } of staleSessionCookies(
+      [AUTH_COOKIE],
+      names.hostClass,
+    )) {
+      response.cookies.set(name, "", stale);
+    }
+  }
+  // Retirar el acceso es expirarlo con la misma política con la que se deja: un
+  // borrado sin el dominio de `COOKIE_DOMAIN` no alcanza la cookie del dominio.
+  if (ops.clearAuth) expireSessionCookie(response, names.auth, names.hostClass);
+  if (ops.expireRefresh) expireSessionCookie(response, names.refresh, names.hostClass);
   if (ops.setBackoff) {
-    response.cookies.set(REFRESH_BACKOFF_COOKIE, ops.setBackoff, {
-      ...baseCookieOptions(),
+    response.cookies.set(names.backoff, ops.setBackoff, {
+      ...options,
       maxAge: REFRESH_BACKOFF_SECONDS,
     });
   } else if (ops.expireBackoff) {
-    expireSessionCookie(response, REFRESH_BACKOFF_COOKIE);
+    expireSessionCookie(response, names.backoff, names.hostClass);
   }
 }
 
@@ -325,8 +389,15 @@ function applySessionCookies(response: NextResponse, ops: SessionCookieOps): voi
  * (`lib/security/cookies.ts`): con `COOKIE_DOMAIN` el borrado necesita ese
  * dominio, o el navegador conserva la cookie original.
  */
-function expireSessionCookie(response: NextResponse, name: string): void {
-  response.cookies.set(name, "", { ...baseCookieOptions(), maxAge: 0 });
+function expireSessionCookie(
+  response: NextResponse,
+  name: string,
+  hostClass: CookieHostClass,
+): void {
+  response.cookies.set(name, "", {
+    ...cookieOptionsFor("session", hostClass),
+    maxAge: 0,
+  });
 }
 
 function originBlocked(request: NextRequest): boolean {
@@ -339,43 +410,66 @@ function originBlocked(request: NextRequest): boolean {
   // Rutas públicas de máquina de la instancia: sin sesión por contrato (test).
   if (isPublicMachineRoute(pathname)) return false;
 
-  const allowed = process.env.ALLOWED_ORIGIN;
-  if (!allowed) return false;
+  // Sin tiendas por host, `ALLOWED_ORIGIN`; con ellas, el origen del propio host.
+  if (!originRestricted()) return false;
+  const allowed = allowedOriginFor(request.headers.get("host") ?? request.nextUrl.host);
 
   const origin = request.headers.get("origin");
-  if (origin) return origin !== allowed;
+  if (origin) return !originMatches(origin, allowed);
 
   const referer = request.headers.get("referer");
-  if (referer) {
-    try {
-      return new URL(referer).origin !== allowed;
-    } catch {
-      return true;
-    }
-  }
+  if (referer) return !originMatches(referer, allowed);
   return true;
 }
 
 /** Reconstruye el cookie header del request con el authToken renovado. */
-function cookieHeaderWithAuth(request: NextRequest, token: string): string {
+function cookieHeaderWithAuth(
+  request: NextRequest,
+  token: string,
+  authName: string,
+): string {
   return request.cookies
     .getAll()
-    .filter((c) => c.name !== AUTH_COOKIE)
+    .filter((c) => c.name !== authName)
     .map((c) => `${c.name}=${c.value}`)
-    .concat(`${AUTH_COOKIE}=${token}`)
+    .concat(`${authName}=${token}`)
     .join("; ");
 }
 
-function authCookie(token: string) {
-  return {
-    name: AUTH_COOKIE,
-    value: token,
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax" as const,
-    path: "/",
-    maxAge: maxAgeFromToken(token),
-  };
+/** 404 sin cuerpo útil y no indexable (host desconocido, ruta fuera de la lista). */
+function notFound(requestId: string): NextResponse {
+  const res = new NextResponse("Not Found", {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex" },
+  });
+  res.headers.set(REQUEST_ID_HEADER, requestId);
+  return res;
+}
+
+/**
+ * Cabeceras de un host cerrado en TODA respuesta que pasa por el proxy: nunca indexable
+ * y sin `Referer` hacia fuera (un enlace a otro sitio no revela de dónde viene).
+ */
+function applyClosedHostHeaders(response: NextResponse): NextResponse {
+  response.headers.set("X-Robots-Tag", CLOSED_ROBOTS_HEADER);
+  response.headers.set("Referrer-Policy", "no-referrer");
+  // Sin ningún origen de analítica: un script de medición no podría ni cargarse.
+  response.headers.set("Content-Security-Policy", closedHostCsp());
+  return response;
+}
+
+/** Rutas del arte de marca que el `matcher` deja entrar solo por las tiendas por host. */
+function isBrandAsset(pathname: string): boolean {
+  return (
+    pathname === "/favicon.ico" ||
+    pathname === "/manifest.webmanifest" ||
+    /^\/(apple-)?icon(\/|$)/.test(pathname)
+  );
+}
+
+/** Clase del host de tienda, o `null` en el principal. */
+function storeClass(host: HostResolution) {
+  return host.scope !== null && "settings" in host ? host.settings.class : null;
 }
 
 /** Parte un pathname en su prefijo de idioma y la ruta sin prefijo. */
@@ -431,6 +525,27 @@ export async function proxy(request: NextRequest) {
   const fwd = new Headers(request.headers);
   fwd.set(REQUEST_ID_HEADER, requestId);
 
+  // 0) Tiendas por host. El `Host` lo fija Caddy; sin mapa, `known` es siempre true.
+  const host = resolveHost(request.headers.get("host") ?? request.nextUrl.host);
+  // Rutas que no dependen del host: las firmadas (webhooks, revalidación), la salud y las
+  // llamadas internas de WordPress con el secreto interno (p. ej. `/api/consent-stats`), que
+  // llegan por la red interna con `Host: frontend:3000`.
+  const exempt =
+    pathname.startsWith("/api/") &&
+    (isSignedRoute(pathname) ||
+      isHostExempt(pathname) ||
+      hasValidInternalSecret(request));
+  if (!host.known && !exempt) return notFound(requestId);
+  const hostClass = storeClass(host);
+
+  // Arte de marca (favicon, manifiesto, iconos): lleva la marca del sitio principal. En un
+  // host cerrado, 404; en el resto, pasa sin idioma, sesión ni cabeceras propias.
+  if (isBrandAsset(pathname)) {
+    if (hostClass === "closed") return notFound(requestId);
+    return NextResponse.next();
+  }
+  const names = sessionNames(hostClass ?? "main");
+
   // 1) Barrera de Origin para escrituras en la API.
   if (originBlocked(request)) {
     const res = NextResponse.json({ error: "Origen no permitido." }, { status: 403 });
@@ -440,29 +555,38 @@ export async function proxy(request: NextRequest) {
 
   // 2) Rutas /api: sin locale. Refresh JWT salvo en /api/auth/*.
   if (pathname.startsWith("/api")) {
+    if (hostClass && !exempt && !storeApiAllowed(hostClass, pathname)) {
+      return notFound(requestId);
+    }
     if (pathname.startsWith("/api/auth/")) {
       const res = NextResponse.next({ request: { headers: fwd } });
       res.headers.set(REQUEST_ID_HEADER, requestId);
+      if (hostClass === "closed") applyClosedHostHeaders(res);
       return res;
     }
-    const { newToken, ops } = await resolveSession(request);
+    const { newToken, ops } = await resolveSession(request, names);
     let res: NextResponse;
     if (newToken) {
       const headers = new Headers(request.headers);
-      headers.set("cookie", cookieHeaderWithAuth(request, newToken));
+      headers.set("cookie", cookieHeaderWithAuth(request, newToken, names.auth));
       headers.set(REQUEST_ID_HEADER, requestId);
       res = NextResponse.next({ request: { headers } });
     } else {
       res = NextResponse.next({ request: { headers: fwd } });
     }
-    applySessionCookies(res, ops);
+    applySessionCookies(res, ops, names);
     res.headers.set(REQUEST_ID_HEADER, requestId);
+    if (hostClass === "closed") applyClosedHostHeaders(res);
     return res;
   }
 
   // 3) Redirecciones de la instancia (migración): antes que el idioma y que el
   //    refresh, porque la URL antigua no es una página de este sitio.
-  const legacy = matchRedirect(pathname, request.nextUrl.search, INSTANCE_REDIRECTS);
+  //    Solo en el host principal: son URLs de la web anterior de ese sitio.
+  const legacy =
+    hostClass === null
+      ? matchRedirect(pathname, request.nextUrl.search, INSTANCE_REDIRECTS)
+      : null;
   if (legacy) {
     const res = NextResponse.redirect(
       new URL(legacy.location, request.url),
@@ -480,13 +604,17 @@ export async function proxy(request: NextRequest) {
   //    consulta WordPress ni la config: el proxy corre en edge y la decisión de usarlo
   //    es del registro, que conoce el módulo y sus interruptores. Un formato inválido no toca la cookie que ya hubiera y la
   //    URL se queda como está (sin redirección para limpiar el parámetro).
-  const referralCode = normalizeReferralCode(request.nextUrl.searchParams.get("ref"));
+  //    En un host de tienda no se captura: los programas son del sitio principal.
+  const referralCode =
+    hostClass === null
+      ? normalizeReferralCode(request.nextUrl.searchParams.get("ref"))
+      : null;
 
   let workingRequest = new NextRequest(request.url, { headers: fwd });
-  const session = await resolveSession(request);
+  const session = await resolveSession(request, names);
   if (session.newToken) {
     const headers = new Headers(request.headers);
-    headers.set("cookie", cookieHeaderWithAuth(request, session.newToken));
+    headers.set("cookie", cookieHeaderWithAuth(request, session.newToken, names.auth));
     headers.set(REQUEST_ID_HEADER, requestId);
     workingRequest = new NextRequest(request.url, { headers });
   }
@@ -499,6 +627,24 @@ export async function proxy(request: NextRequest) {
   const internalRest = toInternalPath(localePath.rest, localePath.locale);
   const publicRest = toPublicPath(localePath.rest, localePath.locale);
 
+  // El árbol interno de las tiendas nunca se sirve por su propia URL: una tienda solo
+  // se ve por su host (y así el host principal no puede mostrar la de otro).
+  if (isScopeTreePath(localePath.rest) || isScopeTreePath(internalRest)) {
+    return notFound(requestId);
+  }
+  // Host de tienda: solo su lista blanca de páginas.
+  if (hostClass && !storePageAllowed(hostClass, internalRest)) {
+    return notFound(requestId);
+  }
+  // Destino de la reescritura: el árbol de la tienda, o la carpeta interna de una
+  // ruta pública de la instancia (`publicPaths`), o ninguno.
+  const rewriteTarget =
+    host.scope !== null
+      ? scopeTreePath(localePath.locale, host.scope, internalRest)
+      : internalRest !== localePath.rest
+        ? `/${localePath.locale}${internalRest}`
+        : null;
+
   let response = intlMiddleware(workingRequest);
 
   if (internalRest === localePath.rest && publicRest !== localePath.rest) {
@@ -506,7 +652,7 @@ export async function proxy(request: NextRequest) {
     const url = new URL(request.url);
     url.pathname = `${localePath.prefix}${publicRest}`;
     response = NextResponse.redirect(url, 308);
-  } else if (internalRest !== localePath.rest) {
+  } else if (rewriteTarget !== null) {
     // URL pública → se renderiza la carpeta interna (rewrite) con el idioma que resolvió
     // next-intl (que ya ha aplicado su detección y sus redirects de prefijo).
     if (!isRedirect(response)) {
@@ -518,7 +664,7 @@ export async function proxy(request: NextRequest) {
       const url = new URL(workingRequest.url);
       // La carpeta de `app/[locale]/` necesita SIEMPRE el tramo de idioma interno (`/es/...`
       // para el principal), igual que hace next-intl con su propio rewrite.
-      url.pathname = `/${localePath.locale}${internalRest}`;
+      url.pathname = rewriteTarget;
       const rewritten = NextResponse.rewrite(url, { request: { headers } });
       for (const cookie of response.cookies.getAll()) rewritten.cookies.set(cookie);
       const alternate = response.headers.get("link");
@@ -529,13 +675,15 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  applySessionCookies(response, session.ops);
+  applySessionCookies(response, session.ops, names);
   // El último código que llega reemplaza al anterior; si no hay, la cookie que
   // ya tuviera el navegador se queda intacta.
   if (referralCode) response.cookies.set(REF_COOKIE, referralCode, refCookieOptions());
   // Guarda de staging (`HWE_NOINDEX`): también en la cabecera, que un buscador
   // respeta aunque no llegue a leer el `<meta>` (redirecciones, errores).
   if (indexingBlockedByEnv()) response.headers.set("X-Robots-Tag", ENV_NOINDEX_HEADER);
+  // Host cerrado (tiendas por host): siempre, con o sin `HWE_NOINDEX`.
+  if (hostClass === "closed") applyClosedHostHeaders(response);
   response.headers.set(REQUEST_ID_HEADER, requestId);
   return response;
 }
@@ -553,5 +701,13 @@ export const config = {
   // /api/* sí entra (para la barrera de Origin y el refresh).
   matcher: [
     "/((?!_next|.*\\..*|icon$|icon/|apple-icon$|apple-icon/|monitoring$|monitoring/).*)",
+    // Arte de marca del sitio (tiendas por host): entra SOLO para que un host cerrado o
+    // desconocido responda 404; en el resto sigue sin tocarse (ver `isBrandAsset`).
+    "/favicon.ico",
+    "/manifest.webmanifest",
+    "/icon",
+    "/icon/:path*",
+    "/apple-icon",
+    "/apple-icon/:path*",
   ],
 };

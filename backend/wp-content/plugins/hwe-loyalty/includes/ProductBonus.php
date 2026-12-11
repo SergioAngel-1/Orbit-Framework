@@ -73,6 +73,13 @@ final class HWE_Loyalty_ProductBonus {
 			return 0;
 		}
 
-		return max( 0, (int) floor( (float) $raw ) );
+		$bonus = max( 0, (int) floor( (float) $raw ) );
+		// Ranura de la instancia (`hwe_loyalty_product_bonus_allowed`, bool): solo puede quitar
+		// el bono (p. ej. tiendas por host: un producto que no vende el sitio principal).
+		if ( $bonus > 0 && function_exists( 'apply_filters' )
+			&& true !== apply_filters( 'hwe_loyalty_product_bonus_allowed', true, $productId ) ) {
+			return 0;
+		}
+		return $bonus;
 	}
 }

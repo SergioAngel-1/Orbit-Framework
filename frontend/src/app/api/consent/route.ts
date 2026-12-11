@@ -6,6 +6,7 @@ import { requireModule } from "@/lib/api/modules";
 import { parseConsentRecordRequest } from "@/lib/analytics/consent-record";
 import { recordConsentDecision } from "@/lib/analytics/consent-ledger";
 import { routing } from "@/i18n/routing";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,9 @@ export const dynamic = "force-dynamic";
 //  la reenvía en la siguiente carga.
 // ============================================================================
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   // Es del módulo `consent-log`: apagado, la ruta no existe (el banner sigue
   // funcionando con el consentimiento local y no encola nada).
   const disabled = requireModule(await getSiteConfig(), "consent-log");

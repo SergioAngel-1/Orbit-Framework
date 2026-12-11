@@ -151,6 +151,24 @@ final class HWE_Memberships_Benefit_Member_Discount extends HWE_Memberships_Bene
 		if ( $productId <= 0 ) {
 			return false;
 		}
+		if ( ! $this->inScopeOf( $config, $productId ) ) {
+			return false;
+		}
+		// Ranura de la instancia (p. ej. tiendas por host: el descuento no aplica a un producto
+		// que no vende la tienda principal). Solo puede QUITAR: cualquier valor distinto de
+		// `true` deja el producto fuera.
+		if ( function_exists( 'apply_filters' ) ) {
+			return true === apply_filters( 'hwe_memberships_discount_applies', true, $productId, $config );
+		}
+		return true;
+	}
+
+	/**
+	 * Alcance configurado del descuento (todo el catálogo o unas categorías).
+	 *
+	 * @param array{level_id?:int,percent?:int,scope?:string,categories?:list<int>} $config
+	 */
+	private function inScopeOf( array $config, int $productId ): bool {
 
 		$scope = (string) ( $config['scope'] ?? self::SCOPE_ALL );
 		if ( self::SCOPE_ALL === $scope ) {

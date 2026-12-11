@@ -164,9 +164,23 @@ export interface InstanceRedirect {
   permanent?: boolean;
 }
 
+/** Rutas que sirve un host de tienda de una clase (`lib/hosts/routes.ts`). */
+export interface InstanceHostRoutes {
+  /** Páginas (ruta INTERNA sin idioma; `/` es exacta, el resto casa por tramo). */
+  pages?: readonly string[];
+  /** Rutas del BFF (`/api/...`; con barra final casa por prefijo). */
+  api?: readonly string[];
+}
+
 export interface InstanceRegistry {
   /** Tags ISR extra que `/api/revalidate` acepta además de los del núcleo. */
   revalidationTags: string[];
+  /**
+   * Listas blancas de rutas de los hosts de tienda, por clase (`store`, `closed`). Solo
+   * actúan con el mapa de hosts encendido (`HWE_HOSTS`); sin el campo, las del núcleo
+   * (`DEFAULT_STORE_PAGES`, `DEFAULT_STORE_API`).
+   */
+  hosts?: { store?: InstanceHostRoutes; closed?: InstanceHostRoutes };
   /**
    * Rutas públicas de la instancia: ruta **interna** (el formato de `pathnames` de next-intl,
    * p. ej. `"/products"` o `"/products/[slug]"`) → tramo **público** con el que se sirve, igual

@@ -12,6 +12,7 @@ import {
   readDestinationAddresses,
 } from "@/lib/woocommerce/cart-destination";
 import { logger } from "@/lib/observability/logger";
+import { currentScope } from "@/lib/hosts/scope-context";
 import type { StoreCart, StoreCartItem } from "@/types/woocommerce";
 
 /**
@@ -20,18 +21,45 @@ import type { StoreCart, StoreCartItem } from "@/types/woocommerce";
  * - Invitado: solo `Cart-Token` (cookie del dispositivo).
  * - Autenticado: JWT + cookie del carrito del customer (multi-dispositivo).
  */
-export async function getCartRequestAuth(): Promise<{
+export async function getCartRequestAuth(
+  options: { createScopedToken?: boolean } = {},
+): Promise<{
   cartToken: string | null;
   authToken: string | null;
   /** Id del cliente con sesión; `null` si es invitado. */
   userId: string | null;
 }> {
-  const [cartToken, session] = await Promise.all([readCartToken(), getSession()]);
+  const [stored, session] = await Promise.all([readCartToken(), getSession()]);
+  let cartToken = stored;
+  // Tiendas por host: en una tienda, el carrito es el de ESTE host. Si la primera
+  // petición a la Store API llevara el JWT sin `Cart-Token`, WooCommerce abriría la
+  // sesión con la clave del usuario y compartiría el carrito con el sitio principal.
+  // Así que primero se crea un `Cart-Token` de invitado (sin JWT) y luego se usan los
+  // dos: el JWT autentica al cliente y el token elige el carrito de la tienda.
+  if (
+    currentScope() !== null &&
+    !cartToken &&
+    session?.token &&
+    options.createScopedToken !== false
+  ) {
+    cartToken = await createScopedCartToken();
+  }
   return {
     cartToken,
     authToken: session?.token ?? null,
     userId: session?.userId != null ? String(session.userId) : null,
   };
+}
+
+/**
+ * `Cart-Token` de invitado para el carrito de una tienda (tiendas por host). Falla
+ * cerrado: sin token propio no se sigue con el JWT solo.
+ */
+async function createScopedCartToken(): Promise<string> {
+  const { cartToken } = await storeFetch<StoreCart>("/cart");
+  if (!cartToken) throw new Error("No se pudo abrir el carrito de la tienda.");
+  await writeCartToken(cartToken);
+  return cartToken;
 }
 
 /**
@@ -119,6 +147,12 @@ export async function syncAuthenticatedCart(
   authToken: string,
   userId?: string | number,
 ): Promise<void> {
+  // Tiendas por host: en una tienda no se adopta el carrito de la cuenta (que es el del
+  // sitio principal): se conserva el carrito de este host tal cual.
+  if (currentScope() !== null) {
+    logger.info({ event: "cart.sync_auth.scoped" }, "Carrito de la tienda conservado");
+    return;
+  }
   try {
     const hadGuestToken = Boolean(await readCartToken());
 

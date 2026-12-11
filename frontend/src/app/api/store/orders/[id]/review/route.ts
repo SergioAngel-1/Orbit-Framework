@@ -12,6 +12,7 @@ import { createSiteReview } from "@/lib/account/site-review-api";
 import { publishProductReviews } from "@/lib/reviews/publish-product-reviews";
 import { logger } from "@/lib/observability/logger";
 import type { WooCustomer, WooOrder } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,9 @@ const ERRORS = {
  * del cuerpo) y en un solo lote. Si ese paso falla, la del sitio ya quedó
  * guardada: se responde 201 igualmente, con `productsReviewed: 0`.
  */
-export async function POST(
+export const POST = withHostScope(handlePost);
+
+async function handlePost(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {

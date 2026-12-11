@@ -1,4 +1,5 @@
 import "server-only";
+import { scopeHeaders } from "@/lib/hosts/scope-context";
 import {
   INTERNAL_SECRET_HEADER,
   internalSecretHeaders,
@@ -66,6 +67,11 @@ function withoutInternalSecret(
 export function wpFetch(path: string, init: WpFetchInit = {}): Promise<Response> {
   return fetch(`${wpBaseUrl()}${path}`, {
     ...init,
-    headers: { ...withoutInternalSecret(init.headers), ...internalSecretHeaders() },
+    // El ámbito (tiendas por host) lo pone el BFF; nunca el llamador.
+    headers: {
+      ...withoutInternalSecret(init.headers),
+      ...scopeHeaders(),
+      ...internalSecretHeaders(),
+    },
   });
 }

@@ -565,10 +565,123 @@ describe("caddy/admin.caddy.example: reparto de /wp-content/*", () => {
     }
   });
 
+  it("uploads/hwe-restricted/ responde 404 antes de servir estáticos o ir a Apache", () => {
+    // Los medios restringidos de las tiendas (docs/HOSTS.md) solo los sirve el host de su
+    // tienda: el panel los servía como estático público (`@wp_asset`, caché de un año).
+    const restricted = route.indexOf("@uploads_restricted path_regexp");
+    expect(restricted).toBeGreaterThan(-1);
+    expect(restricted).toBeLessThan(route.indexOf("@wp_asset {"));
+    expect(restricted).toBeLessThan(route.indexOf("@wp_apache path"));
+    expect(route).toContain(
+      "@uploads_restricted path_regexp uploads_restricted (?i)^/wp-content/uploads/hwe-restricted(/|$)",
+    );
+    expect(route).toMatch(/handle @uploads_restricted \{\s*respond "Not Found" 404/);
+  });
+
   it("va antes de @static, que sirve por extensión cualquier ruta", () => {
     const wpContent = body.indexOf("handle /wp-content/* {");
 
     expect(wpContent).toBeGreaterThanOrEqual(0);
     expect(wpContent).toBeLessThan(body.indexOf("handle @static {"));
+  });
+});
+
+// ============================================================================
+//  Sitios de tienda por host (`caddy/store*.caddy.example`, docs/HOSTS.md): solo el
+//  frontend; WordPress en 404; el cerrado, además, sin indexar, sin Referer, sin la
+//  marca del principal y con sus medios restringidos servidos solo allí.
+// ============================================================================
+
+function exampleCode(name: string): string {
+  return readFileSync(
+    fileURLToPath(new URL(`../../../caddy/${name}`, import.meta.url)),
+    "utf8",
+  )
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n");
+}
+
+describe.each(["store.caddy.example", "store-closed.caddy.example"])(
+  "caddy/%s: solo el frontend",
+  (name) => {
+    const site = exampleCode(name);
+
+    it("WordPress responde 404 (panel, login, REST, GraphQL y ficheros raíz)", () => {
+      const matcher = site.slice(
+        site.indexOf("@wordpress {"),
+        site.indexOf("}", site.indexOf("@wordpress {")),
+      );
+      for (const path of [
+        "/wp-admin/*",
+        "/wp-login.php",
+        "/wp-json/*",
+        "/graphql",
+        "/xmlrpc.php",
+      ]) {
+        expect(matcher, path).toContain(path);
+      }
+      expect(site.indexOf("handle @wordpress")).toBeLessThan(site.indexOf("handle {"));
+      expect(site).toMatch(/handle @wordpress \{\s*respond "Not Found" 404/);
+    });
+
+    it("solo proxya al frontend, nunca a WordPress", () => {
+      expect(site).toContain("reverse_proxy frontend:3000");
+      expect(site).not.toContain("reverse_proxy wordpress");
+    });
+  },
+);
+
+describe("caddy/store-closed.caddy.example: host cerrado", () => {
+  const site = exampleCode("store-closed.caddy.example");
+
+  it("pisa Referrer-Policy y X-Robots-Tag en toda respuesta (también errores)", () => {
+    expect(site).toContain('header >Referrer-Policy "no-referrer"');
+    expect(site).toContain('header >X-Robots-Tag "noindex, nofollow"');
+    const errors = site.slice(site.indexOf("handle_errors {"));
+    expect(errors).toContain('header >X-Robots-Tag "noindex, nofollow"');
+  });
+
+  it("no publica iconos, manifiesto, security.txt ni las tarjetas del principal", () => {
+    const brand = site.slice(
+      site.indexOf("@brand {"),
+      site.indexOf("}", site.indexOf("@brand {")),
+    );
+    for (const path of [
+      "/favicon.ico",
+      "/icon",
+      "/apple-icon",
+      "/manifest.webmanifest",
+      "/.well-known/security.txt",
+      "/api/og",
+      "/api/icon",
+    ]) {
+      expect(brand, path).toContain(path);
+    }
+    expect(site.indexOf("handle @brand")).toBeLessThan(site.indexOf("handle /api/*"));
+  });
+
+  it("sirve sus medios restringidos con noindex y cierra el resto de /wp-content", () => {
+    const block = site.slice(site.indexOf("handle /wp-content/* {"));
+    const restricted = block.indexOf(
+      "@restricted path /wp-content/uploads/hwe-restricted/",
+    );
+    const php = block.indexOf("@restricted_php");
+    const fallback = block.indexOf('respond "Not Found" 404', restricted);
+    expect(php).toBeGreaterThan(-1);
+    expect(php).toBeLessThan(restricted);
+    expect(restricted).toBeLessThan(fallback);
+    expect(block).toContain('header >X-Robots-Tag "noindex, nofollow, noimageindex"');
+  });
+});
+
+describe("Caddyfile: medios restringidos de las tiendas", () => {
+  it("uploads/hwe-restricted/ responde 404 en el dominio público, antes de servir uploads", () => {
+    const block = code.slice(code.indexOf("handle /wp-content/* {"));
+    const restricted = block.indexOf("@uploads_restricted path_regexp");
+    const uploads = block.indexOf("@uploads path /wp-content/uploads/*");
+    expect(restricted).toBeGreaterThan(-1);
+    expect(restricted).toBeLessThan(uploads);
+    expect(block).toMatch(/handle @uploads_restricted \{\s*respond "Not Found" 404/);
   });
 });

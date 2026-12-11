@@ -20,7 +20,8 @@ function readCookie(name: string): string | null {
 }
 
 async function getCsrfToken(): Promise<string> {
-  const fromCookie = readCookie(CSRF_COOKIE);
+  // En un host cerrado (tiendas por host) la cookie lleva el prefijo `__Host-`.
+  const fromCookie = readCookie(`__Host-${CSRF_COOKIE}`) ?? readCookie(CSRF_COOKIE);
   if (fromCookie) return fromCookie;
 
   const res = await fetch("/api/csrf", { credentials: "same-origin" });

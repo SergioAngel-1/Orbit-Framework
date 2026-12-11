@@ -1,3 +1,4 @@
+import { requestDeviceCookieName } from "@/lib/hosts/cookie-host";
 import "server-only";
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
@@ -116,7 +117,9 @@ export async function recordConsentDecision(
     );
   }
 
-  const existing = store.get(CONSENT_RECEIPT_COOKIE)?.value;
+  const existing = store.get(
+    await requestDeviceCookieName(CONSENT_RECEIPT_COOKIE),
+  )?.value;
   const receipt = isConsentReceipt(existing) ? existing : crypto.randomUUID();
 
   // El texto EXACTO que pintó el banner: mismo catálogo del mismo build, mismo
@@ -149,7 +152,7 @@ export async function recordConsentDecision(
   // ni hace daño: el navegador no enseña un comprobante hasta que el
   // servidor lo confirma, y vincularla a una cuenta sin filas no hace nada.
   store.set(
-    CONSENT_RECEIPT_COOKIE,
+    await requestDeviceCookieName(CONSENT_RECEIPT_COOKIE),
     receipt,
     consentReceiptCookieOptions(CONSENT_RECEIPT_MAX_AGE),
   );
@@ -212,7 +215,9 @@ export async function linkConsentReceipt(
     if (!Number.isInteger(id) || id <= 0) return;
     // Sin el módulo `consent-log` no hay registro al que vincular.
     if (!isModuleEnabled(await getSiteConfig(), "consent-log")) return;
-    const receipt = (await cookies()).get(CONSENT_RECEIPT_COOKIE)?.value;
+    const receipt = (await cookies()).get(
+      await requestDeviceCookieName(CONSENT_RECEIPT_COOKIE),
+    )?.value;
     if (!isConsentReceipt(receipt)) return;
 
     const { ip, userAgent } = requestMeta(request);

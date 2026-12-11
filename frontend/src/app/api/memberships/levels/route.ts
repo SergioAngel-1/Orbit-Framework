@@ -4,6 +4,7 @@ import { getSiteConfig } from "@/lib/config";
 import { membershipFailure } from "@/lib/memberships/http";
 import { getMembershipLevels } from "@/lib/memberships/server";
 import { LOCALE_HEADER, requestLocale } from "@/lib/i18n/request-locale";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,9 @@ export const dynamic = "force-dynamic";
 //  puede cachear en un proxy compartido POR IDIOMA (`Vary`).
 // ============================================================================
 
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   const config = await getSiteConfig();
 
   const moduleOff = requireModule(config, "memberships");

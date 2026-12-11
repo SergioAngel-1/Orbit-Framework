@@ -5,10 +5,13 @@ import { guardMutation } from "@/lib/api/guard";
 import { logger } from "@/lib/observability/logger";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
 import { authEmailLocale, authEmailUrl, frontendOrigin } from "@/lib/auth/email-links";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "forgot_password", limit: 3, windowSeconds: 300, strict: true },
   });

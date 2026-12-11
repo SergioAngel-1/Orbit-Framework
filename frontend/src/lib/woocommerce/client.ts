@@ -1,4 +1,6 @@
 import "server-only";
+import { hasScopeContext, runWithScope, scopeHeaders } from "@/lib/hosts/scope-context";
+import { hostMapFromEnv, resolveHost } from "@/lib/hosts/map";
 import { currentRequestId } from "@/lib/observability/request-context";
 import { internalSecretHeaders } from "@/lib/security/internal-secret";
 
@@ -126,6 +128,31 @@ function pageSize(options: WcRequestOptions): number {
   return Number.isInteger(size) && size > 0 ? size : WC_DEFAULT_PER_PAGE;
 }
 
+/** Rutas de wc/v3 con datos privados de compra (pedidos y clientes). */
+const PRIVATE_PATHS = /^\/(orders|customers)(\/|$|\?)/;
+
+/**
+ * Cabeceras de ámbito de una llamada a wc/v3. Dentro de un contexto (`withHostScope`,
+ * `runWithScope`, `runUnscoped`) mandan las suyas. Fuera de él, una lectura de pedidos o de
+ * clientes con tiendas por host toma el ámbito del `Host` (con `headers()`: quien lee datos
+ * privados ya es dinámico) y se aísla; si no hay petición, se aísla en el principal (falla
+ * cerrado: nunca se ven pedidos de otra tienda por omisión).
+ */
+async function privateReadScopeHeaders(path: string): Promise<Record<string, string>> {
+  if (hasScopeContext() || !hostMapFromEnv().enabled || !PRIVATE_PATHS.test(path)) {
+    return scopeHeaders();
+  }
+  let scope: string | null = null;
+  try {
+    const { headers } = await import("next/headers");
+    const resolution = resolveHost((await headers()).get("host"));
+    scope = resolution.known ? resolution.scope : null;
+  } catch {
+    scope = null;
+  }
+  return runWithScope(scope, () => scopeHeaders());
+}
+
 async function wcRequest<T>(
   path: string,
   options: WcRequestOptions,
@@ -149,6 +176,11 @@ async function wcRequest<T>(
     }
   }
 
+  // Tiendas por host: los pedidos y los clientes se aíslan POR DEFECTO con el ámbito del Host
+  // de la petición, también fuera de un Route Handler envuelto (páginas de la cuenta). Solo las
+  // rutas de servidor a servidor lo evitan, de forma explícita (`runUnscoped`).
+  const scoped = await privateReadScopeHeaders(path);
+
   let attempt = 0;
   let lastError: unknown;
 
@@ -166,6 +198,7 @@ async function wcRequest<T>(
           Accept: "application/json",
           ...(WC_FORWARD_HTTPS ? { "X-Forwarded-Proto": "https" } : {}),
           ...(rid ? { "X-Request-Id": rid } : {}),
+          ...scoped,
           ...internalSecretHeaders(),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,

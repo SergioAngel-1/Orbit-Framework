@@ -76,7 +76,10 @@ x-wordpress-config-extra: &wordpress-config-extra |
   // El nombre del servicio va por la red interna, igual que el healthcheck del frontend.
   // Sobreescribible si el frontend viviera fuera de este compose.
   define( 'HEADLESS_FRONTEND_INTERNAL_URL', '${HEADLESS_FRONTEND_INTERNAL_URL:-http://frontend:3000}' );
-  define( 'HEADLESS_ALLOWED_ORIGINS', 'https://${PUBLIC_DOMAIN}' );
+  // Orígenes de frontend que WordPress acepta (CORS de GraphQL, enlaces de reseteo y de
+  // verificación). Con tiendas por host (`HWE_HOSTS`), sus orígenes van en
+  // `HEADLESS_EXTRA_ALLOWED_ORIGINS` (coma-separada); vacía, solo el dominio público.
+  define( 'HEADLESS_ALLOWED_ORIGINS', 'https://${PUBLIC_DOMAIN}${HEADLESS_EXTRA_ALLOWED_ORIGINS:+,}${HEADLESS_EXTRA_ALLOWED_ORIGINS:-}' );
   // Los MEDIOS se emiten SIEMPRE por el dominio público, donde Caddy sirve
   // /wp-content/*, aunque el panel viva en otro host (`siteurl` en
   // admin.<dominio>). Sin esto WordPress derivaría content_url() de
@@ -84,6 +87,9 @@ x-wordpress-config-extra: &wordpress-config-extra |
   // `remotePatterns` de next/image conocen. Los tres contenedores de
   // WordPress (wordpress, wpcli y wp-cron) la definen igual.
   define( 'WP_CONTENT_URL', 'https://${PUBLIC_DOMAIN}/wp-content' );
+  // Tiendas por host (docs/HOSTS.md): el mismo mapa que el frontend. WordPress lo usa para
+  // servir los medios restringidos desde el host de su tienda. Vacío = apagado.
+  define( 'HWE_HOSTS', '${HWE_HOSTS:-}' );
   define( 'HWE_REVALIDATION_SECRET',  '${HWE_REVALIDATION_SECRET:?HWE_REVALIDATION_SECRET must be set}' );
   // Claves AES dedicadas (estables entre recreaciones del contenedor). NO se
   // depende del fallback a AUTH_KEY autogenerado: si el volumen del core se
@@ -119,7 +125,9 @@ services:
 
   # ── Caddy: reverse proxy + TLS automático ───────────────────────────────────
   caddy:
-    image: caddy:2.11-alpine
+    # Tiendas por host con certificado comodín por DNS: una imagen de Caddy con el módulo
+    # DNS de tu proveedor (`CADDY_IMAGE`, ver caddy/README.md). Vacía, la oficial.
+    image: ${CADDY_IMAGE:-caddy:2.11-alpine}
     # No se baja una imagen nueva a mitad de un despliegue: actualizar bases es un
     # paso explícito (`docker compose pull`) revisable, no una sorpresa del `up -d`.
     pull_policy: if_not_present
@@ -140,6 +148,8 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Sitios opcionales (p. ej. el panel en admin.<dominio>): ver caddy/README.md.
       - ./caddy/conf.d:/etc/caddy/conf.d:ro
+      # Certificado comodín emitido fuera de Caddy (tiendas por host): vacío, no se usa.
+      - ./caddy/certs:/etc/caddy/certs:ro
       # Los medios los sirve CADDY desde disco, no los workers de Apache (ver el
       # bloque /wp-content/* del Caddyfile). Mismo montaje, en SOLO LECTURA y en
       # el mismo orden que el servicio `wordpress`: sin el bind mount de wp-content
@@ -155,6 +165,8 @@ services:
       # `{$VAR:defecto}` distingue «sin definir» de «definida vacía»: con vacío
       # renderizaría `/` y secuestraría la raíz del sitio.
       HWE_LOGIN_SLUG: "${HWE_LOGIN_SLUG:-wp-login.php}"
+      # Credencial del módulo DNS para el comodín (solo con `CADDY_IMAGE`); vacía, nada.
+      CADDY_DNS_TOKEN: "${CADDY_DNS_TOKEN:-}"
       # Host del panel (opcional). Con valor, `/wp-admin` y el login redirigen allí;
       # el sitio del panel lo define caddy/conf.d/admin.caddy (ver caddy/README.md).
       ADMIN_DOMAIN:  "${ADMIN_DOMAIN:-}"
@@ -561,6 +573,12 @@ services:
       # Guarda de staging: `true` saca el sitio de los buscadores (robots.txt y
       # X-Robots-Tag, en ejecución) sin tocar el Control Center. Vacía en producción.
       HWE_NOINDEX:                      "${HWE_NOINDEX:-}"
+      # Tiendas por host (`lib/hosts/`): mapa JSON host → ámbito, leído en ejecución.
+      # Vacío = apagado (un solo host, como siempre). Ver docs/CONFIGURATION.md.
+      HWE_HOSTS:                        "${HWE_HOSTS:-}"
+      # Dominio padre de la SESIÓN compartida entre el principal y las tiendas (solo con
+      # `HWE_HOSTS`; nunca en un host cerrado). Vacío = sesión por host.
+      COOKIE_DOMAIN:                    "${COOKIE_DOMAIN:-}"
       # Permiso de medición opt-out por defecto: `true` honra la base `opt_out_default`
       # del pedido (modelo opt-out declarado por la instancia). Vacía = opt-in estricto.
       HWE_TRACKING_OPT_OUT_DEFAULT:     "${HWE_TRACKING_OPT_OUT_DEFAULT:-}"

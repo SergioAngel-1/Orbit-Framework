@@ -66,6 +66,22 @@ final class HWE_Loyalty_Events {
 	private const NOT_REVIEWABLE_LINE_META = '_hwe_not_reviewable';
 
 	/** Engancha los eventos. Lo llama `HWE_Loyalty::boot()`. */
+	/**
+	 * Ranura de la instancia para los eventos de puntos (`hwe_loyalty_event_earns`):
+	 * `(bool $earns, string $event, int $userId, array $context): bool`, con `$event` igual a
+	 * `review` (contexto `source`, `review_id`, `order_id`, `product_id`), `birthday` (`year`) o
+	 * `registration`. Solo puede QUITAR: cualquier valor distinto de `true` no abona (p. ej.
+	 * tiendas por host: la reseña de un producto que no vende el sitio principal).
+	 *
+	 * @param array<string,mixed> $context
+	 */
+	public static function eventEarns( string $event, int $userId, array $context = array() ): bool {
+		if ( ! function_exists( 'apply_filters' ) ) {
+			return true;
+		}
+		return true === apply_filters( 'hwe_loyalty_event_earns', true, $event, $userId, $context );
+	}
+
 	public static function register(): void {
 		add_action( 'wp_insert_comment', array( self::class, 'onCommentInserted' ), 10, 2 );
 		add_action( 'transition_comment_status', array( self::class, 'onCommentTransition' ), 10, 3 );
@@ -146,7 +162,7 @@ final class HWE_Loyalty_Events {
 			return;
 		}
 
-		self::creditReview( $userId, $commentId, $orderId, 'product', $points );
+		self::creditReview( $userId, $commentId, $orderId, 'product', $points, $productId );
 	}
 
 	/**
@@ -261,8 +277,17 @@ final class HWE_Loyalty_Events {
 	 * Abona `events.review` una vez por pedido. La clave compartida entre la reseña de producto
 	 * y la del sitio es la que garantiza que un pedido reseñado pague una sola vez.
 	 */
-	private static function creditReview( int $userId, int $reviewId, int $orderId, string $source, int $points ): void {
+	private static function creditReview( int $userId, int $reviewId, int $orderId, string $source, int $points, int $productId = 0 ): void {
 		if ( ! HWE_Loyalty_Settings::canParticipate( $userId ) ) {
+			return;
+		}
+		$context = array(
+			'source'     => $source,
+			'review_id'  => $reviewId,
+			'order_id'   => $orderId,
+			'product_id' => $productId,
+		);
+		if ( ! self::eventEarns( 'review', $userId, $context ) ) {
 			return;
 		}
 
@@ -408,6 +433,9 @@ final class HWE_Loyalty_Events {
 	 *                              en años no bisiestos).
 	 */
 	private static function creditBirthday( int $userId, int $year, array $targets, int $points ): bool {
+		if ( ! self::eventEarns( 'birthday', $userId, array( 'year' => $year ) ) ) {
+			return false;
+		}
 		$values = get_user_meta( $userId, self::BIRTHDAY_META, false );
 		if ( is_scalar( $values ) ) {
 			$values = array( $values );

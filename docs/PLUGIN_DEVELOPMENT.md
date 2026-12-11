@@ -117,6 +117,13 @@ Un módulo que quiera ser contrato publica sus hooks en su `README.md` y aquí. 
 | `hwe_loyalty_entry_types` | filtro | `( array<string, "credit"\|"debit"> $types ): array` tipos de movimiento extra. |
 | `hwe_loyalty_participant_roles` | filtro | `( string[] $roles ): string[]` roles que participan. |
 | `hwe_loyalty_max_redeemable` | filtro | `( int $max, array $context ): int` tope de canje ya calculado; `$context` = `items_total`, `shipping_total`, `fees_total`, `balance`, `settings`. **Solo puede endurecer** (un valor mayor, negativo o no entero se ignora y se registra; `0` cierra el canje). Ajuste asociado: `loyalty.max_redeem_percent`. |
+| `hwe_loyalty_event_earns` | filtro | `( bool $earns, string $event, int $userId, array $context ): bool` — `review` (`source`, `review_id`, `order_id`, `product_id`), `birthday` (`year`) o `registration`. **Solo puede quitar** (un valor distinto de `true` no abona). Contrato 2.8.0 |
+| `hwe_loyalty_product_bonus_allowed` | filtro | `( bool $allowed, int $productId ): bool` — el bono por producto del referidor. **Solo puede quitar**. Contrato 2.8.0 |
+| `hwe_memberships_discount_applies` | filtro | `( bool $applies, int $productId, array $config ): bool` — el descuento de socio por producto (ficha, carrito y pedido). **Solo puede quitar**. Contrato 2.8.0 |
+| `hwe_memberships_free_delivery_allowed` | filtro | `( bool $allowed ): bool` — el envío gratis de socio en el carrito actual. **Solo puede quitar**. Contrato 2.8.0 |
+| `hwe_request_scope` | filtro | `( string $scope ): string` — ámbito de tienda de la petición (tiendas por host; `''` = principal) fuera de una petición del BFF (WP-CLI, tareas). Solo acepta un id válido o `''`. Lectura: `hwe_request_scope()`, `hwe_scope_isolated()`. Contrato 2.8.0 |
+| `hwe_product_announceable` | filtro | `( bool $announce, int $productId ): bool` — ¿se anuncia el producto en IndexNow con la URL del principal? **Solo puede quitar**. Contrato 2.8.0 |
+| `hwe_email_frontend_base`, `hwe_email_brand_name`, `hwe_email_logo_url`, `hwe_email_color`, `hwe_email_from_address`, `hwe_email_from_name` | filtros | `( string $value, string $scope[, string $colorName] ): string` — base de enlaces, marca, colores y remitente de los correos de una tienda (tiendas por host). Solo se consultan con un ámbito de tienda; un valor vacío deja el de siempre. Contrato 2.8.0 |
 
 **Funciones públicas de `loyalty`:** además de los hooks, el módulo publica cuatro funciones
 globales (en `includes/Api.php`, cargadas con el plugin) para que otro módulo abone o revierta

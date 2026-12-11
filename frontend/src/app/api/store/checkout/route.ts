@@ -73,6 +73,11 @@ import type {
   WooCustomer,
   WooMetaData,
 } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
+import { requestDeviceCookieName } from "@/lib/hosts/cookie-host";
+import { currentScope } from "@/lib/hosts/scope-context";
+import { measurementAllowed } from "@/lib/hosts/measurement";
+import { configForScope } from "@/lib/hosts/base-url";
 
 export const dynamic = "force-dynamic";
 
@@ -128,7 +133,9 @@ type CheckoutResponse = StoreCheckoutResponse & { paid_with_points: true };
  * se guarda en una cookie httpOnly: es la prueba de propiedad que luego autoriza
  * a pagarlo y ver su confirmación (`lib/checkout/order-access.ts`).
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "checkout", limit: 10, windowSeconds: 60, strict: true },
   });
@@ -303,6 +310,13 @@ export async function POST(request: Request) {
 
   try {
     const token = await readCartToken();
+
+    // Tiendas por host: sin el carrito de ESTE host no hay nada que pagar. Mandar solo el
+    // JWT haría que WooCommerce abriera (y pagara) el carrito del sitio principal.
+    if (currentScope() !== null && !token) {
+      if (useIdempotency) await releaseIdempotencyKey(idemKey);
+      return NextResponse.json({ error: "El carrito está vacío." }, { status: 400 });
+    }
 
     // Guard de envío del servidor: si el carrito necesita envío y Woo no ofrece
     // ninguna tarifa (zona mal configurada, país no cubierto), no se crea el
@@ -824,6 +838,9 @@ async function trackingContext(
   orderId: number,
 ): Promise<OrderTrackingContext> {
   if (!tracking) return { consent: false };
+  // Tiendas por host: un ámbito sin medición (siempre uno cerrado) no guarda ningún
+  // contexto de seguimiento en el pedido (ni consentimiento, ni `_fbp`, ni IP).
+  if (!measurementAllowed(currentScope())) return { consent: false };
   const base: OrderTrackingContext = {
     consent: tracking.consent,
     ...(tracking.permissions ? { permissions: tracking.permissions } : {}),
@@ -838,9 +855,15 @@ async function trackingContext(
     fbc: jar.get("_fbc")?.value,
     ip: getClientIp(request),
     userAgent: request.headers.get("user-agent") ?? undefined,
-    sourceUrl: checkoutReturnUrl(config.brand.url, tracking.locale, orderId),
+    // La URL de origen del evento, con el host de la tienda del pedido.
+    sourceUrl: checkoutReturnUrl(
+      configForScope(config, currentScope()).brand.url,
+      tracking.locale,
+      orderId,
+    ),
     // Comprobante del registro de consentimientos (módulo `consent-log`): para
     // comprobar al confirmarse el pago que no se retiró entre medias.
-    consentReceipt: jar.get(CONSENT_RECEIPT_COOKIE)?.value,
+    consentReceipt: jar.get(await requestDeviceCookieName(CONSENT_RECEIPT_COOKIE))
+      ?.value,
   };
 }

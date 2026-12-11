@@ -13,6 +13,7 @@ import { attachIdentity } from "@/lib/customer/identity-api";
 import { checkDocument } from "@/lib/validation/identity";
 import { logger } from "@/lib/observability/logger";
 import type { WooCustomer } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,9 @@ export const dynamic = "force-dynamic";
  * Devuelve los datos del cliente autenticado. El id se toma SIEMPRE de la
  * sesión (nunca de la entrada del usuario) -> un usuario solo accede a lo suyo.
  */
-export async function GET() {
+export const GET = withHostScope(handleGet);
+
+async function handleGet() {
   try {
     const session = await requireSession();
     const customer = await wcFetch<WooCustomer>(`/customers/${Number(session.userId)}`);
@@ -48,7 +51,9 @@ export async function GET() {
  * Si trae `identity` (módulo `customer-identity`), registra el documento solo si
  * la cuenta aún no tiene uno: 409 si ya tiene otro o si es de otra cuenta.
  */
-export async function PUT(request: Request) {
+export const PUT = withHostScope(handlePut);
+
+async function handlePut(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "customer", limit: 20, windowSeconds: 60 },
   });

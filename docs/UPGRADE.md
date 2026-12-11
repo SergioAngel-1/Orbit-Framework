@@ -654,6 +654,67 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec wordpress \
   `.wasm`, `.txt`, `.html`…) reciben ahora 404: revisa la consola y la pestaña de red.
 - WooCommerce → método de descarga «Solo redirigir»: deja de funcionar; usa «Forzar descargas».
 
+## 3.16 Contrato `2.8.0`: tiendas por host, sin publicar (nota de actualización)
+
+**Aditivo y apagado por defecto.** Sin `HWE_HOSTS`, nada cambia al actualizar salvo un arreglo:
+con `COOKIE_DOMAIN` definida, la renovación del token en el proxy dejaba una segunda cookie de
+acceso solo del host y el borrado no alcanzaba la del dominio (ahora usa la misma política que el
+BFF). Guía completa: `docs/HOSTS.md`.
+
+Lo nuevo del contrato:
+
+- **Frontend:** `InstanceRegistry.hosts` (listas blancas por clase de host), el árbol
+  `app/hwe-scope/[locale]/[scope]/` para las vistas de las tiendas, y `lib/hosts/`
+  (`runWithScope`, `configForScope`, `closedPageMetadata`, `structuredDataAllowed`,
+  `measurementAllowed`).
+- **WordPress:** `hwe_request_scope()`, `hwe_scope_isolated()` y los filtros
+  `hwe_request_scope`, `hwe_product_announceable`, `hwe_email_frontend_base`,
+  `hwe_email_brand_name`, `hwe_email_logo_url`, `hwe_email_color`, `hwe_email_from_address`,
+  `hwe_email_from_name`, `hwe_memberships_discount_applies`,
+  `hwe_memberships_free_delivery_allowed`, `hwe_loyalty_event_earns` y
+  `hwe_loyalty_product_bonus_allowed` (`docs/PLUGIN_DEVELOPMENT.md` §0). Los pedidos de la REST y
+  de los webhooks llevan `hwe_scope` (de solo lectura).
+- **Acceso por concesión:** mu-plugin `hwe-access.php` (tabla `{prefix}hwe_access_grants`, que
+  se crea al abrir el panel), pantalla Usuarios → Accesos, rutas `hwe/v1/access/<ámbito>` y
+  `/api/access`, `runInStore` y medios en `uploads/hwe-restricted/`. Sin requisitos, nada cambia.
+- **Despliegue:** `HWE_HOSTS` llega también a WordPress (medios restringidos); `HWE_HOSTS` y `COOKIE_DOMAIN` llegan al frontend; `HEADLESS_EXTRA_ALLOWED_ORIGINS`
+  a WordPress; `CADDY_IMAGE`, `CADDY_DNS_TOKEN` y `caddy/certs/` para un comodín;
+  `caddy/store.caddy.example` y `caddy/store-closed.caddy.example`.
+
+**Encender** (en este orden): DNS y certificados → sitios en `caddy/conf.d/` → `HWE_HOSTS` (y
+`HEADLESS_EXTRA_ALLOWED_ORIGINS`) en `.env.prod` → recrear `frontend`, `wordpress` y `caddy`.
+Comprobación: un host que no está en el mapa responde 404 y el principal sigue sirviendo su ISR
+(`x-nextjs-cache: HIT` en la segunda petición).
+
+**Sesión compartida (opcional):** `COOKIE_DOMAIN=.<dominio>` comparte solo las cookies de sesión,
+que pasan a llamarse `<base>_sh` (por ejemplo `hwe_at_sh`): cada modo tiene su nombre para que dos
+variantes nunca convivan con el mismo. Al encenderla, cada sesión anterior (`hwe_at`, solo del host)
+se ignora y login, refresh y logout la expiran; el cliente vuelve a iniciar sesión una vez. Las
+cookies de carrito, CSRF o consentimiento que una instalación anterior hubiera dejado con dominio
+caducan solas. En un host cerrado, todas las cookies llevan el prefijo `__Host-`.
+
+**Qué cambia aunque todo esté apagado** (sin `HWE_HOSTS` ni requisitos de acceso):
+
+- la respuesta REST de un pedido (y la carga de sus webhooks) lleva el campo `hwe_scope` (`""`);
+- la carga del webhook de producto lleva `hwe_announce` (`true`); sin mapa, el BFF la ignora;
+- la consulta de «más vendidos» añade dos `LEFT JOIN` sobre las metas `_hwe_scope` (sin filas, el
+  mismo resultado);
+- el panel muestra la caja «Tienda (ámbito)» en los productos y el campo en categorías, etiquetas y
+  marcas, la caja «Acceso» en los productos y el campo en las categorías, y la pantalla Usuarios →
+  Accesos (las tablas `{prefix}hwe_access_grants` y `{prefix}hwe_access_grant_log`, el historial, se
+  crean al abrir el panel);
+- `hwe-memberships` consulta la ranura `hwe_memberships_product_visible` en la ficha y los precios
+  de socio (sin tiendas ni requisitos, siempre `true`);
+- los feeds de productos de WooCommerce excluyen lo que tenga `_hwe_scope` o `_hwe_access` (sin esas
+  metas, nada);
+- el proxy atiende también `/favicon.ico`, `/manifest.webmanifest`, `/icon` y `/apple-icon`, que pasan
+  sin tocar;
+- con `COOKIE_DOMAIN` definida, la renovación del token en el proxy ya no deja una segunda cookie de
+  acceso solo del host (arreglo).
+
+**Revertir:** vaciar `HWE_HOSTS` y recrear el frontend; quitar los sitios de `conf.d/` y recargar
+Caddy. Los pedidos marcados con `_hwe_scope` se quedan en WordPress.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

@@ -11,6 +11,7 @@ import { applyCouponSchema, removeCouponSchema } from "@/lib/validation/store";
 import { logger } from "@/lib/observability/logger";
 import { getSiteConfig } from "@/lib/config";
 import type { StoreCart } from "@/types/woocommerce";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,9 @@ export const dynamic = "force-dynamic";
  * sesión. Con sesión, el JWT viaja a la Store API para que esas reglas vean la
  * cuenta. Con `ecommerce.coupons_enabled` apagado no se aplica ninguno (403).
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "coupon", limit: 20, windowSeconds: 60 },
   });
@@ -97,7 +100,9 @@ export async function POST(request: Request) {
  * DELETE /api/store/coupons — elimina un cupón del carrito. Sigue abierto con
  * los cupones desactivados: uno ya aplicado no puede quedar sin poder quitarse.
  */
-export async function DELETE(request: Request) {
+export const DELETE = withHostScope(handleDelete);
+
+async function handleDelete(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "coupon", limit: 20, windowSeconds: 60 },
   });

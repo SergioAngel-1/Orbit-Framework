@@ -1,13 +1,18 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
+import {
+  expireStaleSessionCookies,
+  sessionCookieOptions,
+  expiredCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { fetchGraphQL } from "@/lib/graphql-client";
 import { REFRESH_TOKEN_MUTATION } from "@/lib/auth/mutations";
-import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
-import { sessionCookieOptions, expiredCookieOptions } from "@/lib/security/cookies";
 import { getTokenMaxAgeSeconds } from "@/lib/auth/jwt";
 import { guardMutation } from "@/lib/api/guard";
 import { logger } from "@/lib/observability/logger";
 import type { RefreshResponse } from "@/types/auth";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -16,14 +21,16 @@ export const dynamic = "force-dynamic";
  * Intercambia el refresh token (cookie) por un nuevo JWT de acceso.
  * Endpoint explícito; el middleware también refresca de forma transparente.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "refresh", limit: 30, windowSeconds: 60, strict: true },
   });
   if (blocked) return blocked;
 
   const store = await cookies();
-  const refreshToken = store.get(REFRESH_COOKIE)?.value;
+  const refreshToken = store.get(refreshCookieName())?.value;
   if (!refreshToken) {
     logger.warn({ event: "auth.refresh.no_token" }, "Intento de refresh sin token");
     return NextResponse.json({ error: "Sin sesión." }, { status: 401 });
@@ -41,9 +48,11 @@ export async function POST(request: Request) {
       "Refresh token inválido o revocado, cookies limpiadas",
     );
     // Refresh inválido/revocado: limpiamos cookies para forzar re-login.
-    store.set(AUTH_COOKIE, "", expiredCookieOptions("/"));
-    store.set(REFRESH_COOKIE, "", expiredCookieOptions("/"));
-    return NextResponse.json({ error: "Sesión expirada." }, { status: 401 });
+    store.set(authCookieName(), "", expiredCookieOptions("/", "session"));
+    store.set(refreshCookieName(), "", expiredCookieOptions("/", "session"));
+    return expireStaleSessionCookies(
+      NextResponse.json({ error: "Sesión expirada." }, { status: 401 }),
+    );
   }
 
   const authToken = data.refreshJwtAuthToken.authToken;
@@ -56,11 +65,11 @@ export async function POST(request: Request) {
   }
 
   store.set(
-    AUTH_COOKIE,
+    authCookieName(),
     authToken,
     sessionCookieOptions(getTokenMaxAgeSeconds(authToken)),
   );
 
   logger.info({ event: "auth.refresh.success" }, "Token refrescado correctamente");
-  return NextResponse.json({ ok: true }, { status: 200 });
+  return expireStaleSessionCookies(NextResponse.json({ ok: true }, { status: 200 }));
 }

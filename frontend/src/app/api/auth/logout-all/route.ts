@@ -1,13 +1,17 @@
+import { authCookieName, refreshCookieName } from "@/lib/auth/cookie-names";
+import {
+  expireStaleSessionCookies,
+  expiredCookieOptions,
+} from "@/lib/security/cookies";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
-import { expiredCookieOptions } from "@/lib/security/cookies";
 import { guardMutation } from "@/lib/api/guard";
 import { requireSession } from "@/lib/auth/session";
 import { revokeToken } from "@/lib/auth/revocation";
 import { clearAuthenticatedCart } from "@/lib/woocommerce/cart-session";
 import { logger } from "@/lib/observability/logger";
 import { wpFetch } from "@/lib/wordpress/internal-fetch";
+import { withHostScope } from "@/lib/hosts/route";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +21,9 @@ export const dynamic = "force-dynamic";
  * (invalida los refresh tokens existentes), revoca el access token actual y
  * borra las cookies de este dispositivo.
  */
-export async function POST(request: Request) {
+export const POST = withHostScope(handlePost);
+
+async function handlePost(request: Request) {
   const blocked = await guardMutation(request, {
     rateLimit: { name: "logout_all", limit: 5, windowSeconds: 60, strict: true },
   });
@@ -57,12 +63,12 @@ export async function POST(request: Request) {
   // Revocar el access token actual y limpiar cookies del dispositivo.
   await revokeToken(session.token);
   const store = await cookies();
-  store.set(AUTH_COOKIE, "", expiredCookieOptions("/"));
-  store.set(REFRESH_COOKIE, "", expiredCookieOptions("/"));
+  store.set(authCookieName(), "", expiredCookieOptions("/", "session"));
+  store.set(refreshCookieName(), "", expiredCookieOptions("/", "session"));
 
   logger.info(
     { event: "auth.logout_all", userId: session.userId },
     "Todas las sesiones cerradas",
   );
-  return NextResponse.json({ ok: true }, { status: 200 });
+  return expireStaleSessionCookies(NextResponse.json({ ok: true }, { status: 200 }));
 }

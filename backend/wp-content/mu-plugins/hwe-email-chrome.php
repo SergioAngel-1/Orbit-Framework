@@ -30,6 +30,7 @@
 defined( 'ABSPATH' ) || exit;
 
 // Piezas del marco, repartidas por tema en hwe-email-chrome/ (todas definen funciones globales).
+require_once __DIR__ . '/hwe-email-chrome/scope.php';
 require_once __DIR__ . '/hwe-email-chrome/settings.php';
 require_once __DIR__ . '/hwe-email-chrome/language.php';
 require_once __DIR__ . '/hwe-email-chrome/links.php';

@@ -8,6 +8,19 @@ import { logger } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { getClientIp } from "@/lib/http/request-ip";
 import type { CatalogProduct } from "@/types/catalog";
+import { withHostScope } from "@/lib/hosts/route";
+import { currentScope, currentScopeAuthToken } from "@/lib/hosts/scope-context";
+import { storeRequiresAccess } from "@/lib/hosts/scope-session";
+
+/**
+ * Caché del listado: pública en el principal y en las tiendas sin acceso; en una tienda con
+ * acceso (o con el JWT del cliente) depende de quién pide, así que nunca en una caché compartida.
+ */
+function listingCacheControl(): string {
+  return storeRequiresAccess(currentScope()) || currentScopeAuthToken()
+    ? "private, no-store"
+    : "public, max-age=300, s-maxage=300";
+}
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +95,9 @@ function excludeParam(raw: string | null): number[] {
   return raw ? parseProductIds(raw).sort((a, b) => a - b) : [];
 }
 
-export async function GET(request: Request) {
+export const GET = withHostScope(handleGet);
+
+async function handleGet(request: Request) {
   // Antes de CUALQUIER trabajo contra WordPress (config, catálogo o wc/v3):
   // todo este GET consume el mismo presupuesto por IP, aunque el atacante varíe
   // `category`, `first`, `after` o no use `search`.
@@ -160,10 +175,10 @@ export async function GET(request: Request) {
             : null,
         };
       });
-      return NextResponse.json({
-        products,
-        pageInfo: { hasNextPage: false, endCursor: null },
-      });
+      return NextResponse.json(
+        { products, pageInfo: { hasNextPage: false, endCursor: null } },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
     } catch (error) {
       logger.error({
         event: "api.products.include_error",
@@ -211,7 +226,7 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json(result, {
-      headers: { "Cache-Control": "public, max-age=300, s-maxage=300" },
+      headers: { "Cache-Control": listingCacheControl() },
     });
   } catch (error) {
     logger.error({
