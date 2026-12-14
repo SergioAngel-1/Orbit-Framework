@@ -702,6 +702,18 @@
                     "description": "Activar link de pago por WhatsApp",
                     "default": false
                 },
+                "whatsapp_only": {
+                    "type": "boolean",
+                    "x-hwe-type": "boolean",
+                    "description": "Únicamente pagos por WhatsApp",
+                    "default": false
+                },
+                "whatsapp_only_greeting": {
+                    "type": "string",
+                    "x-hwe-type": "text",
+                    "description": "Saludo del pedido por WhatsApp",
+                    "default": ""
+                },
                 "cash_enabled": {
                     "type": "boolean",
                     "x-hwe-type": "boolean",

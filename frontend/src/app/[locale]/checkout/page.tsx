@@ -13,7 +13,7 @@ import { getGeoPack } from "@/lib/geo";
 import { identityPolicy } from "@/lib/customer/policy";
 import { getShippingMethods } from "@/lib/shipping";
 import "@/lib/payments/providers"; // efecto secundario: registra las pasarelas
-import { enabledPaymentChoices } from "@/lib/payments/checkout-options";
+import { enabledPaymentChoices, isWhatsAppOnly } from "@/lib/payments/checkout-options";
 import { isActiveGatewaySandbox } from "@/lib/payments/registry";
 import { privateMetadata } from "@/lib/seo/page-metadata";
 
@@ -42,6 +42,10 @@ export default async function CheckoutPage({
     getSession(),
     getGeoPack(),
   ]);
+  // «Únicamente pagos por WhatsApp»: no hay checkout; el pedido sale del carrito.
+  if (isWhatsAppOnly(config)) {
+    redirect({ href: "/cart", locale });
+  }
   // Sin sesión solo se compra si la tienda admite invitados; si no, al login.
   if (!session && config.ecommerce.checkout_login_required) {
     redirect({ href: loginHref("/checkout"), locale });

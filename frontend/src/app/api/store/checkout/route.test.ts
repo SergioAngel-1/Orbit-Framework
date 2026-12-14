@@ -253,6 +253,38 @@ describe("link de pago por WhatsApp", () => {
   });
 });
 
+describe("«Únicamente pagos por WhatsApp»", () => {
+  it("con el modo encendido no crea el pedido (409 whatsapp_only), con ningún medio", async () => {
+    payments({ whatsapp_enabled: true, whatsapp_only: true, cash_enabled: true });
+
+    for (const method of ["hwe_offline", "hwe_whatsapp_link", "cod"]) {
+      const res = await POST(checkout(method));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ reason: "whatsapp_only" });
+    }
+    expect(orderPosts()).toHaveLength(0);
+    expect(storeFetch).not.toHaveBeenCalled();
+  });
+
+  it("cierra también sin sesión, antes de pedir login", async () => {
+    payments({ whatsapp_enabled: true, whatsapp_only: true });
+    vi.mocked(getSession).mockResolvedValue(null);
+
+    const res = await POST(checkout("hwe_whatsapp_link"));
+
+    expect(res.status).toBe(409);
+  });
+
+  it("apagado vuelve el checkout de siempre", async () => {
+    payments({ whatsapp_enabled: true, whatsapp_only: false });
+
+    const res = await POST(checkout("hwe_whatsapp_link"));
+
+    expect(res.status).toBe(201);
+    expect(orderPosts()).toHaveLength(1);
+  });
+});
+
 describe("quién puede comprar", () => {
   it("sin sesión y con login obligatorio no se crea el pedido (401)", async () => {
     vi.mocked(getSession).mockResolvedValue(null);

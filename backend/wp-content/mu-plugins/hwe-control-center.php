@@ -45,6 +45,7 @@ add_action( 'init', static function (): void {
 	HWE\ControlCenter\WooCurrencySync::register();
 	HWE\ControlCenter\WooGuestCheckoutSync::register();
 	HWE\ControlCenter\WooCashGatewaySync::register();
+	HWE\ControlCenter\WhatsAppOnlyNotice::register();
 	HWE\ControlCenter\FreeShippingRule::register();
 	HWE\ControlCenter\BackupActions::register();
 	HWE\ControlCenter\BackupNotify::register();

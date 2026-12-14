@@ -246,6 +246,11 @@ final class PanelLayoutTest extends TestCase
         $this->assertSame(['Métodos de cobro', 'Credenciales de la pasarela'], array_keys($payments));
         $this->assertStringContainsString('hwe_config[payments][gateway_enabled]', $payments['Métodos de cobro']);
         $this->assertStringNotContainsString('hwe_config[payments][wompi]', $payments['Métodos de cobro']);
+        // «Únicamente pagos por WhatsApp» y su saludo van junto al link por WhatsApp y solo se ven
+        // con él encendido (`show_if`).
+        $this->assertStringContainsString('hwe_config[payments][whatsapp_only]', $payments['Métodos de cobro']);
+        $this->assertStringContainsString('hwe_config[payments][whatsapp_only_greeting]', $payments['Métodos de cobro']);
+        $this->assertStringContainsString('"f":"hwe_config_payments_whatsapp_enabled"', $payments['Métodos de cobro']);
         foreach (['avalpay', 'wompi', 'payu', 'bold'] as $provider) {
             $this->assertStringContainsString('data-provider="' . $provider . '"', $payments['Credenciales de la pasarela']);
         }

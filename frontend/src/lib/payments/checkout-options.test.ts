@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   enabledPaymentChoices,
   formatOrderItemsForMessage,
+  isWhatsAppOnly,
   paymentChoiceFor,
   paymentMethodFor,
   shouldStartGatewayPayment,
@@ -12,12 +13,14 @@ const payments = (
     gateway_enabled: boolean;
     whatsapp_enabled: boolean;
     cash_enabled: boolean;
+    whatsapp_only: boolean;
   }> = {},
 ) => ({
   payments: {
     gateway_enabled: over.gateway_enabled ?? true,
     whatsapp_enabled: over.whatsapp_enabled ?? false,
     cash_enabled: over.cash_enabled ?? false,
+    whatsapp_only: over.whatsapp_only ?? false,
   },
 });
 
@@ -40,6 +43,38 @@ describe("enabledPaymentChoices", () => {
     expect(enabledPaymentChoices(payments({ gateway_enabled: false }))).toEqual([
       "online",
     ]);
+  });
+});
+
+describe("isWhatsAppOnly («Únicamente pagos por WhatsApp»)", () => {
+  it("solo vale con el link por WhatsApp activo y la subopción encendida", () => {
+    expect(
+      isWhatsAppOnly(payments({ whatsapp_enabled: true, whatsapp_only: true })),
+    ).toBe(true);
+    expect(
+      isWhatsAppOnly(payments({ whatsapp_enabled: false, whatsapp_only: true })),
+    ).toBe(false);
+    expect(isWhatsAppOnly(payments({ whatsapp_enabled: true }))).toBe(false);
+  });
+
+  it("una config sin el campo (WordPress anterior) no activa el modo", () => {
+    expect(isWhatsAppOnly({ payments: { whatsapp_enabled: true } as never })).toBe(
+      false,
+    );
+  });
+
+  it("con el modo encendido el checkout no ofrece ningún medio", () => {
+    expect(
+      enabledPaymentChoices(
+        payments({ whatsapp_enabled: true, cash_enabled: true, whatsapp_only: true }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("la subopción sin el link por WhatsApp no cambia los medios", () => {
+    expect(
+      enabledPaymentChoices(payments({ cash_enabled: true, whatsapp_only: true })),
+    ).toEqual(["online", "cash"]);
   });
 });
 
@@ -83,6 +118,25 @@ describe("formatOrderItemsForMessage", () => {
     ).toBe(
       "• 1 × Caja personalizada (Color: rojo; Talla: M)\n" +
         "• 1 × Taller (Modalidad: en línea)",
+    );
+  });
+
+  it("con importe y enlace: «: importe» en la viñeta y el enlace en la línea siguiente", () => {
+    expect(
+      formatOrderItemsForMessage([
+        {
+          name: "Té verde",
+          quantity: 2,
+          details: ["Tamaño: 250 g"],
+          amount: "$ 63.000",
+          url: "https://tienda.example/products/te-verde",
+        },
+        { name: "Taza", quantity: 1, amount: "$ 20.000" },
+      ]),
+    ).toBe(
+      "• 2 × Té verde (Tamaño: 250 g): $ 63.000\n" +
+        "  https://tienda.example/products/te-verde\n" +
+        "• 1 × Taza: $ 20.000",
     );
   });
 });

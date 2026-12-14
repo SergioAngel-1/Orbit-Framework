@@ -194,6 +194,8 @@ export const CONFIG_DEFAULTS: SiteConfig = {
   payments: {
     gateway_enabled: true,
     whatsapp_enabled: false,
+    whatsapp_only: false,
+    whatsapp_only_greeting: "",
     cash_enabled: false,
   },
   integrations: {

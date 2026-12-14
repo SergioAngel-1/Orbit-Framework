@@ -11,6 +11,11 @@
 //   - Link de pago por WhatsApp (`hwe_whatsapp_link`): sin cobro en línea; el
 //     pedido queda «En espera» y la tienda envía el enlace.
 //   - Efectivo (`cod`, «Contra reembolso» nativo): se paga al recibir.
+//
+//  «Únicamente pagos por WhatsApp» (`payments.whatsapp_only`, subopción del
+//  link por WhatsApp): la tienda NO tiene checkout. El carrito se envía por
+//  WhatsApp (`lib/checkout/whatsapp-order.ts`), no se crea pedido y el BFF
+//  cierra el checkout y el cobro (`whatsAppOnlyBlock`). Ver `isWhatsAppOnly`.
 // ============================================================================
 
 import type { SiteConfig } from "@/lib/config/types";
@@ -31,12 +36,32 @@ const METHOD_BY_CHOICE: Record<PaymentChoice, string> = {
 };
 
 /**
- * Medios activos, en el orden en que se pintan. Con los tres apagados queda el
- * pago en línea: un checkout sin ningún medio no podría cerrar la compra.
+ * ¿La tienda funciona en «Únicamente pagos por WhatsApp»? Solo con el link por
+ * WhatsApp activo Y la subopción encendida: el panel esconde la subopción sin
+ * el link, pero un valor guardado antes sigue en la config. Una config que no
+ * trae el campo (WordPress sin actualizar) no lo activa.
  */
-export function enabledPaymentChoices(
-  config: Pick<SiteConfig, "payments">,
-): PaymentChoice[] {
+export function isWhatsAppOnly(config: {
+  payments: Pick<SiteConfig["payments"], "whatsapp_enabled"> &
+    Partial<Pick<SiteConfig["payments"], "whatsapp_only">>;
+}): boolean {
+  return Boolean(config.payments.whatsapp_enabled && config.payments.whatsapp_only);
+}
+
+/**
+ * Medios activos, en el orden en que se pintan. Con los tres apagados queda el
+ * pago en línea: un checkout sin ningún medio no podría cerrar la compra. En
+ * «Únicamente pagos por WhatsApp» no hay checkout y la lista va VACÍA: ningún
+ * medio crea pedido ni cobra (`isWhatsAppOnly`).
+ */
+export function enabledPaymentChoices(config: {
+  payments: Pick<
+    SiteConfig["payments"],
+    "gateway_enabled" | "whatsapp_enabled" | "cash_enabled"
+  > &
+    Partial<Pick<SiteConfig["payments"], "whatsapp_only">>;
+}): PaymentChoice[] {
+  if (isWhatsAppOnly(config)) return [];
   const { gateway_enabled, whatsapp_enabled, cash_enabled } = config.payments;
   const choices: PaymentChoice[] = [];
   if (gateway_enabled) choices.push("online");
@@ -61,16 +86,29 @@ export function shouldStartGatewayPayment(choice: PaymentChoice): boolean {
   return choice === "online";
 }
 
-/** Líneas del pedido para el mensaje de WhatsApp: «• 2 × Producto (detalle)». */
+/**
+ * Líneas del pedido para el mensaje de WhatsApp: «• 2 × Producto (detalle)».
+ * Con `amount` la viñeta acaba en «: importe» (ya formateado), y con `url` el
+ * enlace a la ficha va sangrado en la línea siguiente. Sin ellos la salida es
+ * la de siempre.
+ */
 export function formatOrderItemsForMessage(
-  items: ReadonlyArray<{ name: string; quantity: number; details?: readonly string[] }>,
+  items: ReadonlyArray<{
+    name: string;
+    quantity: number;
+    details?: readonly string[];
+    amount?: string;
+    url?: string | null;
+  }>,
 ): string {
   return items
     .filter((item) => item.name.trim() !== "")
     .map((item) => {
       const details = (item.details ?? []).filter((d) => d.trim() !== "");
       const suffix = details.length > 0 ? ` (${details.join("; ")})` : "";
-      return `• ${item.quantity} × ${item.name.trim()}${suffix}`;
+      const amount = item.amount?.trim() ? `: ${item.amount.trim()}` : "";
+      const url = item.url?.trim() ? `\n  ${item.url.trim()}` : "";
+      return `• ${item.quantity} × ${item.name.trim()}${suffix}${amount}${url}`;
     })
     .join("\n");
 }

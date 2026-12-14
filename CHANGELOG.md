@@ -6,6 +6,12 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.15.0] — 2026-12-14
+
+Contrato **2.9.0**, aditivo: plantillas de ruta por entidad, redirecciones de legado con 410 y en un
+solo salto, y el modo «Únicamente pagos por WhatsApp» (apagado por defecto). Sin cambios incompatibles:
+sin los campos nuevos todo funciona como en v2.14 (`docs/UPGRADE.md` §3.17 y §3.18).
+
 ### Added
 - **Plantillas de ruta por entidad (`InstanceRegistry.entityPaths`).** Una instancia declara la ruta pública
   de la ficha y de la categoría con marcadores (`{ product: "/shop/{category}/{slug}", category:
@@ -32,6 +38,15 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 - Los tests del núcleo que vigilan ficheros del starter (vistas privadas de `robots.txt`, segmentos
   reservados, iconos de la landing de producto, QR del 2FA, formularios de HubSpot, Client Components) se
   saltan si el fichero vigilado no existe: una instancia que retira el starter ya no los ve fallar.
+- **«Únicamente pagos por WhatsApp»** (`payments.whatsapp_only`, subopción del link de pago por WhatsApp,
+  apagada por defecto). Tienda sin checkout: el carrito se envía por WhatsApp al número de Redes
+  (`social.whatsapp`) con precios, enlaces a las fichas y total, y no se crea pedido. Saludo opcional
+  (`payments.whatsapp_only_greeting`) y aviso en wp-admin si falta el número. El BFF falla cerrado:
+  `POST /api/store/checkout` y `POST /api/payments/create` responden 409 `reason: "whatsapp_only"`
+  (`x-hwe-closed-by` en `contract/bff.openapi.json`). Núcleo: `isWhatsAppOnly(config)`,
+  `lib/checkout/whatsapp-order.ts` (mensaje y URL `wa.me`) y `formatOrderItemsForMessage` con importe y
+  enlace opcionales. Starter: «Enviar pedido por WhatsApp» en el carrito y `/checkout` redirige al carrito.
+  Mensajes nuevos en `cart.whatsappOrder` (`docs/FRONTEND_CONNECT.md` §A.2, `docs/UPGRADE.md`).
 
 ## [2.14.0] — 2026-12-11
 

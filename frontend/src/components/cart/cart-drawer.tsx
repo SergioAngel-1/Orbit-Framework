@@ -10,6 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormatStoreAmount } from "@/components/ui/currency-context";
 import { cn } from "@/lib/utils";
+import {
+  WhatsAppOrderButton,
+  type WhatsAppOrderSettings,
+} from "./whatsapp-order-button";
 
 // ============================================================================
 //  Cajón lateral del carrito (mini-cart / cart drawer).
@@ -20,9 +24,18 @@ import { cn } from "@/lib/utils";
 export interface CartDrawerProps {
   /** `config.ecommerce.coupons_enabled` — oculta la sección de cupón si es `false`. */
   couponsEnabled?: boolean;
+  /**
+   * «Únicamente pagos por WhatsApp» (`isWhatsAppOnly`): con datos, el cajón
+   * envía el pedido por WhatsApp en lugar de ir al checkout. Sin ellos, el
+   * botón de siempre (y `/checkout` redirige al carrito si el modo está encendido).
+   */
+  whatsAppOrder?: WhatsAppOrderSettings | null;
 }
 
-export function CartDrawer({ couponsEnabled = false }: CartDrawerProps) {
+export function CartDrawer({
+  couponsEnabled = false,
+  whatsAppOrder = null,
+}: CartDrawerProps) {
   const {
     cart,
     loading,
@@ -314,13 +327,21 @@ export function CartDrawer({ couponsEnabled = false }: CartDrawerProps) {
               <span className="text-xl font-bold">{total}</span>
             </div>
 
-            <Link
-              href="/checkout"
-              onClick={closeDrawer}
-              className="flex w-full items-center justify-center rounded-lg bg-brand py-3 font-semibold text-white transition-colors hover:bg-brand-dark dark:bg-accent dark:text-gray-950 dark:hover:bg-accent/85"
-            >
-              {tCart("checkout")}
-            </Link>
+            {whatsAppOrder ? (
+              <WhatsAppOrderButton
+                cart={cart}
+                settings={whatsAppOrder}
+                onSent={closeDrawer}
+              />
+            ) : (
+              <Link
+                href="/checkout"
+                onClick={closeDrawer}
+                className="flex w-full items-center justify-center rounded-lg bg-brand py-3 font-semibold text-white transition-colors hover:bg-brand-dark dark:bg-accent dark:text-gray-950 dark:hover:bg-accent/85"
+              >
+                {tCart("checkout")}
+              </Link>
+            )}
             <Link
               href="/cart"
               onClick={closeDrawer}

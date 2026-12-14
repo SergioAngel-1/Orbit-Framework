@@ -6,8 +6,20 @@ import { Link } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { useCart } from "./cart-context";
 import { useFormatStoreAmount } from "@/components/ui/currency-context";
+import {
+  WhatsAppOrderButton,
+  type WhatsAppOrderSettings,
+} from "./whatsapp-order-button";
 
-export function CartView() {
+interface CartViewProps {
+  /**
+   * «Únicamente pagos por WhatsApp» (`isWhatsAppOnly`): con datos, el carrito
+   * envía el pedido por WhatsApp en lugar de ir al checkout.
+   */
+  whatsAppOrder?: WhatsAppOrderSettings | null;
+}
+
+export function CartView({ whatsAppOrder = null }: CartViewProps = {}) {
   const { cart, loading, error, updateItem, removeItem } = useCart();
   const tCart = useTranslations("cart");
   const formatStoreAmount = useFormatStoreAmount();
@@ -124,12 +136,16 @@ export function CartView() {
         </span>
       </div>
 
-      <Link
-        href="/checkout"
-        className="block rounded-lg bg-brand py-3 text-center font-semibold text-white transition-colors hover:bg-brand-dark dark:bg-accent dark:text-gray-950 dark:hover:bg-accent/85"
-      >
-        {tCart("checkout")}
-      </Link>
+      {whatsAppOrder ? (
+        <WhatsAppOrderButton cart={cart} settings={whatsAppOrder} />
+      ) : (
+        <Link
+          href="/checkout"
+          className="block rounded-lg bg-brand py-3 text-center font-semibold text-white transition-colors hover:bg-brand-dark dark:bg-accent dark:text-gray-950 dark:hover:bg-accent/85"
+        >
+          {tCart("checkout")}
+        </Link>
+      )}
     </div>
   );
 }

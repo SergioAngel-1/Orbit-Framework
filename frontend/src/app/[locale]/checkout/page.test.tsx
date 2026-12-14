@@ -155,4 +155,21 @@ describe("/checkout", () => {
     expect(off.shipping).toBeUndefined();
     expect(getShippingMethods).toHaveBeenCalledWith({ enabled: false });
   });
+
+  it("con «Únicamente pagos por WhatsApp» redirige al carrito, con o sin sesión", async () => {
+    for (const session of [null, { userId: "7", token: "jwt" }]) {
+      vi.mocked(redirect).mockClear();
+      vi.mocked(getSession).mockResolvedValue(session as never);
+      config(true);
+      vi.mocked(getSiteConfig).mockResolvedValue({
+        ...(await getSiteConfig()),
+        payments: { whatsapp_enabled: true, whatsapp_only: true },
+      } as never);
+
+      await expect(render()).rejects.toThrow("NEXT_REDIRECT");
+
+      expect(redirect).toHaveBeenCalledTimes(1);
+      expect(redirect).toHaveBeenCalledWith({ href: "/cart", locale: "es" });
+    }
+  });
 });

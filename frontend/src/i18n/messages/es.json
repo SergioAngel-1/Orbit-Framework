@@ -310,6 +310,15 @@
         "error": "No pudimos cargar la lista. Inténtalo de nuevo.",
         "empty": "Suman todos los productos de la tienda."
       }
+    },
+    "whatsappOrder": {
+      "cta": "Enviar pedido por WhatsApp",
+      "newTab": "(se abre en una pestaña nueva)",
+      "hint": "Se abre WhatsApp con tu pedido escrito; allí acuerdas el pago y la entrega con la tienda.",
+      "unavailable": "Ahora mismo no podemos recibir pedidos por WhatsApp. Inténtalo más tarde.",
+      "greeting": "¡Hola! Quiero hacer este pedido:",
+      "total": "Total",
+      "closing": "¿Me confirmas disponibilidad y cómo pagar? ¡Gracias!"
     }
   },
   "checkout": {

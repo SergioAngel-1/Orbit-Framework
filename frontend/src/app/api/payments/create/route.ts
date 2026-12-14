@@ -19,6 +19,7 @@ import {
 import type { WooOrder } from "@/types/woocommerce";
 import { logger } from "@/lib/observability/logger";
 import { getSiteConfig } from "@/lib/config";
+import { whatsAppOnlyBlock } from "@/lib/payments/whatsapp-only-guard";
 import {
   ONLINE_PAYMENT_METHOD,
   enabledPaymentChoices,
@@ -37,6 +38,9 @@ export const dynamic = "force-dynamic";
  * sesión, o de un invitado que presenta la credencial (id + `order_key`) que el
  * checkout dejó en su cookie. El checkout es agnóstico: no sabe qué pasarela
  * hay detrás.
+ *
+ * Con «Únicamente pagos por WhatsApp» encendido responde 409
+ * `{ error, reason: "whatsapp_only" }` sin cobrar nada (`whatsAppOnlyBlock`).
  */
 export const POST = withHostScope(handlePost);
 
@@ -45,6 +49,10 @@ async function handlePost(request: Request) {
     rateLimit: { name: "payments", limit: 10, windowSeconds: 60 },
   });
   if (blocked) return blocked;
+
+  // «Únicamente pagos por WhatsApp»: no se cobra nada (409, falla cerrado).
+  const closed = whatsAppOnlyBlock(await getSiteConfig(), "payments.create");
+  if (closed) return closed;
 
   try {
     const session = await getSession();

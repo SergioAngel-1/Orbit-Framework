@@ -265,6 +265,10 @@ function describe(method, body, shared) {
   if (modules.length) operation["x-hwe-module"] = modules;
   if (flags.length) operation["x-hwe-flag"] = flags;
   if (loyalty.length) operation["x-hwe-loyalty-feature"] = loyalty;
+  // Modos de la tienda que CIERRAN el método (encendido → 409 con `reason`).
+  if (/\bwhatsAppOnlyBlock\(/.test(text)) {
+    operation["x-hwe-closed-by"] = ["payments.whatsapp_only"];
+  }
 
   const signed =
     /\b(?:verifyWooWebhook|verifyHweSignature|verifyHmacSignature)\(|\.verifyWebhook\(/.test(
@@ -335,7 +339,7 @@ export function buildBffOpenApi({ includeInstance = false, apiDir = API_DIR } = 
       title: "Orbit BFF",
       version: readFileSync(join(ROOT, "FRAMEWORK_VERSION"), "utf8").trim(),
       description:
-        "Inventario de las rutas del BFF (Next.js Route Handlers) generado desde el código por tools/contract/bff-openapi.mjs; no se edita a mano. Sesión en cookies httpOnly; toda escritura con x-hwe-csrf exige el token de GET /api/csrf en X-CSRF-Token y un Origin permitido. Las x-hwe-* describen lo que cada método consulta antes de su negocio: x-hwe-module (apagado → 404), x-hwe-flag (flags que lee; casi siempre apagado → 404, ver la fuente), x-hwe-session (required → 401 sin sesión; read → la lee y decide), x-hwe-auth: signature (webhook firmado, sin CSRF), x-hwe-public (ruta de máquina de la instancia, sin Origin ni CSRF) y x-hwe-rate-limit (límites por IP declarados en las opciones de la guarda; su ausencia no significa que no haya límite: ver la fuente).",
+        "Inventario de las rutas del BFF (Next.js Route Handlers) generado desde el código por tools/contract/bff-openapi.mjs; no se edita a mano. Sesión en cookies httpOnly; toda escritura con x-hwe-csrf exige el token de GET /api/csrf en X-CSRF-Token y un Origin permitido. Las x-hwe-* describen lo que cada método consulta antes de su negocio: x-hwe-module (apagado → 404), x-hwe-flag (flags que lee; casi siempre apagado → 404, ver la fuente), x-hwe-closed-by (campos de config que, encendidos, cierran el método: 409 con reason; p. ej. payments.whatsapp_only), x-hwe-session (required → 401 sin sesión; read → la lee y decide), x-hwe-auth: signature (webhook firmado, sin CSRF), x-hwe-public (ruta de máquina de la instancia, sin Origin ni CSRF) y x-hwe-rate-limit (límites por IP declarados en las opciones de la guarda; su ausencia no significa que no haya límite: ver la fuente).",
     },
     paths,
   };
