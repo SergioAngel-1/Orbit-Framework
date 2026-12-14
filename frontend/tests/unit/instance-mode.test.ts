@@ -45,7 +45,11 @@ describe("isInstanceRepo", () => {
     expect(isInstanceRepo({ HWE_INSTANCE: "false" }, repo(true))).toBe(false);
   });
 
-  it("este repositorio (el framework) no tiene boundaries.local.json", () => {
-    expect(isInstanceRepo({})).toBe(false);
-  });
+  // Solo tiene sentido en el repositorio del framework: en una instancia el fichero existe.
+  it.skipIf(isInstanceRepo(process.env))(
+    "este repositorio (el framework) no tiene boundaries.local.json",
+    () => {
+      expect(isInstanceRepo({})).toBe(false);
+    },
+  );
 });

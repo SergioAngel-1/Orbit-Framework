@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -754,6 +754,31 @@ describe("Caddyfile y caddy/admin.caddy.example: import de la instancia dentro d
     );
     expect(withoutComments(example)).toMatch(/not path \/api\/\*/);
     expect(withoutComments(example)).toContain("basic_auth @hwe_basic_auth");
+  });
+
+  it("el compose pasa a Caddy cada variable que leen los ejemplos de site.d y admin.d", () => {
+    const prod = readFileSync(
+      fileURLToPath(new URL("../../../docker-compose.prod.yml", import.meta.url)),
+      "utf8",
+    );
+    const caddyService = prod.slice(prod.indexOf("\n  caddy:"));
+    const environment = caddyService.slice(
+      caddyService.indexOf("environment:"),
+      caddyService.indexOf("depends_on:"),
+    );
+    const dir = new URL("../../../caddy/", import.meta.url);
+    const examples = ["site.d", "admin.d"].flatMap((sub) =>
+      readdirSync(new URL(`${sub}/`, dir))
+        .filter((name) => name.endsWith(".example"))
+        .map((name) => readFileSync(new URL(`${sub}/${name}`, dir), "utf8")),
+    );
+    const vars = new Set(
+      examples.flatMap((text) =>
+        [...withoutComments(text).matchAll(/\{\$([A-Z0-9_]+)/g)].map((m) => m[1]),
+      ),
+    );
+    expect(vars.size).toBeGreaterThan(0);
+    for (const name of vars) expect(environment).toContain(`${name}:`);
   });
 });
 

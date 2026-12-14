@@ -6,6 +6,16 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.16.1] — 2026-12-14
+
+### Corregido
+
+- `docker-compose.prod.yml` pasa a Caddy `BASIC_AUTH_USER` y `BASIC_AUTH_HASH`: el ejemplo
+  `caddy/site.d/basic-auth.caddy.example` las leía y, copiado tal cual, Caddy no arrancaba. Un test
+  exige que el compose pase toda variable que lean los ejemplos de `site.d` y `admin.d`.
+- `tests/unit/instance-mode.test.ts`: el caso «este repositorio no tiene `boundaries.local.json`» se
+  salta en una instancia, donde el fichero existe por definición (fallaba en todas).
+
 ## [2.16.0] — 2026-12-14
 
 Correcciones de despliegue, restauración y SEO que destapó una instancia real en producción local.

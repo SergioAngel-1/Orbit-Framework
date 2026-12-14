@@ -174,6 +174,10 @@ services:
       # Host del panel (opcional). Con valor, `/wp-admin` y el login redirigen allí;
       # el sitio del panel lo define caddy/conf.d/admin.caddy (ver caddy/README.md).
       ADMIN_DOMAIN:  "${ADMIN_DOMAIN:-}"
+      # Basic auth opcional de un entorno de pruebas (caddy/site.d/basic-auth.caddy.example);
+      # vacías no hacen nada mientras ese fichero no se copie.
+      BASIC_AUTH_USER: "${BASIC_AUTH_USER:-}"
+      BASIC_AUTH_HASH: "${BASIC_AUTH_HASH:-}"
       ACME_EMAIL:    "${ACME_EMAIL:?ACME_EMAIL must be set}"
       # Red de seguridad del runtime Go: si el proceso se acerca al límite del
       # contenedor, el GC aprieta ANTES de que el kernel lo mate.
