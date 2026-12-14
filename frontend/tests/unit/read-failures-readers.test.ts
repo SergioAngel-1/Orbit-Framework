@@ -24,6 +24,9 @@ import { getCategories } from "@/lib/catalog/products";
 import { getFeaturedPostOverride, getPostSlugs } from "@/lib/blog/posts";
 import { getBanner } from "@/lib/banners";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 beforeEach(() => {
   fetchGraphQL.mockReset();
   wpFetch.mockReset();

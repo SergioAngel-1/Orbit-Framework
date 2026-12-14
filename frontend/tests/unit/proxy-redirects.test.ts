@@ -6,12 +6,12 @@ import { compileRedirects } from "@/lib/instance/redirects";
 //  301 antes de que next-intl la trate como una página (y la pinte en 404).
 // ============================================================================
 
-vi.mock("@/instance/registry", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/instance/registry")>();
+// Registro del framework más estas reglas: ni `publicPaths` ni otros datos de la instancia
+// cambian lo que responde el proxy. El registro real solo se valida en el contrato del final.
+vi.mock("@/instance/registry", () => {
   return {
-    ...actual,
     instanceRegistry: {
-      ...actual.instanceRegistry,
+      revalidationTags: [],
       redirects: [
         { from: "/producto/*", to: "/products/*" },
         { from: "/quienes-somos", to: "/about" },

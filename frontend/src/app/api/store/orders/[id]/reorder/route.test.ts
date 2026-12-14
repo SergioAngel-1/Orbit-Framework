@@ -4,6 +4,9 @@ import { wcFetch, WooCommerceError } from "@/lib/woocommerce/client";
 import { storeFetch } from "@/lib/woocommerce/store-client";
 import { POST } from "./route";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  POST /api/store/orders/[id]/reorder — «Volver a pedir». Solo el dueño del
 //  pedido; añade al carrito lo que hoy se puede comprar y dice qué no entró.

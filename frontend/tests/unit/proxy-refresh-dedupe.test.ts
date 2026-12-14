@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
 import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  El refresh del JWT en el proxy se deduplica por refresh token.
 //

@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  La barrera de Origin del proxy no puede cerrarle la puerta a los webhooks.
 //

@@ -37,6 +37,9 @@ vi.mock("@/lib/memberships/catalog-flag", () => ({
 import { routing } from "@/i18n/routing";
 import { getProductBySlug } from "./products";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 beforeEach(() => {
   fetchGraphQL.mockReset();
   fetchGraphQL.mockResolvedValue({

@@ -3,6 +3,9 @@ import { normalizeHost, parseHostMap, resolveHost, scopeSettings } from "./map";
 import { configForScope, scopeOrigin } from "./base-url";
 import { pathMatches, storeApiAllowed, storePageAllowed } from "./routes";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  Tiendas por host: el mapa, la resolución, las listas blancas y la URL base.
 // ============================================================================

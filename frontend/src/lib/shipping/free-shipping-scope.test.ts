@@ -1,9 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   EMPTY_FREE_SHIPPING_SCOPE,
   normalizeFreeShippingScope,
   summarizeCities,
 } from "./free-shipping-scope";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 const RAW = {
   categories: [

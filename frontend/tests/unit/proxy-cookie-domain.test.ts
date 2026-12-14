@@ -3,6 +3,9 @@ import { SignJWT } from "jose";
 import { NextRequest } from "next/server";
 import { AUTH_COOKIE, REFRESH_COOKIE } from "@/lib/auth/constants";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  El proxy renueva y retira la cookie de acceso con la MISMA política de cookies
 //  que el BFF (`lib/security/cookie-policy.ts`).

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   ogLocale,
   siteOgImage,
@@ -7,6 +7,9 @@ import {
   siteOgImageUrl,
 } from "./opengraph";
 import { CONFIG_DEFAULTS } from "@/lib/config/defaults";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 const config = structuredClone(CONFIG_DEFAULTS);
 config.brand.name = "Mi Tienda";

@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loginHref, safeInternalPath, withReturn } from "./safe-return";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 describe("safeInternalPath", () => {
   it("acepta una ruta interna, con su query y fragmento", () => {

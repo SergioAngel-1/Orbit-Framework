@@ -22,6 +22,9 @@ vi.mock("@/lib/memberships/catalog-flag", () => ({
 
 import { getCategory } from "./products";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 const CATEGORY = {
   id: "c1",
   databaseId: 9,

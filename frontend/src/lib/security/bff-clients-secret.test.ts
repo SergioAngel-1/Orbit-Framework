@@ -8,6 +8,9 @@ import { fetchRemoteConfig } from "@/lib/config/remote";
 import { getBanner } from "@/lib/banners";
 import { GET as health } from "@/app/api/health/route";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  Cada cliente del BFF presenta el secreto interno a WordPress.
 //

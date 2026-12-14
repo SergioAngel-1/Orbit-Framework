@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildEditorialRegistry,
   cleanPath,
@@ -10,6 +10,9 @@ import {
   staticEntries,
 } from "./registry";
 import { CORE_ROOT_SEGMENTS, reservedRootSegments } from "./reserved-segments";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 // El fixture de `routing` en los tests es es/en (ver `src/i18n/routing.ts`).
 

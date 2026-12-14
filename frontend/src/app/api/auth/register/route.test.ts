@@ -6,6 +6,9 @@ import { claimGuestOrder } from "@/lib/checkout/guest-order-claim";
 import { linkConsentReceipt } from "@/lib/analytics/consent-ledger";
 import { POST } from "./route";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  POST /api/auth/register: el correo de verificación es opcional, pero que
 //  falle no pasa en silencio.

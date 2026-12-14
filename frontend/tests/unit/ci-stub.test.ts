@@ -5,13 +5,16 @@ import { normalizeFreeShippingScope } from "@/lib/shipping/free-shipping-scope";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildSiteConfig,
   createStubServer,
   STUB_ORDERS,
 } from "../../../.github/scripts/stub-graphql.mjs";
 import { CONFIG_DEFAULTS } from "@/lib/config/defaults";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 // ============================================================================
 //  Endpoint GraphQL de pega del CI (.github/scripts/stub-graphql.mjs) y su

@@ -10,6 +10,9 @@ import {
 } from "@/lib/observability/sentry-server-dsn";
 import { POST } from "./route";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  POST /api/revalidate.
 //

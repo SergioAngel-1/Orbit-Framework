@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PRODUCTS_QUERY } from "@/lib/woocommerce/queries";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 // ============================================================================
 //  Contrato con WooGraphQL ≥ 1.0 (esquema real, volcado por introspección con
@@ -36,7 +39,9 @@ const SCHEMA = {
 
 /** `$nombre: Tipo` de la cabecera de la operación. */
 function declaredVariables(query: string): Record<string, string> {
-  const header = query.slice(query.indexOf("query "), query.indexOf(") {") + 1);
+  // Los fragmentos preceden a la operación y pueden llevar su propio `) {`.
+  const start = query.indexOf("query ");
+  const header = query.slice(start, query.indexOf(") {", start) + 1);
   return Object.fromEntries(
     [...header.matchAll(/\$(\w+):\s*(\[?\w+\]?)/g)].map((m) => [m[1]!, m[2]!]),
   );
@@ -62,5 +67,24 @@ describe("PRODUCTS_QUERY frente al esquema de WooGraphQL", () => {
   it("el valor por defecto de orderbyField es un valor válido del enum", () => {
     const m = /\$orderbyField:\s*ProductsOrderByEnum\s*=\s*(\w+)/.exec(PRODUCTS_QUERY);
     expect(SCHEMA.enums.ProductsOrderByEnum).toContain(m![1]);
+  });
+});
+
+// Con `{category}` en la plantilla de ficha, el fragmento (que precede a la operación)
+// lleva `productCategories(first: 20) {`: el análisis de la cabecera no debe confundirse.
+describe("PRODUCTS_QUERY con `{category}` en la plantilla de ficha", () => {
+  it("declara las mismas variables que la consulta del núcleo", async () => {
+    vi.resetModules();
+    vi.doMock("@/instance/registry", () => ({
+      instanceRegistry: {
+        revalidationTags: [],
+        entityPaths: { product: "/shop/{category}/{slug}" },
+      },
+    }));
+    const { PRODUCTS_QUERY: withCategory } = await import("@/lib/woocommerce/queries");
+
+    expect(withCategory).toContain("productCategories(first: 20)");
+    expect(declaredVariables(withCategory)).toEqual(declaredVariables(PRODUCTS_QUERY));
+    expect(Object.keys(declaredVariables(withCategory))).not.toHaveLength(0);
   });
 });

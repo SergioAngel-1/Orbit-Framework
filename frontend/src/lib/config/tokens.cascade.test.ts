@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS } from "./defaults";
@@ -6,15 +6,33 @@ import { resolveDesignTokens, themeTokensCss } from "./tokens";
 import type { ColorScheme, SiteConfig } from "./types";
 
 // ============================================================================
-//  La cascada real: `globals.css` seguido de lo que emite `ThemeTokens`.
+//  La cascada: la hoja global seguida de lo que emite `ThemeTokens`.
 //
 //  Cada caso resuelve una variable como lo haría el navegador sobre `<html>`: gana el
 //  selector que casa con mayor especificidad y, a igualdad, el último. Con los dos a la
 //  vez se ve lo que un test de cada pieza por separado no veía: el `:root` de los tokens
 //  tapaba a `.dark` y el tema oscuro nunca llegaba a pintar el lienzo.
+//
+//  `globals.css` es zona gris (cada instancia lo sustituye), así que lo que se prueba del
+//  núcleo usa la hoja fija de aquí abajo, con la forma de la del starter. La hoja real solo
+//  se contrasta en el framework, al final.
 // ============================================================================
 
-const GLOBALS = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+const FRAMEWORK_CSS = `
+:root {
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+}
+
+.dark {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --color-surface: #111827;
+}
+`;
+
+const GLOBALS_PATH = join(process.cwd(), "src/app/globals.css");
+const GLOBALS = existsSync(GLOBALS_PATH) ? readFileSync(GLOBALS_PATH, "utf8") : "";
 
 interface Rule {
   selector: string;
@@ -80,10 +98,10 @@ function config(
   };
 }
 
-const page = (cfg: SiteConfig, scheme: ColorScheme) =>
-  `${GLOBALS}\n${themeTokensCss(resolveDesignTokens(cfg, scheme))}`;
+const page = (cfg: SiteConfig, scheme: ColorScheme, sheet = FRAMEWORK_CSS) =>
+  `${sheet}\n${themeTokensCss(resolveDesignTokens(cfg, scheme))}`;
 
-describe("cascada de globals.css + ThemeTokens", () => {
+describe("cascada de la hoja global + ThemeTokens", () => {
   describe("`system` con `.dark` (dispositivo en oscuro o selector)", () => {
     const css = page(CONFIG_DEFAULTS, "system");
 
@@ -148,6 +166,29 @@ describe("cascada de globals.css + ThemeTokens", () => {
       expect(computed("--background", css, "dark")).toBe("#101020");
     });
   });
+});
+
+// La hoja del starter. Se omite en una instancia (`HWE_INSTANCE=true`, el mismo interruptor
+// que el resto del CI) o si su `globals.css` no declara un tema oscuro por clase. Los
+// colores se leen de la propia hoja: cambiarlos no rompe el contrato.
+const DARK_VARIABLES = ["--background", "--foreground", "--color-surface"];
+const STARTER_DARK_THEME =
+  process.env.HWE_INSTANCE !== "true" &&
+  computed("--background", GLOBALS, "dark") !== computed("--background", GLOBALS, "");
+
+describe.skipIf(!STARTER_DARK_THEME)("cascada de globals.css + ThemeTokens", () => {
+  it.each(["system", "dark"] as const)(
+    "con `.dark` (`%s`), ThemeTokens no tapa el tema oscuro de la hoja",
+    (scheme) => {
+      const css = page(CONFIG_DEFAULTS, scheme, GLOBALS);
+
+      for (const variable of DARK_VARIABLES) {
+        expect(computed(variable, css, "dark"), variable).toBe(
+          computed(variable, GLOBALS, "dark"),
+        );
+      }
+    },
+  );
 
   it("los controles nativos siguen al tema oscuro", () => {
     expect(computed("color-scheme", GLOBALS, "dark")).toBe("dark");

@@ -10,6 +10,9 @@ vi.mock("@/lib/memberships/catalog-flag", () => ({
 
 import { getBestSellingProducts, parseBestSellerRanking } from "./best-sellers";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 const node = (databaseId: number) => ({
   id: `p${databaseId}`,
   databaseId,

@@ -215,7 +215,7 @@ Cuando dudes de una ruta, **busca en `frontend/src/lib/`**: está organizado por
 ## 5. Estado del proyecto
 
 > Esta tabla se congela en cada release; el estado vivo entre releases está en
-> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.15.0**.
+> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.15.1**.
 > Estados realistas (✅ completo · 🟡 parcial · 🧪 stub).
 
 | Área | Estado |
@@ -712,7 +712,9 @@ mayoría de problemas (límites server/client, RSC, edge runtime, prerender por 
   código anterior y, si es una propiedad crítica, con una mutación. En PHPUnit 12 usa
   `#[RunTestsInSeparateProcesses]` a nivel de clase si el test define constantes. Los tests con
   `fetch` simulado no ven que una ruta no exista o rechace un argumento: añade la verificación en
-  vivo (`verify-*.sh`).
+  vivo (`verify-*.sh`). Un test del núcleo que (directa o indirectamente) lea `@/instance/registry`
+  fija el que necesita con `vi.mock`, y no depende de ficheros de zona gris como `globals.css`: una
+  instancia los cambia sin que el núcleo esté roto.
 - **Stripe/PayPal NO se usan**: la capa de pagos es agnóstica para pasarelas LATAM; solo
   `wompi` y `avalpay` están de punta a punta; `noop` es solo de pruebas (su webhook solo se
   atiende si es la activa) y PayU/Bold siguen siendo stubs (501).

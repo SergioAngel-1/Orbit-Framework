@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { categoryHref, productHref } from "./product-href";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 describe("productHref", () => {
   it("usa el slug de URL del idioma de la página cuando la lectura lo resolvió", () => {

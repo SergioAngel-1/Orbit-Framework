@@ -42,6 +42,9 @@ import {
   editorialStaticParams,
 } from "./editorial-landing-route";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 type El = ReactElement<{ children?: ReactNode } & Record<string, unknown>>;
 
 function find(node: ReactNode, test: (el: El) => boolean, out: El[] = []): El[] {

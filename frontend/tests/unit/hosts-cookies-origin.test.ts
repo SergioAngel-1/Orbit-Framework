@@ -9,6 +9,9 @@ import {
 } from "@/lib/security/cookie-policy";
 import { allowedOriginFor } from "@/lib/security/origin-policy";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  Cookies, sesión y orígenes con tiendas por host (P3).
 // ============================================================================

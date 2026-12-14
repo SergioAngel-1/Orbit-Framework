@@ -8,6 +8,9 @@ import { resetAnonymousCartCache } from "@/lib/woocommerce/anonymous-cart";
 import { WooCommerceError } from "@/lib/woocommerce/client";
 import { DELETE, GET } from "./route";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  GET /api/store/cart — rate-limit de la lectura.
 //

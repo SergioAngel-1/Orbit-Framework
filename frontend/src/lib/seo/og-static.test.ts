@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { OG_VIEWS, viewOgImageUrl } from "./og-static";
-import { instanceRegistry } from "@/instance/registry";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 const ROOT = join(__dirname, "..", "..", "..");
 
 describe("og-static", () => {
   it("sin manifiesto de la instancia no hay tarjeta estática: se usa la dinámica", () => {
-    expect(instanceRegistry.ogCards).toEqual({});
     expect(viewOgImageUrl("home", "es")).toBeNull();
     expect(viewOgImageUrl("products", "en")).toBeNull();
   });

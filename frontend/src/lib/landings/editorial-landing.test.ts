@@ -10,6 +10,9 @@ vi.mock("@/lib/catalog/products", () => ({ getProducts, getProductsBySlugs }));
 
 import { getEditorialLanding, normalizeEditorialLanding } from "./editorial-landing";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 const product = (slug: string) => ({
   databaseId: 1,
   slug,

@@ -11,6 +11,9 @@ vi.mock("@/lib/memberships/catalog-flag", () => ({
 
 import { getCategory, getProductBySlug, getProductsBySlugs } from "./products";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // Los campos `seoTitle` / `seoDescription` son la caja SEO del editor (mu-plugin
 // hwe-seo). La query ya los pedía, pero la normalización los tiraba y el
 // override del panel nunca llegaba a `<title>` ni a la meta description.

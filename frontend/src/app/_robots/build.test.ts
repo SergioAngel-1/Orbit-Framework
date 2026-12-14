@@ -24,6 +24,9 @@ import {
   robotsResponse,
 } from "./build";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 function config(patch: Partial<SiteConfig["geo"]> = {}): SiteConfig {
   const c = structuredClone(CONFIG_DEFAULTS);
   c.brand.url = "https://mitienda.example/";

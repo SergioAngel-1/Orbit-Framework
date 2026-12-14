@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getBanner, getBanners, getLandingHeroSlide, getPageHeroSlide } from "./index";
 import { getSiteConfig } from "@/lib/config";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 vi.mock("@/lib/config", () => ({ getSiteConfig: vi.fn() }));
 
 afterEach(() => {

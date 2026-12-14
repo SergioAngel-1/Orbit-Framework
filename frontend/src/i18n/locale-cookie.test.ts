@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { localeCookieSecure } from "./locale-cookie";
 import { routing } from "./routing";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 describe("localeCookieSecure", () => {
   it("es Secure en producción con HTTPS o sin URL declarada", () => {

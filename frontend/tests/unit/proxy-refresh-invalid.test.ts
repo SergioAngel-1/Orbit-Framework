@@ -7,6 +7,9 @@ import {
   REFRESH_COOKIE,
 } from "@/lib/auth/constants";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  Un refresh token que WordPress RECHAZA no se vuelve a probar en cada petición.
 //

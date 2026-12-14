@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ErrorEvent } from "@sentry/core";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  Medición por ámbito (tiendas por host, P6): un pedido de un host cerrado,
 //  pagado y confirmado, no llama a Meta ni al aviso externo; Sentry no recibe el

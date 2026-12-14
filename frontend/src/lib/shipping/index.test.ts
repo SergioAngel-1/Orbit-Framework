@@ -4,6 +4,9 @@ import { logReadFailure } from "@/lib/observability/read-failure";
 import { EMPTY_FREE_SHIPPING_SCOPE } from "./free-shipping-scope";
 import { getFreeShippingScope, getShippingMethods } from "./index";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 vi.mock("@/lib/wordpress/internal-fetch", () => ({ wpFetch: vi.fn() }));
 vi.mock("@/lib/observability/read-failure", () => ({ logReadFailure: vi.fn() }));
 vi.mock("@/lib/http/fetch-retry", () => ({

@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { productLandingEntry } from "./product-landing-entry";
 import { staticEntries } from "./registry";
+
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
 
 describe("productLandingEntry", () => {
   const registry = staticEntries({

@@ -62,6 +62,9 @@ vi.mock("@/components/landings/product/landing-product-view", () => ({
 import { getSiteConfig } from "@/lib/config";
 import ProductLearnPage, { generateMetadata } from "./page";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 type El = ReactElement<{ children?: ReactNode } & Record<string, unknown>>;
 
 function find(node: ReactNode, test: (el: El) => boolean, out: El[] = []): El[] {

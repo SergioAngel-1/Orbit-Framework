@@ -5,6 +5,9 @@ import { getSiteConfig } from "@/lib/config";
 import { logger } from "@/lib/observability/logger";
 import { ThemeTokens } from "./theme-tokens";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 // ============================================================================
 //  ThemeTokens: inyecta los tokens de diseño en un <style>. Es el punto donde
 //  un valor hostil del Control Center se volvería HTML, así que se prueba la

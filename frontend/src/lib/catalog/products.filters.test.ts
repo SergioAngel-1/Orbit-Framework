@@ -14,6 +14,9 @@ vi.mock("@/lib/memberships/catalog-flag", () => ({
 import { membershipsCatalogEnabled } from "@/lib/memberships/catalog-flag";
 import { getProducts } from "./products";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 const EMPTY = {
   products: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
 };

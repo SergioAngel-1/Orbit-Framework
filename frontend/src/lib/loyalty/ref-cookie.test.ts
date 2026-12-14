@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REF_COOKIE_MAX_AGE, refCookieMaxAge, refCookieOptions } from "./ref-cookie";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 const DAY = 24 * 60 * 60;
 
 afterEach(() => vi.restoreAllMocks());

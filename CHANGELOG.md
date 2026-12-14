@@ -6,6 +6,23 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.15.1] — 2026-12-14
+
+Solo pruebas: ni el código de producción ni el contrato (**2.9.0**) cambian.
+
+### Fixed
+- **Una instancia ya no ve fallar tests del núcleo por sus propios datos.** Los tests que leían
+  `@/instance/registry` sin fijarlo usan ahora un registro mínimo del framework: con `entityPaths`,
+  `publicPaths`, `hosts`, `ogCards` o `referralCookieDays` propios fallaban enlaces de categoría, alcance
+  del envío gratis, tarjetas sociales, cookie de referido y hosts de tienda. Siguen leyendo el registro
+  real, a propósito, la comprobación estricta de las redirecciones (`proxy-redirects.test.ts`) y la de
+  tramos reservados (`landings-reserved-segments.test.ts`).
+- **La cascada de tokens ya no depende de `globals.css`** (zona gris): se prueba sobre una hoja fija
+  con la forma de la del starter. La hoja real solo se contrasta si declara un tema oscuro por `.dark` y
+  `HWE_INSTANCE` no vale `true`, con los colores leídos de ella.
+- **Contrato con WooGraphQL:** el analizador del test cortaba la cabecera de la consulta en el `) {` de
+  `productCategories(first: 20) {` cuando la plantilla de ficha lleva `{category}`. Se añade ese caso.
+
 ## [2.15.0] — 2026-12-14
 
 Contrato **2.9.0**, aditivo: plantillas de ruta por entidad, redirecciones de legado con 410 y en un

@@ -28,6 +28,9 @@ import {
 } from "./products";
 import { logger } from "@/lib/observability/logger";
 
+// Registro del framework: el resultado no depende del de la instancia.
+vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+
 const card = {
   id: "p1",
   databaseId: 1,
