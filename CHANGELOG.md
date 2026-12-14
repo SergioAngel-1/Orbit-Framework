@@ -6,6 +6,60 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.16.0] — 2026-12-14
+
+Correcciones de despliegue, restauración y SEO que destapó una instancia real en producción local.
+El contrato no cambia (**2.9.0**). Lo que una instancia debe revisar al actualizar está en
+`docs/UPGRADE.md` §3.19.
+
+### Fixed
+- **Webhooks de WooCommerce a la URL interna del frontend.** WordPress rechazaba la entrega a
+  `HEADLESS_FRONTEND_INTERNAL_URL` (host interno y puerto no estándar). `headless-config.php` permite
+  ahora **solo** ese host y su puerto (`http_request_host_is_external`, `http_allowed_safe_ports`).
+- **`invalid_wc_signature` tras cada entrega.** Era el *ping* sin firmar de WooCommerce
+  (`webhook_id=N`), que se repite tras cada entrega mientras no reciba un 200. `/api/revalidate` y los
+  webhooks de pedido lo responden con 200 `{ ping: true }`, sin efectos y con su `event` en el log
+  (`isWooWebhookPing`).
+- **`seo.robots: noindex,nofollow` del Control Center** ya cierra también el sitemap (índice y
+  segmentos vacíos, sin caché) y quita la línea `Sitemap:` de robots.txt; el rastreo sigue permitido
+  para que los buscadores lean el `noindex`. robots.txt permite `/api/media`.
+- **Caddy: `header >-Server` no borraba la cabecera** (Caddy 2.11 añadía una cabecera `-Server`
+  vacía y dejaba pasar `Server: Apache…`). Pasa a `header -Server` en el `Caddyfile` y en los tres
+  ejemplos; `verify-security.sh` falla si se filtra el `Server` del origen, `X-Powered-By` o una
+  cabecera `-server`.
+- **`WARM_ROUTES` del CD llega a `warm-cache.sh`**, y las rutas por defecto se reducen a `/` (las
+  anteriores daban 404 en un starter sin esas vistas).
+- **`restore.sh`** acepta un `COMPOSE_FILE` con varios ficheros (`a.yml:b.yml`) y `--env-file`
+  distinto de `.env`; un env file inexistente es un error.
+- **Restaurar en un servidor nuevo dejaba el catálogo en 500.** Los plugins instalados desde zips de
+  GitHub caían en carpetas con sufijo aleatorio. `setup.sh` reempaqueta el zip en una carpeta estable
+  (`scripts/lib/repack-plugin-zip.php`) y retira las copias huérfanas; el nuevo
+  `scripts/after-restore.sh`, que `restore.sh` ejecuta al final, limpia `active_plugins`, reactiva los
+  plugins requeridos (o falla diciendo cuáles faltan), vacía la caché y revalida todas las etiquetas.
+- **Next ya no guarda en caché errores de GraphQL.** WPGraphQL respondía 200 con `errors`; ahora una
+  consulta (no mutación) con errores responde 500 (`graphql-protection.php`) y el cliente lanza un
+  `GraphQLClientError` sin reintentos. El stub de CI hace lo mismo.
+- **`setup.sh` borra el contenido de ejemplo** («Hola, mundo» y la página de ejemplo) en una
+  instalación nueva.
+- **Permisos de `./backups` y `uploads`:** el contenedor de copias y `setup.sh` comprueban que pueden
+  escribir y, si no, abortan con el `chown`/`chmod` exacto (`docs/DEPLOYMENT.md`).
+- **Tests en modo instancia:** sin `HWE_INSTANCE`, el repo se considera instancia si existe
+  `tools/boundaries.local.json` (`tests/helpers/instance-mode.ts`).
+- El guard de secretos ya no rechaza `PAYMENT_PROVIDER=noop` en producción cuando `ALLOWED_ORIGIN` es
+  local (pruebas de producción en `localhost`).
+- `llms.txt` omite las secciones vacías.
+
+### Added
+- **Puntos de extensión de Caddy sin copiar el `Caddyfile`:** `caddy/site.d/*.caddy` (dentro del sitio
+  público) y `caddy/admin.d/*.caddy` (dentro del panel), de la instancia. Ejemplo de basic auth que
+  deja fuera `/api/*`.
+- Sin `ADMIN_DOMAIN`, Caddy sirve los estáticos de `/wp-includes/*` (lista blanca de extensiones) y
+  `wp-tinymce.php`; el resto de `/wp-includes` da 404.
+- Webhooks de producto `created` y `deleted` además de `updated`. Volver a ejecutar `setup.sh` ya no
+  duplica los webhooks que existen (mismo tema y destino).
+- `buildWhatsAppOrder` acepta un `formatAmount` propio.
+- El servicio `wpcli` monta `./backups`.
+
 ## [2.15.1] — 2026-12-14
 
 Solo pruebas: ni el código de producción ni el contrato (**2.9.0**) cambian.

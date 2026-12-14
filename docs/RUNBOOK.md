@@ -85,13 +85,20 @@ sh backend/scripts/backup.sh [directorio_destino]
 # Desarrollo (docker-compose.yml):
 sh backend/scripts/restore.sh backups/db-XXXX.sql.gz backups/uploads-XXXX.tar.gz
 
-# Producción (docker-compose.prod.yml):
+# Producción (docker-compose.prod.yml; admite varios ficheros separados por `:`):
 COMPOSE_FILE=docker-compose.prod.yml \
-  sh backend/scripts/restore.sh backups/db-XXXX.sql.gz backups/uploads-XXXX.tar.gz
+  sh backend/scripts/restore.sh --env-file .env.prod \
+    backups/db-XXXX.sql.gz backups/uploads-XXXX.tar.gz
 ```
 
+**En un servidor nuevo**, instala antes WordPress y sus plugins (`docker compose … run --rm wpcli`):
+la copia guarda la base de datos y `uploads`, no `wp-content/plugins`.
+
 El script: verifica los archivos, importa la DB al contenedor `db`, extrae los
-uploads y **vacía Redis** (`FLUSHALL`) para no servir datos obsoletos. Eso incluye la
+uploads, **vacía Redis** (`FLUSHALL`) para no servir datos obsoletos y ejecuta
+`after-restore.sh` en `wpcli`: quita de `active_plugins` las rutas que no existen en este
+servidor, activa los plugins del núcleo (WPGraphQL, WooCommerce, WooGraphQL y JWT; falla si
+falta alguno) y pide al frontend revalidar todos los tags. Eso incluye la
 lista de sesiones revocadas y los contadores de rate-limit: un token revocado antes de
 la restauración vuelve a valer hasta que caduque (minutos) y los refresh tokens se rigen
 solo por el secreto del usuario. Si restauras por una cuenta o un secreto comprometido,
@@ -214,6 +221,10 @@ PUBLIC_DOMAIN=tienda.example.com sh backend/scripts/warm-cache.sh
 WARM_OFFSET=120 WARM_MAX_URLS=0 WARM_KEY_ROUTES=0 PUBLIC_DOMAIN=… sh backend/scripts/warm-cache.sh
 # ¿WordPress va justo? Baja la concurrencia (WARM_CONCURRENCY=1 = secuencial).
 ```
+
+Las **rutas clave** (`WARM_ROUTES`, separadas por espacios) se calientan antes que el sitemap;
+por defecto solo `/`, porque el sitemap ya trae las rutas reales de la instancia. En el CD es la
+variable del repositorio `WARM_ROUTES` (*Settings → Secrets and variables → Actions → Variables*).
 
 No borra ninguna caché a propósito: el Data Cache sobrevive al despliegue.
 

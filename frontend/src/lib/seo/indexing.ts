@@ -24,3 +24,12 @@ export function indexingBlockedByEnv(
 
 /** Valor de `X-Robots-Tag` con la guarda activa. */
 export const ENV_NOINDEX_HEADER = "noindex, nofollow";
+
+/**
+ * ¿El Control Center pide no indexar el sitio (SEO → Indexación = `noindex,nofollow`)?
+ * La pareja de `indexingBlockedByEnv`: el layout ya la convertía en `<meta robots>`; el
+ * sitemap y `robots.txt` la leen también para no anunciar URLs que no se quieren indexar.
+ */
+export function indexingBlockedByPanel(config: { seo: { robots: string } }): boolean {
+  return config.seo.robots === "noindex,nofollow";
+}

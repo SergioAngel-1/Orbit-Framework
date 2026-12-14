@@ -56,6 +56,23 @@ fi
 # file system" y abortaría el entrypoint (set -e) en bucle de reinicio. Ya
 # llegan +x porque están versionados como ejecutables en git (modo 100755).
 
+# ── ¿Se puede escribir en la carpeta de copias? ──────────────────────────────
+# El contenedor es root con `cap_drop: ALL`: sin CAP_DAC_OVERRIDE, root NO escribe en
+# una carpeta del usuario de operación con modo 755 (lo que deja un `mkdir -p backups`).
+# El cron arrancaba igual y cada copia fallaba sin que el arranque lo dijera. Se prueba
+# de verdad y, si no se puede, el contenedor no arranca: `docker compose ps` lo muestra
+# reiniciando y `docker logs` dice cómo arreglarlo.
+mkdir -p "$DEST" 2>/dev/null || true
+PROBE="${DEST}/.hwe-write-probe.$$"
+if ! ( : > "$PROBE" ) 2>/dev/null; then
+    echo "[backup] ✗ Error: el contenedor no puede escribir en ${DEST} (./backups en el host): no se haría ninguna copia." >&2
+    echo "[backup]   El contenedor corre como root sin CAP_DAC_OVERRIDE y el panel de WordPress como gid 33." >&2
+    echo "[backup]   En el host, desde la raíz del proyecto:" >&2
+    echo "[backup]     sudo chown root:33 backups && sudo chmod 2770 backups" >&2
+    exit 1
+fi
+rm -f "$PROBE"
+
 # ── Leer configuración desde el panel ────────────────────────────────────────
 ENABLED="true"
 CRON_EXPR="0 ${BACKUP_HOUR_UTC:-3} * * *"
@@ -99,7 +116,7 @@ esac
 if [ "$DEST_GID" != "33" ] || [ "$GROUP_WRITABLE" != "yes" ]; then
     echo "[backup] ⚠️  AVISO: ${DEST} es gid=${DEST_GID} modo=${DEST_MODE}: el panel de WordPress no puede escribir aquí."
     echo "           La configuración de copias y el botón «Backup ahora» NO funcionarán."
-    echo "           En el host: sudo chgrp 33 backups && sudo chmod 775 backups"
+    echo "           En el host: sudo chown root:33 backups && sudo chmod 2770 backups"
 fi
 
 CRON_FILE="/etc/crontabs/root"

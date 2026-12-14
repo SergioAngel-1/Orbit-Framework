@@ -4,7 +4,7 @@ import { sitemapIndexXml, xmlResponse } from "@/app/_sitemap/xml";
 import { logger } from "@/lib/observability/logger";
 import { dotRouteHost, hostNotFound } from "@/lib/hosts/dot-routes";
 import { scopeOrigin } from "@/lib/hosts/base-url";
-import { scopedSitemapSegments } from "@/app/_sitemap/entries";
+import { scopedSitemapSegments, sitemapClosed } from "@/app/_sitemap/entries";
 
 // ============================================================================
 //  /sitemap.xml — ÍNDICE de los sitemaps segmentados.
@@ -41,6 +41,12 @@ export async function GET(request: Request): Promise<Response> {
       { event: "sitemap_index.degraded_config" },
       "sitemap index: config del sitio degradada; se emite vacío",
     );
+    return xmlResponse(sitemapIndexXml([]), { cacheable: false });
+  }
+
+  // Sitio en `noindex` (panel o `HWE_NOINDEX`): índice vacío y sin caché, para que al
+  // volver a indexar el CDN no siga sirviendo el vacío.
+  if (await sitemapClosed()) {
     return xmlResponse(sitemapIndexXml([]), { cacheable: false });
   }
 

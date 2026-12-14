@@ -14,6 +14,17 @@
 # no necesita reconstruirse: ni su CSP ni los `remotePatterns` de next/image
 # mencionan este subdominio.
 {$ADMIN_DOMAIN} {
+    # No anunciar el stack (Apache y la versión de PHP), como en el dominio público.
+    # `header -Campo` borra tras el proxy; `>-Campo` NO (en Caddy 2.11 crea una
+    # cabecera vacía llamada `-Campo`).
+    header -Server
+    header -X-Powered-By
+
+    # Punto de extensión de la instancia para ESTE host: cada `*.caddy` de
+    # `caddy/admin.d/` (montada en /etc/caddy/admin.d) se importa aquí dentro (basic
+    # auth, IP de oficina…). Sin archivos no cambia nada.
+    import /etc/caddy/admin.d/*.caddy
+
     # Mismo bloqueo que en el dominio público, por el MISMO motivo: exponer
     # /graphql permite hablar con WordPress saltándose el BFF (obtener authToken
     # sin el gate de 2FA ni el rate-limit de login). Que este host sea «el del

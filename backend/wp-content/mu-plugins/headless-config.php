@@ -270,3 +270,76 @@ function hwe_allow_admin_redirect_host( $hosts ) {
 	return $hosts;
 }
 add_filter( 'allowed_redirect_hosts', 'hwe_allow_admin_redirect_host' );
+
+/* -------------------------------------------------------------------------
+ * 7) LOS WEBHOOKS DE WOOCOMMERCE LLEGAN AL FRONTEND POR LA RED INTERNA
+ *
+ * `setup.sh` crea los webhooks de Woo contra `HEADLESS_FRONTEND_INTERNAL_URL`
+ * (`http://frontend:3000` en Docker), servidor a servidor. Pero WooCommerce entrega
+ * con `wp_safe_remote_request()`, y `wp_http_validate_url()` rechaza un host que
+ * resuelve a una IP privada y cualquier puerto que no sea 80, 443 u 8080: cada
+ * entrega fallaba con «A valid URL was not provided», sumaba un fallo y, al quinto,
+ * Woo desactivaba el webhook sin avisar.
+ *
+ * Se autoriza SOLO el host y el puerto exactos de esa URL interna; el resto de
+ * peticiones «seguras» (oEmbed, pingbacks, URLs que pega un editor) sigue igual. La
+ * URL pública no entra: no es una dirección privada y no necesita excepción.
+ * ---------------------------------------------------------------------- */
+
+/**
+ * Host (en minúsculas) y puerto de `HEADLESS_FRONTEND_INTERNAL_URL`, o null si no hay
+ * una URL interna válida.
+ *
+ * @return array{host: string, port: int}|null
+ */
+function hwe_internal_frontend_target(): ?array {
+	if ( ! defined( 'HEADLESS_FRONTEND_INTERNAL_URL' ) ) {
+		return null;
+	}
+	$parts = wp_parse_url( (string) HEADLESS_FRONTEND_INTERNAL_URL );
+	if ( ! is_array( $parts ) || empty( $parts['host'] ) || empty( $parts['scheme'] ) ) {
+		return null;
+	}
+	$scheme = strtolower( (string) $parts['scheme'] );
+	if ( 'http' !== $scheme && 'https' !== $scheme ) {
+		return null;
+	}
+	return array(
+		'host' => strtolower( (string) $parts['host'] ),
+		'port' => isset( $parts['port'] ) ? (int) $parts['port'] : ( 'https' === $scheme ? 443 : 80 ),
+	);
+}
+
+/**
+ * `http_request_host_is_external`: el host del frontend interno cuenta como externo.
+ *
+ * @param bool   $external Lo que decidió WordPress u otro filtro.
+ * @param string $host     Host de la URL que se valida.
+ */
+function hwe_internal_frontend_is_external( $external, $host ): bool {
+	$target = hwe_internal_frontend_target();
+	if ( null !== $target && strtolower( (string) $host ) === $target['host'] ) {
+		return true;
+	}
+	return (bool) $external;
+}
+add_filter( 'http_request_host_is_external', 'hwe_internal_frontend_is_external', 10, 2 );
+
+/**
+ * `http_allowed_safe_ports`: añade el puerto del frontend interno, solo para su host.
+ *
+ * @param mixed  $ports Puertos permitidos (80, 443 y 8080 por defecto).
+ * @param string $host  Host de la URL que se valida.
+ * @return mixed
+ */
+function hwe_internal_frontend_safe_ports( $ports, $host ) {
+	$target = hwe_internal_frontend_target();
+	if ( null === $target || ! is_array( $ports ) || strtolower( (string) $host ) !== $target['host'] ) {
+		return $ports;
+	}
+	if ( ! in_array( $target['port'], $ports, true ) ) {
+		$ports[] = $target['port'];
+	}
+	return $ports;
+}
+add_filter( 'http_allowed_safe_ports', 'hwe_internal_frontend_safe_ports', 10, 2 );

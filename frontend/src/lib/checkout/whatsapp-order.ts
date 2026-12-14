@@ -42,6 +42,17 @@ export interface WhatsAppOrderInput {
   locale: string;
   /** URL ABSOLUTA de la ficha de una línea; `null` o ausente = sin enlace. */
   productUrl?: (item: StoreCartItem) => string | null | undefined;
+  /**
+   * Formato de los importes (unidades menores, decimales de la moneda, código e idioma).
+   * Ausente = `formatStoreAmount` («63.000 COP»); una instancia que prefiera otro
+   * formato («$ 63.000») pasa el suyo.
+   */
+  formatAmount?: (
+    amount: string,
+    minorUnit: number,
+    currencyCode: string,
+    locale: string,
+  ) => string;
 }
 
 export interface WhatsAppOrder {
@@ -65,14 +76,16 @@ function itemDetails(item: StoreCartItem): string[] {
 /**
  * El texto del pedido: saludo, una viñeta por línea («• 2 × Producto (detalles):
  * importe», con el enlace a la ficha debajo), el total del carrito y el cierre.
- * Importes en unidades menores con la moneda del carrito (`formatStoreAmount`).
+ * Importes en unidades menores con la moneda del carrito (`formatStoreAmount`, o el
+ * `formatAmount` que pase la instancia).
  * Carrito vacío → `null`.
  */
 export function buildWhatsAppOrderMessage(input: WhatsAppOrderInput): string | null {
   const { cart, config, texts, locale, productUrl } = input;
   const { currency_code, currency_minor_unit } = cart.totals;
+  const format = input.formatAmount ?? formatStoreAmount;
   const money = (amount: string) =>
-    formatStoreAmount(amount, currency_minor_unit, currency_code, locale);
+    format(amount, currency_minor_unit, currency_code, locale);
 
   const lines = formatOrderItemsForMessage(
     cart.items.map((item) => ({

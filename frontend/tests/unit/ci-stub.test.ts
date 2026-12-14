@@ -187,6 +187,16 @@ describe("landing de producto de prueba (GraphQL)", () => {
     expect(
       await operation(base, "query ProductBySlug($slug: ID!) { x }", { slug: "otro" }),
     ).toEqual(unknown);
+    // Y con 500, como WordPress con graphql-protection.php: la Data Cache no la guarda.
+    const res = await fetch(`${base}/graphql`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        query: "query ProductBySlug($slug: ID!) { x }",
+        variables: { slug: "otro" },
+      }),
+    });
+    expect(res.status).toBe(500);
   });
 
   it("resuelve el slug traducido y deja vacío cualquier otro", async () => {

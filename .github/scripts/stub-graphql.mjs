@@ -455,7 +455,11 @@ export function createStubServer(siteConfig) {
           : path === "/wp-json/hwe-banners/v1/banners/carousel"
             ? bannerCarousel(origin)
             : (graphql ?? wooFixture(path) ?? { data: {} });
-      res.writeHead(200, { "content-type": "application/json" });
+      // Como WordPress (graphql-protection.php): una lectura con `errors` responde 500,
+      // para que la Data Cache de Next no la guarde.
+      const status =
+        graphql && Array.isArray(graphql.errors) && graphql.errors.length > 0 ? 500 : 200;
+      res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     });
   });

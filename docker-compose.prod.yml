@@ -148,6 +148,10 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Sitios opcionales (p. ej. el panel en admin.<dominio>): ver caddy/README.md.
       - ./caddy/conf.d:/etc/caddy/conf.d:ro
+      # Puntos de extensión DENTRO del sitio público y del panel (basic auth, rutas):
+      # ver caddy/README.md. Vacíos, no cambian nada.
+      - ./caddy/site.d:/etc/caddy/site.d:ro
+      - ./caddy/admin.d:/etc/caddy/admin.d:ro
       # Certificado comodín emitido fuera de Caddy (tiendas por host): vacío, no se usa.
       - ./caddy/certs:/etc/caddy/certs:ro
       # Los medios los sirve CADDY desde disco, no los workers de Apache (ver el
@@ -395,6 +399,9 @@ services:
       - wordpress_core:/var/www/html
       - ./backend/wp-content:/var/www/html/wp-content
       - ./backend/scripts:/scripts:ro
+      # Como `wordpress`: `wp hwe setup` escribe aquí hwe-backup-config.json (lo lee el
+      # contenedor `backup`). Sin el montaje avisaba de que no podía abrirlo.
+      - ./backups:/var/www/hwe-backups
     entrypoint: ["/bin/sh"]
     command: ["/scripts/setup.sh"]
     # Corre como 33:33 y no usa sudo/su: no necesita ganar privilegios.

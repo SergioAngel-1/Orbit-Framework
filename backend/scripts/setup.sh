@@ -9,8 +9,8 @@
 #    2. Instala WordPress (core) si aún no está instalado.
 #    3. Instala y activa los plugins headless: WPGraphQL, JWT Auth y CORS.
 #    4. Configura permalinks "pretty" (requisito de WPGraphQL).
-#    5. Limpia plugins/themes de ejemplo y deja el sitio listo.
-#    6. Crea webhooks de WooCommerce (pedido creado/actualizado).
+#    5. Limpia plugins/themes (y, en una instalación nueva, el contenido) de ejemplo.
+#    6. Crea los webhooks de WooCommerce que falten (pedidos y catálogo).
 #    7. Genera datos demo más ricos (categorías, productos variables).
 #    8. Configura impuestos y método de envío básico.
 #    9. Aplica la configuración de marca/diseño de la instancia (HWE Control
@@ -44,22 +44,69 @@ WOOCOMMERCE_VERSION="${WOOCOMMERCE_VERSION:-11.3.0}"
 WOOGRAPHQL_WPORG_VERSION="${WOOGRAPHQL_WPORG_VERSION:-1.0.3}"
 REDISCACHE_VERSION="${REDISCACHE_VERSION:-2.8.0}"
 
+# Carpeta de plugins (se puede cambiar por entorno para las pruebas).
+PLUGINS_DIR="${HWE_PLUGINS_DIR:-/var/www/html/wp-content/plugins}"
+
 # Instala un plugin desde un .zip de GitHub SOLO si su SHA-256 coincide con el fijado.
 # Descarga a un directorio temporal propio (WP-CLI reconoce un archivo local por su
 # extensión .zip). Devuelve 0 si lo instaló; distinto de 0 si no, sin instalar NADA.
+#
+# El primer argumento es el SLUG, y el plugin queda SIEMPRE en `plugins/<slug>/`: el zip
+# verificado se reempaqueta con esa carpeta (lib/repack-plugin-zip.php). Sin eso, los zips
+# con los ficheros en la raíz acababan en una carpeta con el nombre temporal de la descarga
+# (`jwt-AbC123`), distinta en cada servidor, y al restaurar una copia en otro servidor
+# `active_plugins` apuntaba a carpetas inexistentes (catálogo en 500). Las copias del mismo
+# plugin en otra carpeta (instalaciones anteriores) se desactivan antes (dos copias activas
+# darían un error fatal por clases repetidas) y se borran si la nueva se instala; si no, se
+# reactivan.
 install_github_zip_verified() {
 	_gh_name="$1"
 	_gh_url="$2"
 	_gh_sha="$3"
 	_gh_dir="$(mktemp -d)"
+	_gh_download="$_gh_dir/download.zip"
 	_gh_zip="$_gh_dir/$_gh_name.zip"
 	_gh_rc=1
-	if hwe_download_verified "$_gh_url" "$_gh_sha" "$_gh_zip"; then
-		$WP plugin install "$_gh_zip" --activate --force && _gh_rc=0 || _gh_rc=$?
+	if hwe_download_verified "$_gh_url" "$_gh_sha" "$_gh_download"; then
+		if _gh_main="$(php "$HERE/lib/repack-plugin-zip.php" "$_gh_download" "$_gh_name" "$_gh_zip")"; then
+			_gh_strays="$(stray_plugin_copies "$_gh_name" "$_gh_main")"
+			for _gh_stray in $_gh_strays; do
+				$WP plugin deactivate "$_gh_stray" >/dev/null 2>&1 || true
+			done
+			if $WP plugin install "$_gh_zip" --activate --force; then
+				_gh_rc=0
+				for _gh_stray in $_gh_strays; do
+					echo "    (retirada la copia anterior de ${_gh_name} en plugins/${_gh_stray}/)"
+					$WP plugin delete "$_gh_stray" >/dev/null 2>&1 || rm -rf "${PLUGINS_DIR:?}/$_gh_stray"
+				done
+			else
+				_gh_rc=$?
+				# La instalación nueva falló: la copia anterior vuelve a quedar activa.
+				for _gh_stray in $_gh_strays; do
+					$WP plugin activate "$_gh_stray" >/dev/null 2>&1 || true
+				done
+			fi
+		else
+			echo "    ✗ ${_gh_name}: el zip verificado no tiene la forma de un plugin; no se instala." >&2
+		fi
 	fi
-	rm -f "$_gh_zip"
+	rm -f "$_gh_download" "$_gh_zip"
 	rmdir "$_gh_dir" 2>/dev/null || true
 	return "$_gh_rc"
+}
+
+# Carpetas (una por línea) con una copia del plugin que NO es la de su slug: las de
+# instalaciones anteriores con sufijo aleatorio. Se reconocen por el fichero principal.
+stray_plugin_copies() {
+	_rs_slug="$1"
+	_rs_main="$2"
+	for _rs_file in "$PLUGINS_DIR"/*/"$_rs_main"; do
+		[ -f "$_rs_file" ] || continue
+		_rs_dir="$(basename "$(dirname "$_rs_file")")"
+		[ "$_rs_dir" = "$_rs_slug" ] && continue
+		case "$_rs_dir" in *[!A-Za-z0-9._-]*) continue ;; esac
+		printf '%s\n' "$_rs_dir"
+	done
 }
 
 # Instala un plugin de wp.org fijando la versión; si esa versión no existe,
@@ -88,6 +135,27 @@ until $WP db check >/dev/null 2>&1; do
 done
 
 # ----------------------------------------------------------------------------
+# 0b) `uploads/` tiene que admitir escritura de www-data
+#     En producción `backend/wp-content` es un bind mount del host: con la carpeta del
+#     usuario que clonó, www-data no puede crear `uploads/AAAA/MM` y NINGUNA subida de
+#     imágenes funciona. Este script corre como www-data (33:33), igual que WordPress, así
+#     que lo prueba de verdad. Fuera del contenedor (sin wp-content) no se comprueba.
+# ----------------------------------------------------------------------------
+UPLOADS_DIR="${HWE_UPLOADS_DIR:-/var/www/html/wp-content/uploads}"
+if [ -d "$(dirname "$UPLOADS_DIR")" ]; then
+	mkdir -p "$UPLOADS_DIR" 2>/dev/null || true
+	_probe="$UPLOADS_DIR/.hwe-write-probe.$$"
+	if ! ( : > "$_probe" ) 2>/dev/null; then
+		echo "ERROR: WordPress (www-data, uid 33) no puede escribir en ${UPLOADS_DIR}:" >&2
+		echo "       ninguna subida de imágenes funcionaría. En el host, desde la raíz del proyecto:" >&2
+		echo "         sudo mkdir -p backend/wp-content/uploads && sudo chown -R 33:33 backend/wp-content/uploads" >&2
+		echo "       y vuelve a ejecutar este script." >&2
+		exit 1
+	fi
+	rm -f "$_probe"
+fi
+
+# ----------------------------------------------------------------------------
 # 1) Instalar el core de WordPress (idempotente)
 # ----------------------------------------------------------------------------
 if $WP core is-installed >/dev/null 2>&1; then
@@ -111,6 +179,12 @@ else
 		--admin_password="${WP_ADMIN_PASSWORD}" \
 		--admin_email="${WP_ADMIN_EMAIL:-admin@example.com}" \
 		--skip-email
+	# Contenido de ejemplo del core: «Hola, mundo» (entrada 1) y la «Página de ejemplo»
+	# (página 2). Publicados, el blog los mostraba y el sitemap anunciaba la entrada. Solo
+	# en una instalación NUEVA (en una tabla vacía son siempre los ids 1 y 2): re-ejecutar
+	# el script sobre un sitio con contenido no borra nada.
+	echo "==> Borrando el contenido de ejemplo de WordPress..."
+	$WP post delete 1 2 --force 2>/dev/null || echo "    (aviso) no se pudo borrar el contenido de ejemplo (entrada 1 y página 2)."
 fi
 
 # ----------------------------------------------------------------------------
@@ -146,7 +220,7 @@ echo "==> Instalando WPGraphQL JWT Authentication v0.7.2 (desde GitHub)..."
 JWT_URL="https://github.com/wp-graphql/wp-graphql-jwt-authentication/releases/download/v0.7.2/wp-graphql-jwt-authentication.zip"
 # IMPRESCINDIBLE (toda la autenticación): sin la descarga verificada se ABORTA, no se
 # instala nada sin verificar.
-install_github_zip_verified jwt "$JWT_URL" "$JWT_AUTH_SHA256" || {
+install_github_zip_verified wp-graphql-jwt-authentication "$JWT_URL" "$JWT_AUTH_SHA256" || {
 	echo "ERROR: no se pudo instalar WPGraphQL JWT Authentication con checksum verificado." >&2
 	echo "       Sin él no hay autenticación. Revisa el hash (JWT_AUTH_SHA256) y la red." >&2
 	exit 1
@@ -226,7 +300,7 @@ if ! $WP menu list --fields=slug --format=csv 2>/dev/null | grep -q "^principal$
 fi
 
 # ----------------------------------------------------------------------------
-# 6) Webhooks de WooCommerce (pedido creado/actualizado)
+# 6) Webhooks de WooCommerce (pedidos y catálogo; idempotente)
 #     Se crean apuntando al BFF para futuras integraciones (notificaciones,
 #     sincronización de inventario, etc.).
 # ----------------------------------------------------------------------------
@@ -237,35 +311,40 @@ if [ -n "${WC_WEBHOOK_SECRET:-}" ]; then
 	# solo sirve como respaldo (la misma precedencia que HWE\ControlCenter\FrontendUrl::internal()).
 	FRONTEND_URL="${HEADLESS_FRONTEND_INTERNAL_URL:-${HEADLESS_FRONTEND_URL:-http://frontend:3000}}"
 
-	# Webhook: pedido creado
-	$WP wc webhook create \
-		--user="${WP_ADMIN_USER:-admin}" \
-		--name="Pedido creado → BFF" \
-		--topic="order.created" \
-		--delivery_url="${FRONTEND_URL}/api/webhooks/woocommerce/order-created" \
-		--secret="${WC_WEBHOOK_SECRET}" \
-		--status="active" \
-		--porcelain 2>/dev/null || echo "    (aviso) no se pudo crear webhook order.created."
+	# Volver a ejecutar setup.sh no duplica webhooks: se omite el que ya existe con el
+	# mismo tema y destino (si no, cada entrega llegaría dos veces).
+	EXISTING_WEBHOOKS="$($WP wc webhook list --user="${WP_ADMIN_USER:-admin}" \
+		--fields=topic,delivery_url --format=csv 2>/dev/null || true)"
+	webhook_exists() {
+		printf '%s\n' "$EXISTING_WEBHOOKS" | grep -Fqx "$1,$2"
+	}
+	# create_webhook <nombre> <tema> <url>
+	create_webhook() {
+		if webhook_exists "$2" "$3"; then
+			echo "    Webhook $2 → $3 ya existe; se omite."
+			return 0
+		fi
+		$WP wc webhook create \
+			--user="${WP_ADMIN_USER:-admin}" \
+			--name="$1" \
+			--topic="$2" \
+			--delivery_url="$3" \
+			--secret="${WC_WEBHOOK_SECRET}" \
+			--status="active" \
+			--porcelain 2>/dev/null || echo "    (aviso) no se pudo crear webhook $2."
+	}
 
-	# Webhook: pedido actualizado
-	$WP wc webhook create \
-		--user="${WP_ADMIN_USER:-admin}" \
-		--name="Pedido actualizado → BFF" \
-		--topic="order.updated" \
-		--delivery_url="${FRONTEND_URL}/api/webhooks/woocommerce/order-updated" \
-		--secret="${WC_WEBHOOK_SECRET}" \
-		--status="active" \
-		--porcelain 2>/dev/null || echo "    (aviso) no se pudo crear webhook order.updated."
+	create_webhook "Pedido creado → BFF" "order.created" \
+		"${FRONTEND_URL}/api/webhooks/woocommerce/order-created"
+	create_webhook "Pedido actualizado → BFF" "order.updated" \
+		"${FRONTEND_URL}/api/webhooks/woocommerce/order-updated"
 
-	# Webhook: catálogo revalidado (el existente para revalidateTag)
-	$WP wc webhook create \
-		--user="${WP_ADMIN_USER:-admin}" \
-		--name="Revalidar catálogo → BFF" \
-		--topic="product.updated" \
-		--delivery_url="${FRONTEND_URL}/api/revalidate" \
-		--secret="${WC_WEBHOOK_SECRET}" \
-		--status="active" \
-		--porcelain 2>/dev/null || echo "    (aviso) no se pudo crear webhook product.updated."
+	# Webhooks del catálogo (revalidateTag "products"): alta, edición y baja. Sin `created`
+	# y `deleted`, un producto nuevo o borrado no se reflejaba hasta la siguiente edición.
+	for _topic in created updated deleted; do
+		create_webhook "Revalidar catálogo (product.${_topic}) → BFF" "product.${_topic}" \
+			"${FRONTEND_URL}/api/revalidate"
+	done
 else
 	echo "==> WC_WEBHOOK_SECRET no definido. Omitiendo creación de webhooks."
 	echo "    (Los webhooks pueden crearse manualmente desde WooCommerce > Ajustes > Webhooks)"

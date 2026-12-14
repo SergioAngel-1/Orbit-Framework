@@ -51,9 +51,18 @@
     header >Referrer-Policy "strict-origin-when-cross-origin"
     # No anunciar el stack: Apache manda `Server: Apache/2.4.x (Debian)` y
     # `X-Powered-By: PHP/8.4.x` en todo lo que proxyamos. Es fingerprinting gratis
-    # (y una pista para atacar la versión exacta). `>-` borra después del proxy.
-    header >-Server
-    header >-X-Powered-By
+    # (y una pista para atacar la versión exacta). `header -Campo` borra, y Caddy lo
+    # difiere solo hasta después del proxy. NO uses `>-Campo`: en Caddy 2.11 crea una
+    # cabecera vacía llamada `-Campo` y deja pasar la original.
+    header -Server
+    header -X-Powered-By
+
+    # ── Punto de extensión de la instancia ───────────────────────────────────
+    # Cada `*.caddy` de `caddy/site.d/` (montada en /etc/caddy/site.d) se importa DENTRO
+    # de este sitio: basic auth en un entorno de pruebas, retirar o añadir rutas, sin
+    # copiar ni editar este fichero (un segundo bloque con el mismo host chocaría). Sin
+    # archivos no cambia nada. Ejemplo: caddy/site.d/basic-auth.caddy.example.
+    import /etc/caddy/site.d/*.caddy
 
     # ── Límite de cuerpo ─────────────────────────────────────────────────────
     # Los medios necesitan 128 MB (uploads.ini); 130 MB deja margen. Sin tope, el
@@ -128,6 +137,41 @@
     }
     handle /wp-cron.php {
         reverse_proxy wordpress:80
+    }
+
+    # Estáticos del núcleo de WordPress (`/wp-includes/*`) para el panel servido en ESTE
+    # host (sin `ADMIN_DOMAIN`). No tenían `handle` y caían en Next (404): los scripts del
+    # editor de bloques y los estilos que WordPress no concatena no cargaban. Los sirve
+    # Caddy desde el volumen del core (como los assets de `/wp-content/*`), con la misma
+    # lista blanca. El único `.php` que el panel pide aquí es el TinyMCE concatenado del
+    # editor clásico; el resto de `.php` responde 404 (nunca se ejecuta por URL).
+    # Con `ADMIN_DOMAIN` el panel carga los suyos de su host y aquí cae en Next (que
+    # responde según el registro de la instancia).
+    @wp_includes {
+        expression `"{$ADMIN_DOMAIN:}" == ""`
+        path /wp-includes/*
+    }
+    handle @wp_includes {
+        route {
+            @wp_includes_tinymce path /wp-includes/js/tinymce/wp-tinymce.php
+            handle @wp_includes_tinymce {
+                header >X-Frame-Options "SAMEORIGIN"
+                reverse_proxy wordpress:80
+            }
+            @wp_includes_asset {
+                path *.css *.js *.mjs *.map *.png *.jpg *.jpeg *.gif *.webp *.avif *.svg *.ico *.woff *.woff2 *.ttf *.otf *.eot
+                not path_regexp wp_includes_dotfile /\.
+            }
+            handle @wp_includes_asset {
+                root * /var/www/html
+                file_server
+                header >Cache-Control "public, max-age=3600, must-revalidate"
+                header >X-Frame-Options "SAMEORIGIN"
+            }
+            handle {
+                respond "Not Found" 404
+            }
+        }
     }
 
     # API REST de WordPress: la usa el panel /wp-admin (editor de bloques, etc.).

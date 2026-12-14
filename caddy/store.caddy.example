@@ -27,8 +27,8 @@ norte.mi-dominio.com {
     header >Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
     header >X-Content-Type-Options "nosniff"
     header >Referrer-Policy "strict-origin-when-cross-origin"
-    header >-Server
-    header >-X-Powered-By
+    header -Server
+    header -X-Powered-By
 
     # WordPress no se publica en un host de tienda.
     @wordpress {

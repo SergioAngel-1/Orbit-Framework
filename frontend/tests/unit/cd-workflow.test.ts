@@ -137,3 +137,27 @@ describe("validate-image-tag.sh: la etiqueta es dato", () => {
     expect(validate(payload).status).not.toBe(0);
   });
 });
+
+// ============================================================================
+//  Calentar la caché: las rutas clave de la instancia llegan a `warm-cache.sh`.
+//
+//  `appleboy/ssh-action` solo reenvía al host las variables de `envs`: sin ella,
+//  `WARM_ROUTES` (variable del repo) nunca llegaba y el script calentaba las rutas
+//  del starter, que en una instancia sin ellas daban 404.
+// ============================================================================
+
+describe("CD: WARM_ROUTES llega al calentado", () => {
+  const warmStep = CD.slice(
+    CD.indexOf("- name: Calentar la caché ISR (servidor)"),
+    CD.indexOf("- name: Smoke check"),
+  );
+
+  it("entra por env: desde la variable del repo y viaja por envs", () => {
+    expect(warmStep).toMatch(/env:\s*\n\s*WARM_ROUTES: \$\{\{ vars\.WARM_ROUTES \}\}/);
+    expect(warmStep).toMatch(/envs: WARM_ROUTES/);
+  });
+
+  it("no se interpola dentro del script", () => {
+    expect(warmStep).not.toMatch(/script:[\s\S]*\$\{\{ vars\.WARM_ROUTES/);
+  });
+});

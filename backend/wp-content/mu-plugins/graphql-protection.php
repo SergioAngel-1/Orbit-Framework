@@ -133,3 +133,65 @@ function hwe_graphql_log_rejected( $result ) {
 	return $result;
 }
 add_filter( 'graphql_request_results', 'hwe_graphql_log_rejected' );
+
+/* ---------------------------------------------------------------------------
+ * 6) UNA LECTURA CON `errors` NO RESPONDE 200
+ *
+ *    WPGraphQL contesta 200 aunque la respuesta traiga `errors`. La Data Cache de
+ *    Next guarda TODA respuesta 200 de un `fetch` con caché, así que un error de
+ *    esquema (p. ej. «Cannot query field "productCategories"» con WooGraphQL apagado
+ *    tras restaurar en un servidor nuevo) se quedaba guardado: arreglado WordPress,
+ *    las páginas seguían en 500 hasta revalidar los tags a mano. El BFF trata
+ *    cualquier `errors` como fallo (`lib/graphql-client.ts`), así que esa respuesta
+ *    no le sirve a nadie en caché. Con 500 Next no la guarda, y el cliente sigue
+ *    leyendo los `errors` del cuerpo (tipo «graphql», sin reintentos).
+ *
+ *    Las mutaciones no se tocan: Next no las cachea y sus `errors` son respuestas de
+ *    negocio (contraseña incorrecta…). Un código ya distinto de 200 tampoco.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * ¿La respuesta (array, `ExecutionResult` o lote de ellas) trae algún error?
+ *
+ * @param mixed $response Respuesta de WPGraphQL.
+ */
+function hwe_graphql_response_has_errors( $response ): bool {
+	if ( $response instanceof \GraphQL\Executor\ExecutionResult ) {
+		return ! empty( $response->errors );
+	}
+	if ( ! is_array( $response ) ) {
+		return false;
+	}
+	if ( ! empty( $response['errors'] ) ) {
+		return true;
+	}
+	// Lote: una lista de respuestas.
+	if ( array_is_list( $response ) ) {
+		foreach ( $response as $item ) {
+			if ( hwe_graphql_response_has_errors( $item ) ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/**
+ * `graphql_response_status_code`: 500 para una lectura con `errors`.
+ *
+ * @param mixed $status   Código que iba a enviar WPGraphQL.
+ * @param mixed $_unused  Parámetro obsoleto de WPGraphQL (es la misma respuesta).
+ * @param mixed $response Respuesta de la petición.
+ * @param mixed $query    Documento GraphQL (texto; vacío en un lote).
+ * @return mixed
+ */
+function hwe_graphql_error_status( $status, $_unused = null, $response = null, $query = '' ) {
+	if ( 200 !== (int) $status ) {
+		return $status;
+	}
+	if ( is_string( $query ) && preg_match( '/^\s*mutation\b/i', $query ) ) {
+		return $status;
+	}
+	return hwe_graphql_response_has_errors( $response ) ? 500 : $status;
+}
+add_filter( 'graphql_response_status_code', 'hwe_graphql_error_status', 10, 4 );

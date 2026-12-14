@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { verifyHmacSignature, verifyWooWebhook } from "./webhook";
+import { isWooWebhookPing, verifyHmacSignature, verifyWooWebhook } from "./webhook";
 
 // ============================================================================
 //  Verificación de firmas HMAC-SHA256 de webhooks.
@@ -88,5 +88,42 @@ describe("verifyWooWebhook", () => {
     expect(verifyWooWebhook(BODY, null)).toBe(false);
     delete process.env.WC_WEBHOOK_SECRET;
     expect(verifyWooWebhook(BODY, sign(BODY, SECRET, "base64"))).toBe(false);
+  });
+});
+
+// ============================================================================
+//  Ping de WooCommerce (`WC_Webhook::deliver_ping()`): sin firma, cuerpo
+//  `webhook_id=<id>`. Woo lo repite tras CADA entrega mientras no reciba un 200
+//  (`pending_delivery`), así que el BFF lo reconoce y lo acepta sin efectos.
+// ============================================================================
+
+describe("isWooWebhookPing", () => {
+  const ping = (body: string, headers: Record<string, string> = {}) =>
+    new Headers({
+      "user-agent": "WooCommerce/10.4.0 Hookshot (WordPress/7.0)",
+      ...headers,
+    });
+
+  it("reconoce el ping: sin firma y con cuerpo webhook_id=<número>", () => {
+    expect(isWooWebhookPing("webhook_id=12", ping("webhook_id=12"))).toBe(true);
+  });
+
+  it.each([
+    [
+      "con firma (es una entrega, se verifica)",
+      "webhook_id=12",
+      { "x-wc-webhook-signature": "x" },
+    ],
+    [
+      "con tema (es una entrega)",
+      "webhook_id=12",
+      { "x-wc-webhook-topic": "product.updated" },
+    ],
+    ["cuerpo JSON", '{"webhook_id":12}', {}],
+    ["id no numérico", "webhook_id=abc", {}],
+    ["algo más en el cuerpo", "webhook_id=12&tag=products", {}],
+    ["cuerpo vacío", "", {}],
+  ])("no es ping: %s", (_caso, body, headers) => {
+    expect(isWooWebhookPing(body, ping(body, headers))).toBe(false);
   });
 });

@@ -141,6 +141,7 @@ final class VerifySecurityTest extends ShellScriptTestCase
         yield 'CSP que vuelve a permitir qrserver' => ['qr', 'qrserver'];
         yield 'X-Powered-By expuesto' => ['powered', 'X-Powered-By'];
         yield 'WordPress sin cabeceras de seguridad' => ['wp-headers', 'WordPress'];
+        yield 'Caddy deja pasar Server de Apache (y `>-Server` vacía)' => ['wp-server', 'Server'];
         yield 'registro nativo abierto' => ['register', 'Registro nativo'];
     }
 

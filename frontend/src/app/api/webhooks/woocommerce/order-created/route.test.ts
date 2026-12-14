@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_WEBHOOK_BODY_BYTES } from "@/lib/api/body";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { dispatchOrderEffects } from "@/lib/woocommerce/order-events";
 import { POST } from "./route";
 
 // ============================================================================
@@ -130,5 +131,18 @@ describe("tope de cuerpo del webhook de pedidos", () => {
     );
 
     expect(res.status).toBe(401);
+  });
+});
+
+describe("ping de WooCommerce", () => {
+  it("sin firma y con webhook_id=N responde 200 sin despachar nada", async () => {
+    // Si no recibe 200, Woo lo repite al guardar el webhook tras cada entrega.
+    const res = await POST(
+      request("webhook_id=3", { "content-type": "application/x-www-form-urlencoded" }),
+    );
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ ping: true });
+    expect(dispatchOrderEffects).not.toHaveBeenCalled();
   });
 });

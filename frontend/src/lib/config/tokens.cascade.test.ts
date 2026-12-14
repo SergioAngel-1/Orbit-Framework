@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS } from "./defaults";
 import { resolveDesignTokens, themeTokensCss } from "./tokens";
 import type { ColorScheme, SiteConfig } from "./types";
+import { IS_INSTANCE_REPO } from "../../../tests/helpers/instance-mode";
 
 // ============================================================================
 //  La cascada: la hoja global seguida de lo que emite `ThemeTokens`.
@@ -168,12 +169,12 @@ describe("cascada de la hoja global + ThemeTokens", () => {
   });
 });
 
-// La hoja del starter. Se omite en una instancia (`HWE_INSTANCE=true`, el mismo interruptor
+// La hoja del starter. Se omite en una instancia (`helpers/instance-mode.ts`, el mismo interruptor
 // que el resto del CI) o si su `globals.css` no declara un tema oscuro por clase. Los
 // colores se leen de la propia hoja: cambiarlos no rompe el contrato.
 const DARK_VARIABLES = ["--background", "--foreground", "--color-surface"];
 const STARTER_DARK_THEME =
-  process.env.HWE_INSTANCE !== "true" &&
+  !IS_INSTANCE_REPO &&
   computed("--background", GLOBALS, "dark") !== computed("--background", GLOBALS, "");
 
 describe.skipIf(!STARTER_DARK_THEME)("cascada de globals.css + ThemeTokens", () => {

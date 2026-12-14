@@ -1,0 +1,18 @@
+# ─── Basic auth para un entorno de pruebas (opcional) ─────────────────────────
+#
+# Cópialo a `caddy/site.d/basic-auth.caddy` (o a `caddy/admin.d/` para el panel) y
+# define en `.env.prod`:
+#   BASIC_AUTH_USER=equipo
+#   BASIC_AUTH_HASH=<hash bcrypt>   # docker run --rm caddy:2.11-alpine caddy hash-password --plaintext '<clave>'
+# El hash lleva `$`: en `.env.prod` escríbelo entre comillas simples.
+# Después: `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d caddy`.
+#
+# `/api/*` queda FUERA a propósito: los webhooks de las pasarelas de pago llegan por el
+# dominio público y no saben de basic auth, y el CD comprueba `/api/health`. El BFF ya
+# protege sus rutas (Origin, CSRF, firmas). `/.well-known/*` también, para los retos ACME.
+@hwe_basic_auth {
+    not path /api/* /.well-known/*
+}
+basic_auth @hwe_basic_auth {
+    {$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+}

@@ -119,6 +119,49 @@ SH);
         $this->assertStringContainsString('--admin_password=una-clave-larga-y-unica', $result['calls']);
     }
 
+    /**
+     * Una instalación nueva no deja publicado el contenido de ejemplo de WordPress: «Hola,
+     * mundo» salía en el blog y el sitemap lo anunciaba (y la «Página de ejemplo»).
+     */
+    public function testAFreshInstallDeletesTheSampleContent(): void
+    {
+        $result = $this->runSetup(['WP_ADMIN_PASSWORD' => 'una-clave-larga-y-unica']);
+
+        $this->assertSame(99, $result['code']);
+        $this->assertMatchesRegularExpression('/^--path=\S+ --allow-root post delete 1 2 --force$/m', $result['calls']);
+        $this->assertLessThan(
+            strpos($result['calls'], 'post delete'),
+            strpos($result['calls'], 'core install'),
+            'Solo tras instalar el core.'
+        );
+    }
+
+    /**
+     * `uploads/` sin permiso de escritura para www-data (bind mount del usuario que clonó):
+     * ninguna subida de imágenes funcionaba. `setup.sh` corre como www-data (33:33), así que
+     * lo comprueba de verdad y aborta con el arreglo, antes de instalar nada.
+     */
+    public function testAnUnwritableUploadsDirAbortsWithTheFix(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('Como root el permiso de escritura no se puede negar.');
+        }
+        $uploads = $this->dir . '/uploads';
+        mkdir($uploads, 0555);
+
+        try {
+            $result = $this->runSetup(['WP_ADMIN_PASSWORD' => 'x', 'HWE_UPLOADS_DIR' => $uploads]);
+        } finally {
+            chmod($uploads, 0755);
+            @rmdir($uploads);
+        }
+
+        $this->assertSame(1, $result['code']);
+        $this->assertStringContainsString('uploads', $result['stderr']);
+        $this->assertStringContainsString('chown -R 33:33 backend/wp-content/uploads', $result['stderr']);
+        $this->assertStringNotContainsString('core install', $result['calls']);
+    }
+
     public function testAnAlreadyInstalledSiteDoesNotNeedThePassword(): void
     {
         // Re-ejecutar el script sobre un WordPress ya instalado no crea ningún admin: la
@@ -138,5 +181,6 @@ SH);
 
         $this->assertSame(99, $result['code']);
         $this->assertStringNotContainsString('core install', $result['calls']);
+        $this->assertStringNotContainsString('post delete', $result['calls'], 'Re-ejecutar no borra contenido de nadie.');
     }
 }

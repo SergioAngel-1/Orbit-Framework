@@ -175,8 +175,9 @@ describe("Caddyfile: endurecimiento de la cara pública", () => {
   const global = code.slice(0, code.indexOf("{$PUBLIC_DOMAIN"));
 
   it("deja de anunciar el stack (Server y X-Powered-By del upstream)", () => {
-    expect(siteLevel).toContain("header >-Server");
-    expect(siteLevel).toContain("header >-X-Powered-By");
+    // `header -Campo` borra y Caddy lo difiere solo (se aplica tras el proxy).
+    expect(siteLevel).toContain("header -Server");
+    expect(siteLevel).toContain("header -X-Powered-By");
   });
 
   it("acota el cuerpo de la petición (los medios necesitan 128 MB)", () => {
@@ -683,5 +684,113 @@ describe("Caddyfile: medios restringidos de las tiendas", () => {
     expect(restricted).toBeGreaterThan(-1);
     expect(restricted).toBeLessThan(uploads);
     expect(block).toMatch(/handle @uploads_restricted \{\s*respond "Not Found" 404/);
+  });
+});
+
+// ============================================================================
+//  Borrado de cabeceras del upstream: `header -Campo`, nunca `header >-Campo`.
+//
+//  En Caddy 2.11 `>-Server` NO borra: el parser toma `-Server` como el nombre de
+//  una cabecera nueva y vacía (`set: {"-Server": [""]}`), así que salían
+//  `-Server:` y `-X-Powered-By:` vacías y `Server: Apache` seguía saliendo
+//  (comprobado con caddy:2.11-alpine). `header -Server` sí borra y Caddy activa
+//  el diferido solo cuando hay un borrado.
+// ============================================================================
+
+describe.each([
+  ["Caddyfile", caddyfile],
+  ["caddy/admin.caddy.example", adminCaddy],
+  ["caddy/store.caddy.example", exampleCode("store.caddy.example")],
+  ["caddy/store-closed.caddy.example", exampleCode("store-closed.caddy.example")],
+] as const)("%s: borra Server y X-Powered-By", (_name, source) => {
+  const body = withoutComments(source);
+
+  it("usa `header -Campo` (el borrado real)", () => {
+    expect(body).toMatch(/^\s*header -Server$/m);
+    expect(body).toMatch(/^\s*header -X-Powered-By$/m);
+  });
+
+  it("no usa `header >-Campo` (en Caddy 2.11 crea una cabecera vacía)", () => {
+    expect(body).not.toMatch(/header\s+>-/);
+  });
+});
+
+// ============================================================================
+//  Punto de extensión de la instancia DENTRO del sitio público y del panel.
+//
+//  `caddy/conf.d/*.caddy` se importa a nivel superior: sirve para sitios NUEVOS, no
+//  para tocar el público (un segundo bloque con el mismo host choca). Sin un import
+//  dentro del sitio, una instancia tenía que copiar el Caddyfile entero para poner
+//  basic auth en pruebas o retirar una ruta.
+// ============================================================================
+
+describe("Caddyfile y caddy/admin.caddy.example: import de la instancia dentro del sitio", () => {
+  it("el sitio público importa caddy/site.d (montada en /etc/caddy/site.d)", () => {
+    const site = code.slice(code.indexOf("{$PUBLIC_DOMAIN:localhost} {"));
+    expect(site.slice(0, site.indexOf("\n}\n"))).toContain(
+      "import /etc/caddy/site.d/*.caddy",
+    );
+  });
+
+  it("el host del panel importa caddy/admin.d", () => {
+    expect(withoutComments(adminCaddy)).toContain("import /etc/caddy/admin.d/*.caddy");
+  });
+
+  it("el compose de producción monta las dos carpetas en solo lectura", () => {
+    const prod = readFileSync(
+      fileURLToPath(new URL("../../../docker-compose.prod.yml", import.meta.url)),
+      "utf8",
+    );
+    expect(prod).toContain("- ./caddy/site.d:/etc/caddy/site.d:ro");
+    expect(prod).toContain("- ./caddy/admin.d:/etc/caddy/admin.d:ro");
+  });
+
+  it("el ejemplo de basic auth deja fuera /api/* (webhooks de pasarela y health)", () => {
+    const example = readFileSync(
+      fileURLToPath(
+        new URL("../../../caddy/site.d/basic-auth.caddy.example", import.meta.url),
+      ),
+      "utf8",
+    );
+    expect(withoutComments(example)).toMatch(/not path \/api\/\*/);
+    expect(withoutComments(example)).toContain("basic_auth @hwe_basic_auth");
+  });
+});
+
+// ============================================================================
+//  `/wp-includes/*` con el panel en el dominio público (sin ADMIN_DOMAIN).
+//
+//  No tenía `handle` y caía en Next (404): los scripts del editor de bloques que
+//  WordPress no concatena no cargaban. Con ADMIN_DOMAIN, el panel los pide a su host y
+//  aquí siguen cayendo en Next.
+// ============================================================================
+
+describe("Caddyfile: /wp-includes/* sin ADMIN_DOMAIN", () => {
+  const start = code.indexOf("@wp_includes {");
+  const matcher = code.slice(start, code.indexOf("\n    }", start));
+  const block = code.slice(
+    code.indexOf("handle @wp_includes {"),
+    code.indexOf("\n    }\n", code.indexOf("handle @wp_includes {")),
+  );
+
+  it("solo aplica sin ADMIN_DOMAIN", () => {
+    expect(start).toBeGreaterThan(-1);
+    expect(matcher).toContain('expression `"{$ADMIN_DOMAIN:}" == ""`');
+    expect(matcher).toContain("path /wp-includes/*");
+  });
+
+  it("sirve assets desde el volumen del core y nunca ejecuta otro .php", () => {
+    expect(block).toContain("root * /var/www/html");
+    expect(block).toContain("file_server");
+    expect(block).toMatch(/@wp_includes_asset \{\s*path \*\.css \*\.js/);
+    expect(block).not.toMatch(/path [^\n]*\*\.php/);
+    expect(block).toMatch(/handle \{\s*respond "Not Found" 404/);
+  });
+
+  it("el TinyMCE concatenado del editor clásico es el único .php que llega a WordPress", () => {
+    expect(block).toContain(
+      "@wp_includes_tinymce path /wp-includes/js/tinymce/wp-tinymce.php",
+    );
+    expect(block.match(/reverse_proxy wordpress:80/g)).toHaveLength(1);
   });
 });

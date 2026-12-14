@@ -1,7 +1,7 @@
 import { routing } from "@/i18n/routing";
 import { localizedPath } from "@/lib/seo/urls";
 import { getSiteConfig, isFallbackSiteConfig } from "@/lib/config";
-import { indexingBlockedByEnv } from "@/lib/seo/indexing";
+import { indexingBlockedByEnv, indexingBlockedByPanel } from "@/lib/seo/indexing";
 import { logger } from "@/lib/observability/logger";
 import type { DotRouteHost } from "@/lib/hosts/dot-routes";
 import { scopeOrigin } from "@/lib/hosts/base-url";
@@ -137,7 +137,7 @@ export async function robotsResponse(
   if (indexingBlockedByEnv()) {
     const lines: string[] = [];
     for (const agent of LINK_PREVIEW_AGENTS) lines.push(`User-agent: ${agent}`);
-    lines.push("Allow: /", "Allow: /api/og", "Allow: /api/icon");
+    lines.push("Allow: /", "Allow: /api/og", "Allow: /api/icon", "Allow: /api/media");
     for (const path of localizedDisallow()) lines.push(`Disallow: ${path}`);
     lines.push("", "User-agent: *", "Disallow: /", "");
     return text(lines.join("\n"), { cacheable: false });
@@ -147,7 +147,8 @@ export async function robotsResponse(
   // Sin la guarda de entorno, un sitio en producción con «Indexación: noindex» en el
   // Control Center casi siempre es una copia de staging que se trajo su ajuste. No se
   // cambia nada (puede ser intencionado), pero no puede pasar en silencio.
-  if (config.seo.robots === "noindex,nofollow" && !isFallbackSiteConfig(config)) {
+  const panelNoindex = indexingBlockedByPanel(config) && !isFallbackSiteConfig(config);
+  if (panelNoindex) {
     logger.warn(
       { event: "seo.site_noindex" },
       "El sitio está en noindex por el Control Center (SEO → Indexación) sin HWE_NOINDEX",
@@ -158,9 +159,10 @@ export async function robotsResponse(
 
   // Grupo principal.
   lines.push("User-agent: *", "Allow: /");
-  // `/api/` está vetado, pero las tarjetas sociales y los iconos viven ahí y
-  // los rastreadores de las redes (y de las pestañas) tienen que poder leerlos.
-  lines.push("Allow: /api/og", "Allow: /api/icon");
+  // `/api/` está vetado, pero las tarjetas sociales, los iconos y las imágenes del CMS
+  // (`/api/media/*`, la URL que llevan el JSON-LD y `og:image`) viven ahí y los
+  // rastreadores tienen que poder leerlos.
+  lines.push("Allow: /api/og", "Allow: /api/icon", "Allow: /api/media");
   for (const path of localizedDisallow()) lines.push(`Disallow: ${path}`);
 
   // Content-Signal (borrador IETF): declara las preferencias de uso por IA.
@@ -186,7 +188,11 @@ export async function robotsResponse(
   // mejor que fallar. `no-store` evita que CDN/navegador fijen la versión
   // recortada.
   const degraded = isFallbackSiteConfig(config);
-  if (degraded) {
+  // Con «Indexación: noindex» en el panel tampoco se anuncia el sitemap (sale vacío),
+  // pero rastrear sigue permitido: un buscador solo retira una URL ya indexada si puede
+  // leer su `noindex`, y con `Disallow: /` la conservaría sin contenido. Sin caché, para
+  // que al volver a indexar no quede servida la versión sin `Sitemap:`.
+  if (degraded || panelNoindex) {
     lines.push("");
   } else if (host.kind === "store") {
     // Una tienda anuncia su sitemap solo si el ámbito lo publica, y con su host.
@@ -200,7 +206,7 @@ export async function robotsResponse(
     const sitemapBase = (config.brand.url || "").replace(/\/$/, "");
     lines.push("", `Sitemap: ${sitemapBase}/sitemap.xml`, "");
   }
-  return text(lines.join("\n"), { cacheable: !degraded });
+  return text(lines.join("\n"), { cacheable: !degraded && !panelNoindex });
 }
 
 function text(body: string, options: { cacheable?: boolean } = {}): Response {

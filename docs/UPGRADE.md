@@ -752,6 +752,34 @@ Aditivo y apagado por defecto: sin tocar el panel todo funciona como en v2.14.
   `buildWhatsAppOrder` (`docs/FRONTEND_CONNECT.md` §A.2). Una instancia monolingüe solo necesita las
   claves en su `es.json`.
 
+## 3.19 v2.15 → v2.16: despliegue, restauración y SEO (nota de actualización)
+
+Contrato sin cambios (**2.9.0**). Casi todo es núcleo y llega con el merge; revisa esto:
+
+- **Parches que sobran.** Si tu instancia añadió un mu-plugin que abría `http_request_host_is_external`
+  o `http_allowed_safe_ports` para los webhooks, una copia propia del `Caddyfile` para corregir
+  `>-Server` o un script propio de post-restauración, retíralos: el núcleo hace lo mismo
+  (`headless-config.php`, `Caddyfile`, `scripts/after-restore.sh`).
+- **Caddy.** Vuelve a copiar `caddy/admin.caddy.example` (y `store*.caddy.example` si los usas) o
+  cambia a mano `header >-Server` por `header -Server`. Lo que tuvieras que añadir al sitio público o
+  al panel va en `caddy/site.d/*.caddy` o `caddy/admin.d/*.caddy` (`caddy/README.md`). Recrea el
+  contenedor: `docker compose -f docker-compose.prod.yml up -d caddy`.
+- **Precalentado.** Las rutas por defecto se reducen a `/`. Si quieres más, define la variable de
+  repositorio `WARM_ROUTES` (separadas por espacios).
+- **Permisos.** `sudo chown root:33 backups && sudo chmod 2770 backups` y
+  `sudo chown -R 33:33 backend/wp-content/uploads`. El contenedor de copias y `setup.sh` abortan si
+  no pueden escribir.
+- **Plugins en carpetas estables.** Vuelve a ejecutar `docker compose -f docker-compose.prod.yml run
+  --rm wpcli`: reinstala JWT, WooGraphQL y los demás zips de GitHub en su carpeta definitiva y borra
+  las copias con sufijo aleatorio.
+- **Errores de GraphQL = 500.** Una consulta con `errors` ya no responde 200. Si tu código de
+  instancia leía `errors` de una respuesta 200, captura `GraphQLClientError` (`kind: "graphql"`).
+- **Webhooks.** `setup.sh` crea ahora `product.created` y `product.deleted`; en un sitio ya instalado
+  aparecen al volver a ejecutarlo, sin duplicar los que ya tienes. El *ping* de WooCommerce responde 200 y deja de verse
+  `invalid_wc_signature` en el log.
+- **Tests en modo instancia.** Con `tools/boundaries.local.json` ya no hace falta `HWE_INSTANCE=true`
+  para saltarse los tests de textos del starter (`HWE_INSTANCE=false` fuerza el modo framework).
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

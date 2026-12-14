@@ -103,6 +103,25 @@ describe("buildWhatsAppOrderMessage", () => {
     expect(message).not.toContain("3.150.000");
   });
 
+  it("formatAmount (opcional) sustituye al formato de importes por defecto", () => {
+    const calls: Array<[string, number, string, string]> = [];
+    const message = buildWhatsAppOrderMessage({
+      cart: cart([item()], "3150000"),
+      config: config(),
+      texts: TEXTS,
+      locale: "es",
+      formatAmount: (minor, minorUnit, currency, locale) => {
+        calls.push([minor, minorUnit, currency, locale]);
+        return `$ ${Number(minor) / 10 ** minorUnit}`;
+      },
+    });
+
+    expect(message).toContain("Total: $ 31500");
+    expect(message).not.toContain("COP");
+    // Las mismas unidades menores que recibe `formatStoreAmount`, con la moneda del carrito.
+    expect(calls).toContainEqual(["3150000", 2, "COP", "es"]);
+  });
+
   it("el saludo de la config sustituye al de los textos", () => {
     const message = buildWhatsAppOrderMessage({
       cart: cart([item()]),

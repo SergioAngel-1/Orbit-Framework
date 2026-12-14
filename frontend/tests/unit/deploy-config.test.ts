@@ -107,6 +107,15 @@ describe("docker-compose.prod.yml", () => {
     expect(service(prod, "caddy")).toContain("wordpress_core:/var/www/html:ro");
   });
 
+  it("wpcli monta ./backups como wordpress: `wp hwe setup` escribe ahí hwe-backup-config.json", () => {
+    // Sin el montaje, `wp hwe setup` avisaba de que no podía abrir el fichero y la
+    // configuración de copias del JSON de la instancia no llegaba al contenedor `backup`.
+    for (const name of ["wordpress", "wpcli", "wp-cron"]) {
+      expect(service(prod, name), name).toContain("./backups:/var/www/hwe-backups");
+    }
+    expect(service(dev, "wpcli")).toContain("./backups:/var/www/hwe-backups");
+  });
+
   it("DISABLE_WP_CRON va emparejado con el servicio wp-cron que ejecuta los eventos", () => {
     expect(wordpressConfig(prod)).toContain("define( 'DISABLE_WP_CRON', true );");
     expect(service(prod, "wp-cron")).toContain("wp cron event run --due-now");

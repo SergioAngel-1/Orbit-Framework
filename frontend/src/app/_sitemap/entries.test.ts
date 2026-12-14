@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_DEFAULTS } from "@/lib/config/defaults";
 import type { SiteConfig } from "@/lib/config/types";
 
@@ -117,7 +117,7 @@ vi.mock("@/lib/observability/logger", () => ({
 }));
 
 import { SITEMAP_SEGMENTS } from "@/lib/seo/sitemap-segments";
-import { buildSitemapEntries } from "./entries";
+import { buildSitemapEntries, sitemapClosed } from "./entries";
 
 beforeEach(() => {
   degraded = false;
@@ -495,5 +495,35 @@ describe("buildSitemapEntries", () => {
       expect(url).not.toMatch(/\/(account|cart|checkout|login|register)(\/|$)/);
       expect(url).not.toContain("?");
     }
+  });
+});
+
+// Con el sitio en `noindex` (panel: SEO → Indexación, o la guarda `HWE_NOINDEX`) el
+// sitemap no anuncia nada: un sitemap que lista URLs `noindex` es una señal
+// contradictoria que Search Console marca como error en cada una.
+describe("sitemap con el sitio en noindex", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("noindex en el panel: todos los segmentos salen vacíos", async () => {
+    currentConfig.seo.robots = "noindex,nofollow";
+
+    expect(await sitemapClosed()).toBe(true);
+    for (const segmento of SITEMAP_SEGMENTS) {
+      expect(await buildSitemapEntries(segmento)).toEqual([]);
+    }
+  });
+
+  it("la guarda HWE_NOINDEX también lo vacía", async () => {
+    vi.stubEnv("HWE_NOINDEX", "true");
+
+    expect(await sitemapClosed()).toBe(true);
+    expect(await buildSitemapEntries("paginas")).toEqual([]);
+  });
+
+  it("indexable: el sitemap sigue abierto", async () => {
+    expect(await sitemapClosed()).toBe(false);
+    expect((await buildSitemapEntries("paginas")).length).toBeGreaterThan(0);
   });
 });

@@ -73,6 +73,10 @@ describe("robots.txt", () => {
     expect(body).toContain("Disallow: /api/");
   });
 
+  it("permite /api/media: es la URL de las imágenes del CMS (JSON-LD, og:image)", async () => {
+    expect(await robots()).toContain("Allow: /api/media");
+  });
+
   it("veta las vistas privadas en cada idioma", async () => {
     const body = await robots();
     for (const path of PRIVATE_PATHS) {
@@ -162,6 +166,20 @@ describe("robots.txt", () => {
     currentConfig = config();
     await robots();
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("noindex en el panel: no anuncia el sitemap y no se cachea, pero deja rastrear", async () => {
+    // Rastrear sigue permitido a propósito: un buscador solo retira una URL ya indexada si
+    // puede leer su `noindex`; con `Disallow: /` la conservaría (sin contenido).
+    currentConfig = config();
+    currentConfig.seo.robots = "noindex,nofollow";
+    vi.stubEnv("NODE_ENV", "production");
+    const response = await robotsResponse();
+    const body = await response.text();
+
+    expect(body).not.toContain("Sitemap:");
+    expect(body).toContain("User-agent: *\nAllow: /");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("en desarrollo veta todo", async () => {

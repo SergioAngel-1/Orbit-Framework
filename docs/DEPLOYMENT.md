@@ -54,9 +54,20 @@ cd headless-web-ecosystem
 cp .env.prod.example .env.prod
 nano .env.prod         # completar TODOS los secretos antes de continuar
 
-# Crear directorio para backups
+# Directorio de copias: lo escriben el contenedor `backup` (root SIN CAP_DAC_OVERRIDE,
+# así que tiene que ser el dueño) y el panel de WordPress (gid 33).
 mkdir -p backups
+sudo chown root:33 backups && sudo chmod 2770 backups
+
+# Medios: WordPress (www-data, uid 33) crea `uploads/AAAA/MM` en este bind mount.
+mkdir -p backend/wp-content/uploads
+sudo chown -R 33:33 backend/wp-content/uploads
 ```
+
+Con otros permisos nada se rompe a la vista de inmediato, pero no hay copias ni subidas: por eso el
+contenedor `backup` no arranca si no puede escribir en `./backups` (`docker logs` dice el comando) y
+`setup.sh` aborta si www-data no puede escribir en `uploads/`. Con `2770`, el cron del host que sube las
+copias fuera del servidor tiene que correr como root (o con un usuario del grupo 33).
 
 Claves a generar:
 ```bash

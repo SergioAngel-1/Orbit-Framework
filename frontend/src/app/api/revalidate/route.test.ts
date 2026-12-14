@@ -4,6 +4,7 @@ import { revalidateTag } from "next/cache";
 import { after } from "next/server";
 import { notifyProductChange } from "@/lib/seo/indexnow";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { logger } from "@/lib/observability/logger";
 import {
   clearSentryDsnCache,
   refreshServerSentryDsn,
@@ -190,6 +191,24 @@ describe("firmas", () => {
 
     expect(res.status).toBe(401);
     expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("el ping de WooCommerce (sin firma, webhook_id=N) es 200 y no revalida nada", async () => {
+    // Woo lo manda al guardar el webhook tras CADA entrega mientras `pending_delivery`
+    // siga a 1, y solo lo baja con un 200: con 401 salía un `invalid_wc_signature`
+    // unos milisegundos después de cada `revalidate.products`.
+    const res = await POST(
+      request("webhook_id=7", {
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "WooCommerce/10.4.0 Hookshot (WordPress/7.0)",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ping: true });
+    expect(revalidateTag).not.toHaveBeenCalled();
+    expect(after).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("un tag HWE no permitido es 400 aunque la firma sea válida", async () => {

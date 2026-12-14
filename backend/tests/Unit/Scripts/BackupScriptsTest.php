@@ -36,7 +36,11 @@ final class BackupScriptsTest extends ShellScriptTestCase
         $this->fakeBinary('docker', <<<'SH'
 echo "docker $*" >> "$CALLS_LOG"
 echo "MYSQL_PWD=${MYSQL_PWD-<sin definir>}" >> "$CALLS_LOG"
+echo "COMPOSE_FILE=${COMPOSE_FILE-<sin definir>}" >> "$CALLS_LOG"
 case "$*" in
+  *after-restore.sh*)
+    [ "${FAKE_AFTER_RESTORE_FAIL:-}" = 1 ] && exit 3
+    exit 0 ;;
   # Los uploads dentro del contenedor `wordpress` (en dev viven en un volumen, no en el host):
   # `FAKE_CONTAINER_UPLOADS` es la carpeta que contiene `uploads/`.
   *" test -d "*)
@@ -270,6 +274,81 @@ SH);
 
         $this->assertSame(1, $result['code']);
         $this->assertStringNotContainsString('IMPORT_BYTES', $this->calls());
+    }
+
+    /**
+     * `COMPOSE_FILE` con varios ficheros (`a.yml:b.yml`, la sintaxis de Docker Compose):
+     * antes iba a `docker compose -f "$COMPOSE_FILE"`, que la toma como UN fichero con ese
+     * nombre y falla. Ahora la lee el propio `docker compose` del entorno.
+     */
+    public function testRestoreHandsAMultiFileComposeFileToDockerCompose(): void
+    {
+        $this->writeEnv();
+        $dump = $this->gz('db.sql.gz', "CREATE TABLE t (id int);\n");
+
+        $result = $this->sh($this->script('restore.sh'), [$dump], [
+            'COMPOSE_FILE' => 'docker-compose.prod.yml:docker-compose.extra.yml',
+        ], "restore\n");
+
+        $this->assertSame(0, $result['code'], $result['stderr'] . $result['stdout']);
+        $this->assertStringNotContainsString(' -f ', $this->calls());
+        $this->assertStringContainsString('COMPOSE_FILE=docker-compose.prod.yml:docker-compose.extra.yml', $this->calls());
+    }
+
+    /** `--env-file .env.prod` (como en DEPLOYMENT.md): credenciales de ahí y el mismo fichero para compose. */
+    public function testRestoreAcceptsAnEnvFile(): void
+    {
+        $this->write('.env', "MYSQL_PASSWORD=la-de-desarrollo\n");
+        $this->write('.env.prod', "MYSQL_USER=wp\nMYSQL_PASSWORD=" . self::PASSWORD . "\nMYSQL_DATABASE=tienda\n");
+        $dump = $this->gz('db.sql.gz', "CREATE TABLE t (id int);\n");
+
+        $result = $this->sh($this->script('restore.sh'), ['--env-file', '.env.prod', $dump], [], "restore\n");
+
+        $this->assertSame(0, $result['code'], $result['stderr'] . $result['stdout']);
+        $this->assertStringContainsString('MYSQL_PWD=' . self::PASSWORD, $this->calls());
+        $this->assertStringNotContainsString('la-de-desarrollo', $this->calls());
+        $this->assertMatchesRegularExpression('/^docker compose --env-file \.env\.prod exec -T -e MYSQL_PWD db mariadb -uwp tienda$/m', $this->calls());
+    }
+
+    public function testRestoreRejectsAMissingEnvFile(): void
+    {
+        $dump = $this->gz('db.sql.gz', "CREATE TABLE t (id int);\n");
+
+        $result = $this->sh($this->script('restore.sh'), ['--env-file', '.env.nope', $dump], [], "restore\n");
+
+        $this->assertSame(1, $result['code']);
+        $this->assertStringContainsString('.env.nope', $result['stderr']);
+        $this->assertStringNotContainsString('IMPORT_BYTES', $this->calls());
+    }
+
+    /**
+     * Restaurar en un servidor nuevo: la copia no guarda `wp-content/plugins`, así que
+     * `active_plugins` puede apuntar a carpetas que no existen allí (los plugins de zip
+     * tenían sufijo aleatorio). Tras importar, `after-restore.sh` (en `wpcli`) repara los
+     * plugins del núcleo y pide la revalidación de la caché del frontend.
+     */
+    public function testRestoreRepairsPluginsAfterImporting(): void
+    {
+        $this->writeEnv();
+        $dump = $this->gz('db.sql.gz', "CREATE TABLE t (id int);\n");
+
+        $result = $this->sh($this->script('restore.sh'), [$dump], [], "restore\n");
+
+        $this->assertSame(0, $result['code'], $result['stderr'] . $result['stdout']);
+        $calls = $this->calls();
+        $this->assertMatchesRegularExpression('/^docker compose run --rm -T wpcli \/scripts\/after-restore\.sh$/m', $calls);
+        $this->assertLessThan(strpos($calls, 'after-restore.sh'), strpos($calls, 'IMPORT_BYTES'), 'Primero se importa.');
+    }
+
+    public function testAFailedPluginRepairIsReportedWithoutUndoingTheRestore(): void
+    {
+        $this->writeEnv();
+        $dump = $this->gz('db.sql.gz', "CREATE TABLE t (id int);\n");
+
+        $result = $this->sh($this->script('restore.sh'), [$dump], ['FAKE_AFTER_RESTORE_FAIL' => '1'], "restore\n");
+
+        $this->assertSame(1, $result['code'], 'La base está restaurada pero el catálogo no funcionaría: no es un éxito.');
+        $this->assertStringContainsString('after-restore.sh', $result['stderr']);
     }
 
     // ───────────────────────────── backup-cron.sh ────────────────────────────

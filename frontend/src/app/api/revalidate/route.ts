@@ -11,7 +11,11 @@ import {
   clearSentryDsnCache,
   refreshServerSentryDsn,
 } from "@/lib/observability/sentry-server-dsn";
-import { verifyHmacSignature, verifyWooWebhook } from "@/lib/security/webhook";
+import {
+  isWooWebhookPing,
+  verifyHmacSignature,
+  verifyWooWebhook,
+} from "@/lib/security/webhook";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { getClientIp } from "@/lib/http/request-ip";
 import { logger } from "@/lib/observability/logger";
@@ -152,6 +156,12 @@ export async function POST(request: Request) {
   }
 
   // ── Rama 2: revalidación del catálogo WooCommerce ────────────────────────
+  // El ping de Woo (sin firma, `webhook_id=N`) se contesta 200 sin efectos: si no,
+  // Woo lo repite tras cada entrega (ver `isWooWebhookPing`).
+  if (isWooWebhookPing(rawBody, request.headers)) {
+    logger.info({ event: "revalidate.wc_ping" }, "Ping de webhook de WooCommerce");
+    return NextResponse.json({ ping: true });
+  }
   const wcSignature = request.headers.get("x-wc-webhook-signature");
   if (!verifyWooWebhook(rawBody, wcSignature)) {
     logger.warn(

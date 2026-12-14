@@ -7,14 +7,16 @@
 //  ese test comprueba (qué clave elige el núcleo, qué datos interpola, a qué cae) ya lo
 //  prueba el CI del framework con sus catálogos.
 //
-//  Mismo interruptor que el resto del CI (`gitignore.test.ts`, playwright.config.ts):
-//  con `HWE_INSTANCE=true` estas aserciones se omiten; sin él (el framework) se ejecutan.
+//  Mismo interruptor que el resto de los tests (`helpers/instance-mode.ts`): en una
+//  instancia (`HWE_INSTANCE=true` o su `tools/boundaries.local.json`) estas aserciones se
+//  omiten; en el framework se ejecutan.
 // ============================================================================
 
 import { expect, it } from "vitest";
+import { IS_INSTANCE_REPO } from "./instance-mode";
 
 /** ¿Los catálogos son los del starter (repositorio del framework)? */
-export const STARTER_COPY = process.env.HWE_INSTANCE !== "true";
+export const STARTER_COPY = !IS_INSTANCE_REPO;
 
 /** `it` para un test cuyo único objeto es la redacción del starter: se omite en una instancia. */
 export const itStarterCopy = STARTER_COPY ? it : it.skip;

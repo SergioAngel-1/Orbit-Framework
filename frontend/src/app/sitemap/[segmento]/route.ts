@@ -1,4 +1,8 @@
-import { buildSitemapEntries, scopedSitemapSegments } from "@/app/_sitemap/entries";
+import {
+  buildSitemapEntries,
+  scopedSitemapSegments,
+  sitemapClosed,
+} from "@/app/_sitemap/entries";
 import { dotRouteHost, hostNotFound } from "@/lib/hosts/dot-routes";
 import { runWithScope } from "@/lib/hosts/scope-context";
 import { sitemapXml, xmlResponse } from "@/app/_sitemap/xml";
@@ -39,6 +43,10 @@ export async function GET(
   const nombre = segmento.endsWith(".xml") ? segmento.slice(0, -4) : segmento;
   if (!SITEMAP_SEGMENTS.includes(nombre as SitemapSegment)) {
     return new Response("Not Found", { status: 404 });
+  }
+  // Sitio en `noindex` (panel o `HWE_NOINDEX`): urlset vacío y sin caché.
+  if (await sitemapClosed()) {
+    return xmlResponse(sitemapXml([]), { cacheable: false });
   }
   if (host.kind === "store") {
     // Una tienda solo publica sus segmentos, con sus datos (cabecera de ámbito).

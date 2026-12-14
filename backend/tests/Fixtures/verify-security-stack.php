@@ -16,6 +16,8 @@
  *   qr        la CSP vuelve a permitir api.qrserver.com
  *   powered   el frontend manda X-Powered-By
  *   wp-headers  las rutas de WordPress no llevan cabeceras de seguridad
+ *   wp-server   las rutas de WordPress tras Caddy anuncian `Server: Apache` y una
+ *             cabecera vacía `-Server` (lo que deja `header >-Server` en Caddy 2.11)
  *   register  `?action=register` del login sirve el formulario de registro nativo
  *   signup    `wp-signup.php`/`wp-activate.php` redirigen al login con el slug (como el
  *             WordPress de sitio único sin el arreglo de `hwe-login-slug`), también por
@@ -118,6 +120,10 @@ if ($isWpLogin || ($loginSlug !== '' && $path === '/' . $loginSlug)) {
         header('X-Content-Type-Options: nosniff');
         header('Strict-Transport-Security: max-age=63072000; includeSubDomains; preload');
         header('Referrer-Policy: strict-origin-when-cross-origin');
+    }
+    if ($leak('wp-server')) {
+        header('Server: Apache/2.4.66 (Debian)');
+        header('-Server: ');
     }
     echo '<html>login</html>';
     exit;

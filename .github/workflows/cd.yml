@@ -33,6 +33,7 @@ name: CD
 #    Por entorno:
 #      secretos   DEPLOY_SSH_HOST, DEPLOY_SSH_USER, DEPLOY_SSH_KEY, DEPLOY_PATH
 #      variables  STAGING_URL / PRODUCTION_URL
+#                 WARM_ROUTES (opcional: rutas clave a calentar, separadas por espacios)
 #  Si los secretos no están, el job avisa y omite el deploy real (no rompe).
 #
 #  ── El build NO alcanza WordPress ───────────────────────────────────────────
@@ -328,14 +329,19 @@ jobs:
 
       # Calentar es best-effort (siempre sale 0): corre en el servidor, donde está
       # el repo y el sitemap se lee por el dominio público.
+      # `WARM_ROUTES` (variable del repo, opcional): rutas clave de la instancia,
+      # separadas por espacios. La acción SSH solo reenvía lo que lista `envs`.
       - name: Calentar la caché ISR (servidor)
         if: steps.guard.outputs.skip != 'true' && vars.PRODUCTION_URL != ''
         uses: appleboy/ssh-action@v1
+        env:
+          WARM_ROUTES: ${{ vars.WARM_ROUTES }}
         with:
           host: ${{ secrets.DEPLOY_SSH_HOST }}
           username: ${{ secrets.DEPLOY_SSH_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           command_timeout: 30m
+          envs: WARM_ROUTES
           script: |
             cd "${{ secrets.DEPLOY_PATH }}"
             # Rutas clave y las primeras URLs del sitemap, en primer plano.

@@ -82,6 +82,31 @@ describe("findSecretProblems — pasarela de pruebas en producción", () => {
     expect(problems.some((p) => p.includes("PAYMENT_PROVIDER"))).toBe(true);
   });
 
+  it("PAYMENT_PROVIDER=noop con un origen de loopback (next start en local) no aborta", () => {
+    // El `.env` de desarrollo trae `noop`; `next start` corre con NODE_ENV=production. Un
+    // origen de loopback no es un despliegue alcanzable, y en producción el registro de
+    // pasarelas no ofrece `noop` de todos modos (no se puede pagar con él).
+    for (const origin of ["http://localhost:3000", "http://127.0.0.1:3000"]) {
+      const problems = findSecretProblems(
+        productionEnv({ PAYMENT_PROVIDER: "noop", ALLOWED_ORIGIN: origin }),
+      );
+      expect(
+        problems.some((p) => p.includes("PAYMENT_PROVIDER")),
+        origin,
+      ).toBe(false);
+    }
+  });
+
+  it("noop con un dominio que solo EMPIEZA por localhost sigue abortando", () => {
+    const problems = findSecretProblems(
+      productionEnv({
+        PAYMENT_PROVIDER: "noop",
+        ALLOWED_ORIGIN: "https://localhost.tienda.example",
+      }),
+    );
+    expect(problems.some((p) => p.includes("PAYMENT_PROVIDER"))).toBe(true);
+  });
+
   it("el literal público de noop no vale como NOOP_INTEGRITY_SECRET", () => {
     const problems = findSecretProblems(
       productionEnv({ NOOP_INTEGRITY_SECRET: "noop-sandbox-secret" }),

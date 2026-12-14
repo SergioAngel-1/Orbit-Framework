@@ -143,6 +143,28 @@ describe("fetchGraphQL — plazo y reintentos", () => {
     expect(gql).toHaveBeenCalledTimes(1);
   });
 
+  it("un 500 con `errors` en el cuerpo es kind=graphql y no se reintenta", async () => {
+    // WordPress (graphql-protection.php) responde 500 a una lectura con `errors` para que
+    // la Data Cache de Next no la guarde; el cliente sigue viéndola como error de GraphQL.
+    const body = JSON.stringify({ errors: [{ message: "No product ID was found" }] });
+    const fn = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      statusText: "Internal Server Error",
+      json: async () => JSON.parse(body),
+      text: async () => body,
+    } as unknown as Response);
+    vi.stubGlobal("fetch", fn);
+
+    const err = (await run()) as GraphQLClientError;
+
+    expect(err.kind).toBe("graphql");
+    expect(err.status).toBe(500);
+    expect(err.errors).toEqual([{ message: "No product ID was found" }]);
+    expect(err.message).toContain("No product ID was found");
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
   it("una mutation no se reintenta: pudo aplicarse aunque la respuesta fallara", async () => {
     const fn = vi.fn().mockResolvedValue(http(503));
     vi.stubGlobal("fetch", fn);

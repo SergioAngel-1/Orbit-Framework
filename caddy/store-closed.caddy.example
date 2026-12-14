@@ -22,8 +22,8 @@ sur.mi-dominio.com {
     header >X-Content-Type-Options "nosniff"
     header >Referrer-Policy "no-referrer"
     header >X-Robots-Tag "noindex, nofollow"
-    header >-Server
-    header >-X-Powered-By
+    header -Server
+    header -X-Powered-By
 
     @wordpress {
         path /wp-admin /wp-admin/* /wp-login.php /wp-login.php/* /wp-json /wp-json/* /graphql /graphql/* /xmlrpc.php /xmlrpc.php/* /wp-cron.php /wp-signup.php /wp-activate.php /wp-links-opml.php /wp-trackback.php /wp-mail.php /wp-comments-post.php

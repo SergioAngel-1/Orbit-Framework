@@ -69,11 +69,10 @@ SH);
         $this->assertSame(0, $result['code']);
         $this->assertSame(
             [
+                // Ruta clave por defecto: solo la portada. Las del starter (`/products`,
+                // `/about`, `/contact`) daban 404 en una instancia sin ellas; el resto sale
+                // del sitemap, que sí conoce las rutas reales.
                 'https://t.example/',
-                'https://t.example/products',
-                'https://t.example/blog',
-                'https://t.example/about',
-                'https://t.example/contact',
                 'https://t.example/',
                 'https://t.example/blog',
                 'https://t.example/products/a',
@@ -82,6 +81,34 @@ SH);
             ],
             $this->warmed(),
         );
+    }
+
+    public function testWarmRoutesReplacesTheKeyRoutes(): void
+    {
+        $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_DELAY' => '0',
+            'WARM_CONCURRENCY' => '1',
+            'WARM_ROUTES' => '/tienda /quienes-somos',
+            'WARM_MAX_URLS' => '1',
+        ]);
+
+        $this->assertSame(
+            ['https://t.example/tienda', 'https://t.example/quienes-somos', 'https://t.example/'],
+            $this->warmed(),
+        );
+    }
+
+    public function testAnEmptyWarmRoutesKeepsTheDefault(): void
+    {
+        // El CD la pasa siempre (`vars.WARM_ROUTES`), vacía si el repo no la define.
+        $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_DELAY' => '0',
+            'WARM_ROUTES' => '',
+            'WARM_MAX_URLS' => '0',
+            'WARM_OFFSET' => '99',
+        ]);
+
+        $this->assertSame(['https://t.example/'], $this->warmed());
     }
 
     public function testAFailingRouteIsReportedButNeverFailsTheScript(): void

@@ -13,7 +13,9 @@
 #     WARM_TIMEOUT     timeout por URL en segundos (default 90)
 #     WARM_CONCURRENCY peticiones en paralelo (default 3; 1 = secuencial)
 #     WARM_DELAY       pausa entre peticiones de cada worker en segundos (default 0)
-#     WARM_ROUTES      rutas clave (default: "/ /products /blog /about /contact")
+#     WARM_ROUTES      rutas clave, separadas por espacios (default: "/"; vacía = "/").
+#                      En el CD, la variable del repo `WARM_ROUTES`. El resto de rutas
+#                      sale del sitemap, que conoce las reales de la instancia.
 #
 #  Recomendado: una vez en primer plano, acotada, antes de dejar entrar al
 #  público, y otra en SEGUNDO PLANO con el resto del sitemap
@@ -80,8 +82,10 @@ esac
 export WARM_TIMEOUT WARM_DELAY
 
 # Rutas que se calientan SIEMPRE y en primer lugar: son las de más tráfico y las
-# que un visitante ve antes de que ningún rastreador llegue al sitemap.
-RUTAS_CLAVE="${WARM_ROUTES:-/ /products /blog /about /contact}"
+# que un visitante ve antes de que ningún rastreador llegue al sitemap. Por defecto
+# solo la portada: las del starter (`/products`, `/about`…) daban 404 en una
+# instancia que no las tiene, y el sitemap ya trae las rutas reales.
+RUTAS_CLAVE="${WARM_ROUTES:-/}"
 
 lista=$(mktemp)
 resultados=$(mktemp)

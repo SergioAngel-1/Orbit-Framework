@@ -102,6 +102,16 @@ function originProblem(name: string, value: string, isProd: boolean): string | n
   return null;
 }
 
+/** ¿`value` es un origen http(s) de loopback (comparación por hostname exacto)? */
+function isLoopbackOrigin(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    return LOOPBACK_HOSTNAMES.has(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Valida los secretos. Devuelve la lista de problemas (vacía = todo correcto).
  * No lanza: el llamador decide qué hacer (abortar en prod).
@@ -138,8 +148,15 @@ export function findSecretProblems(
   }
 
   // La pasarela de pruebas (`noop`) firma con un secreto publicado: no puede
-  // estar activa en producción ni aunque la fije el entorno o el panel.
-  if (isProd && env.PAYMENT_PROVIDER?.trim().toLowerCase() === "noop") {
+  // estar activa en producción ni aunque la fije el entorno o el panel. Excepción: un
+  // `next start` en local (ALLOWED_ORIGIN de loopback, el `.env` de desarrollo trae
+  // `noop`). No es un despliegue alcanzable y, con NODE_ENV=production, el registro de
+  // pasarelas no ofrece `noop` igualmente (`lib/payments/registry.ts`).
+  if (
+    isProd &&
+    env.PAYMENT_PROVIDER?.trim().toLowerCase() === "noop" &&
+    !isLoopbackOrigin(env.ALLOWED_ORIGIN)
+  ) {
     problems.push(
       "PAYMENT_PROVIDER=noop no es válido en producción: configura una pasarela real.",
     );

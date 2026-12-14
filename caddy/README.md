@@ -4,6 +4,17 @@ El `Caddyfile` de la raíz sirve el dominio público (frontend + WordPress). Los
 archivos `*.caddy` de `caddy/conf.d/` se importan además (el contenedor monta esa
 carpeta en `/etc/caddy/conf.d`). Sin archivos, no cambia nada.
 
+## Extender el sitio público o el panel sin copiar el `Caddyfile`
+
+Los `*.caddy` de `caddy/site.d/` se importan **dentro** del sitio público, y los de `caddy/admin.d/`
+dentro del host del panel (`admin.caddy`). Sirven para lo que no es un sitio nuevo: basic auth en un
+entorno de pruebas, retirar o añadir una ruta… Un segundo bloque con el mismo host en `conf.d/` chocaría.
+Son ficheros de la instancia (`tools/boundaries.json`): el framework no los toca al actualizar.
+
+- Basic auth: `cp caddy/site.d/basic-auth.caddy.example caddy/site.d/basic-auth.caddy` y define
+  `BASIC_AUTH_USER` y `BASIC_AUTH_HASH` (instrucciones en el propio fichero). Deja fuera `/api/*`
+  (webhooks de pasarela y el `health` del CD).
+
 ## Panel de WordPress en `admin.<dominio>` (opcional)
 
 Deja el dominio público íntegramente al frontend y mueve `/wp-admin` y el login a

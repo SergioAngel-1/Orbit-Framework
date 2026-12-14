@@ -26,6 +26,7 @@ import { logger } from "@/lib/observability/logger";
 import { currentScope } from "@/lib/hosts/scope-context";
 import { configForScope } from "@/lib/hosts/base-url";
 import { storePageAllowed } from "@/lib/hosts/routes";
+import { indexingBlockedByEnv, indexingBlockedByPanel } from "@/lib/seo/indexing";
 
 /**
  * Segmentos que publica una tienda (tiendas por host): sus páginas y su catálogo. El
@@ -120,6 +121,18 @@ function validDate(value?: string | null): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
+/**
+ * ¿El sitio está fuera de los buscadores (guarda `HWE_NOINDEX` o «Indexación: noindex» en
+ * el Control Center)? Entonces el sitemap no anuncia nada: listar URLs `noindex` es una
+ * señal contradictoria que Search Console marca como error en cada una. Con la config
+ * degradada no se decide aquí (ya sale vacío por su lado).
+ */
+export async function sitemapClosed(): Promise<boolean> {
+  if (indexingBlockedByEnv()) return true;
+  const config = await getSiteConfig();
+  return !isFallbackSiteConfig(config) && indexingBlockedByPanel(config);
+}
+
 /** Slugs legales: la misma lista que sirve `/legal/[slug]`. */
 const LEGAL_SLUGS = ["privacy", "cookies", "terms", "returns"] as const;
 
@@ -149,6 +162,7 @@ export async function buildSitemapEntries(
     );
     return [];
   }
+  if (await sitemapClosed()) return [];
 
   const baseUrl = config.brand.url.replace(/\/$/, "");
   const paths: SitemapPath[] = [];

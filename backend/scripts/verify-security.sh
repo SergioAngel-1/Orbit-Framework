@@ -20,7 +20,8 @@
 #       segundo factor.
 #    4. Cabeceras de seguridad del frontend (CSP sin generadores de QR externos, nosniff,
 #       X-Frame-Options, Referrer-Policy, Permissions-Policy, sin X-Powered-By) y, con
-#       PUBLIC_URL, las de las rutas que Caddy sirve directo desde WordPress.
+#       PUBLIC_URL, las de las rutas que Caddy sirve directo desde WordPress (y que
+#       Caddy borra `Server`/`X-Powered-By` de Apache: `header -Server`).
 #    5. Los ficheros raíz que WordPress usa en multisite (`wp-signup.php` y
 #       `wp-activate.php`) no delatan el login oculto: con HWE_LOGIN_SLUG responden 404
 #       y sin `Location`, también por PATH_INFO (`/wp-signup.php/x`); `/wp-login.php` y
@@ -346,6 +347,20 @@ if [ -n "$PUBLIC_URL" ]; then
 			bad "Cabeceras de seguridad ausentes en las rutas de WordPress ($LOGIN_PATH):$WPMISSING"
 		else
 			ok "Cabeceras de seguridad presentes en las rutas que sirve WordPress ($LOGIN_PATH)"
+		fi
+		# Caddy borra `Server` y `X-Powered-By` de Apache. `header >-Server` NO lo hacía en
+		# Caddy 2.11: creaba una cabecera vacía `-Server` y la original seguía saliendo. Por
+		# eso se mira también la cabecera con guion, rastro inequívoco de esa sintaxis.
+		STACK=""
+		case "$(header_of Server | tr 'A-Z' 'a-z')" in
+			*apache* | *php* | *nginx* | *debian* | *ubuntu*) STACK="$STACK Server($(header_of Server))" ;;
+		esac
+		[ -z "$(header_of X-Powered-By)" ] || STACK="$STACK X-Powered-By"
+		[ -z "$(awk '{ n = $0; sub(/:.*/, "", n) } tolower(n) ~ /^-(server|x-powered-by)$/ { print; exit }' "$TMP/headers")" ] || STACK="$STACK -Server(cabecera vacía: \`header >-Server\` no borra)"
+		if [ -n "$STACK" ]; then
+			bad "WordPress tras Caddy anuncia el stack ($LOGIN_PATH):$STACK"
+		else
+			ok "WordPress tras Caddy no anuncia el stack (sin Server de Apache ni X-Powered-By)"
 		fi
 	fi
 else

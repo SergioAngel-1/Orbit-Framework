@@ -56,3 +56,25 @@ export function verifyWooWebhook(rawBody: string, signature: string | null): boo
 
   return verifyHmacSignature(rawBody, signature, secret, { encoding: "base64" });
 }
+
+// ============================================================================
+//  Ping de WooCommerce.
+//
+//  `WC_Webhook::deliver_ping()` manda `webhook_id=<id>` (form-urlencoded) SIN
+//  firma ni cabeceras `X-WC-Webhook-*`. Woo lo dispara al crear o activar el
+//  webhook y, mientras `pending_delivery` siga a 1, también al guardarlo tras
+//  CADA entrega correcta (`log_delivery()` → `save()` → `deliver_ping()`). Solo
+//  baja esa marca con un 200: respondido con 401, el ping se repetía para siempre
+//  y el BFF registraba una firma inválida unos milisegundos después de cada
+//  entrega. Se reconoce de forma estricta y se responde 200 SIN efectos: no
+//  revalida ni dispara nada, así que aceptarlo sin firma no abre nada.
+// ============================================================================
+
+const WOO_PING_BODY = /^webhook_id=\d{1,20}$/;
+
+export function isWooWebhookPing(rawBody: string, headers: Headers): boolean {
+  if (headers.has("x-wc-webhook-signature") || headers.has("x-wc-webhook-topic")) {
+    return false;
+  }
+  return WOO_PING_BODY.test(rawBody.trim());
+}

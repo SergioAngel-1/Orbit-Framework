@@ -5,7 +5,7 @@ import {
   bodyTooLarge,
   readTextBody,
 } from "@/lib/api/body";
-import { verifyWooWebhook } from "@/lib/security/webhook";
+import { isWooWebhookPing, verifyWooWebhook } from "@/lib/security/webhook";
 import { markEventOnce } from "@/lib/security/replay";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { parseWebhookOrderId } from "@/lib/woocommerce/order-id";
@@ -41,6 +41,15 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof BodyTooLarge) return bodyTooLarge();
     throw error;
+  }
+  // El ping de Woo (sin firma, `webhook_id=N`) se contesta 200 sin efectos: si no,
+  // Woo lo repite tras cada entrega (ver `isWooWebhookPing`).
+  if (isWooWebhookPing(rawBody, request.headers)) {
+    logger.info(
+      { event: "webhook.order-updated.ping" },
+      "Ping de webhook de WooCommerce",
+    );
+    return NextResponse.json({ ping: true });
   }
   const signature = request.headers.get("x-wc-webhook-signature");
 

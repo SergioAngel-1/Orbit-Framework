@@ -18,6 +18,8 @@
     { "path": "PRODUCT.md", "owner": "instance" },
     { "path": "DESIGN.md", "owner": "instance" },
     { "path": "docker-compose.override.yml", "owner": "instance" },
+    { "path": "caddy/site.d/*.caddy", "owner": "instance" },
+    { "path": "caddy/admin.d/*.caddy", "owner": "instance" },
 
     { "path": "frontend/package.json", "owner": "gray" },
     { "path": "frontend/package-lock.json", "owner": "gray" },

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { IS_INSTANCE_REPO } from "../helpers/instance-mode";
 
 // ============================================================================
 //  .gitignore: lo que contiene secretos o copias de seguridad no se versiona.
@@ -56,10 +57,9 @@ describe(".gitignore", () => {
 // El contrato de instancia: `mu-plugins/instance/` es del usuario de la instancia. El framework
 // solo versiona su README; el resto de lo que haya ahí no entra en un commit del framework.
 //
-// En el repositorio de una instancia (`HWE_INSTANCE=true`) esta política es al revés —su código
+// En el repositorio de una instancia (`HWE_INSTANCE=true` o su `tools/boundaries.local.json`) esta política es al revés —su código
 // SÍ se versiona y el patrón de plugins deja de estar comentado—, así que el bloque se salta.
 // Lo de arriba (secretos, backups) se comprueba siempre.
-const IS_INSTANCE_REPO = process.env.HWE_INSTANCE === "true";
 
 describe.skipIf(IS_INSTANCE_REPO)(".gitignore: carpeta de la instancia", () => {
   it.each([

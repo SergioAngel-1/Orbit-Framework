@@ -71,13 +71,19 @@ export async function buildLlmsTxt(locale: string): Promise<string | null> {
   if (tagline) lines.push("", `> ${tagline}`);
   if (description) lines.push("", description);
 
-  lines.push("", `## ${t("sections.pages")}`);
-  for (const [key, path] of MAIN_PAGES) {
-    if (isSitemapPathExcluded(path, rules)) continue;
-    lines.push(
-      `- [${t(`pages.${key}.label`)}](${abs(path)}): ${t(`pages.${key}.text`, { brand: name })}`,
-    );
-  }
+  // Una sección solo se emite si le queda algún enlace: con todo excluido por el registro,
+  // un encabezado sin nada debajo era ruido para quien lo lee.
+  const section = (heading: string, items: string[]) => {
+    if (items.length > 0) lines.push("", `## ${heading}`, ...items);
+  };
+
+  section(
+    t("sections.pages"),
+    MAIN_PAGES.filter(([, path]) => !isSitemapPathExcluded(path, rules)).map(
+      ([key, path]) =>
+        `- [${t(`pages.${key}.label`)}](${abs(path)}): ${t(`pages.${key}.text`, { brand: name })}`,
+    ),
+  );
 
   try {
     const categories = await getCategories(locale);
@@ -100,23 +106,23 @@ export async function buildLlmsTxt(locale: string): Promise<string | null> {
   }
 
   // Guías (módulo `landings`): las landings editoriales publicadas en este idioma.
-  const guides = publishedEditorialLandings(config, locale);
-  if (guides.length > 0) {
-    lines.push("", `## ${t("sections.guides")}`);
-    for (const guide of guides) {
-      if (isSitemapPathExcluded(guide.href, rules)) continue;
-      const text = metaDescription(guide.description, 120);
-      lines.push(`- [${guide.title}](${abs(guide.href)})${text ? `: ${text}` : ""}`);
-    }
-  }
+  section(
+    t("sections.guides"),
+    publishedEditorialLandings(config, locale)
+      .filter((guide) => !isSitemapPathExcluded(guide.href, rules))
+      .map((guide) => {
+        const text = metaDescription(guide.description, 120);
+        return `- [${guide.title}](${abs(guide.href)})${text ? `: ${text}` : ""}`;
+      }),
+  );
 
-  lines.push("", `## ${t("sections.legal")}`);
-  for (const slug of LEGAL_SLUGS) {
-    if (isSitemapPathExcluded(`/legal/${slug}`, rules)) continue;
-    lines.push(
-      `- [${t(`legal.${slug}.label`)}](${abs(`/legal/${slug}`)}): ${t(`legal.${slug}.text`)}`,
-    );
-  }
+  section(
+    t("sections.legal"),
+    LEGAL_SLUGS.filter((slug) => !isSitemapPathExcluded(`/legal/${slug}`, rules)).map(
+      (slug) =>
+        `- [${t(`legal.${slug}.label`)}](${abs(`/legal/${slug}`)}): ${t(`legal.${slug}.text`)}`,
+    ),
+  );
 
   // Datos de referencia que la IA consulta con frecuencia.
   const facts: string[] = [];

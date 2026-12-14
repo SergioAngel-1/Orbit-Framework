@@ -173,6 +173,19 @@ describe("buildLlmsTxt", () => {
       expect(body).not.toContain("/legal/terms");
     });
 
+    it("una sección que queda vacía no se emite (ni su encabezado)", async () => {
+      registry.sitemap = { exclude: ["/legal/*"] };
+      const withoutLegal = (await buildLlmsTxt("es"))!;
+      registry.sitemap = undefined;
+      const full = (await buildLlmsTxt("es"))!;
+
+      // El encabezado de la sección legal es la única línea `## …` que desaparece.
+      const headings = (body: string) =>
+        body.split("\n").filter((l) => l.startsWith("## "));
+      expect(headings(full).length - headings(withoutLegal).length).toBe(1);
+      expect(withoutLegal).not.toMatch(/## [^\n]*\n\n## /);
+    });
+
     it("también retira una página principal y no toca el resto", async () => {
       registry.sitemap = { exclude: ["/about"] };
       const body = (await buildLlmsTxt("es"))!;

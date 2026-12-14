@@ -122,6 +122,24 @@ function isRetryable(error: GraphQLClientError): boolean {
   return error.kind === "http" && (error.status ?? 0) >= 500;
 }
 
+/** Los `errors` de un cuerpo GraphQL en texto, o null si no los hay o no es JSON. */
+function graphqlErrorsIn(text: string): GraphQLErrorShape[] | null {
+  try {
+    const parsed = JSON.parse(text) as GraphQLResponse<unknown>;
+    const errors = parsed?.errors;
+    if (
+      Array.isArray(errors) &&
+      errors.length > 0 &&
+      errors.every((e) => typeof e?.message === "string")
+    ) {
+      return errors;
+    }
+  } catch {
+    /* no es JSON: error HTTP corriente */
+  }
+  return null;
+}
+
 /**
  * Un único intento de petición + parseo. Lanza `GraphQLClientError` tipado.
  *
@@ -156,6 +174,17 @@ async function attemptFetchGraphQL<TData>(
 
   if (!response.ok) {
     const text = await response.text().catch(() => "");
+    // WordPress responde 500 a una LECTURA con `errors` (graphql-protection.php) para que
+    // la Data Cache de Next, que solo guarda respuestas 200, no la conserve. Sigue siendo
+    // un error de GraphQL: determinista (sin reintentos) y con sus `errors`.
+    const errors = graphqlErrorsIn(text);
+    if (errors) {
+      throw new GraphQLClientError(
+        "graphql",
+        `Error de GraphQL: ${errors.map((e) => e.message).join(" | ")}`,
+        { status: response.status, errors },
+      );
+    }
     throw new GraphQLClientError(
       "http",
       `Error HTTP de GraphQL: ${response.status} ${response.statusText}. ${text}`,
