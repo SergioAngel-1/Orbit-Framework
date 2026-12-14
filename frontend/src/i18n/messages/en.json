@@ -305,6 +305,15 @@
         "error": "We couldn't load the list. Please try again.",
         "empty": "Every product in the store counts."
       }
+    },
+    "whatsappOrder": {
+      "cta": "Send order via WhatsApp",
+      "newTab": "(opens in a new tab)",
+      "hint": "WhatsApp opens with your order written out; agree on payment and delivery with the store there.",
+      "unavailable": "We can't take WhatsApp orders right now. Please try again later.",
+      "greeting": "Hi! I'd like to place this order:",
+      "total": "Total",
+      "closing": "Could you confirm availability and how to pay? Thanks!"
     }
   },
   "checkout": {

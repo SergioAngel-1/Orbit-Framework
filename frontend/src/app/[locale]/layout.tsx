@@ -7,6 +7,7 @@ import { routing } from "@/i18n/routing";
 import "../globals.css";
 import { CartProvider } from "@/components/cart/cart-context";
 import { CartDrawer } from "@/components/cart/cart-drawer";
+import { isWhatsAppOnly } from "@/lib/payments/checkout-options";
 import { AnalyticsProvider } from "@/components/analytics/analytics-provider";
 import { ColorSchemeHead, colorSchemeHtmlProps } from "@/components/ui/color-scheme";
 import { ThemeTokens } from "@/components/ui/theme-tokens";
@@ -190,7 +191,17 @@ export default async function LocaleLayout({
                 <SiteFooter />
 
                 {/* CartDrawer: panel deslizante (fuera del flujo principal) */}
-                <CartDrawer couponsEnabled={config.ecommerce.coupons_enabled} />
+                <CartDrawer
+                  couponsEnabled={config.ecommerce.coupons_enabled}
+                  whatsAppOrder={
+                    isWhatsAppOnly(config)
+                      ? {
+                          whatsapp: config.social.whatsapp,
+                          greeting: config.payments.whatsapp_only_greeting,
+                        }
+                      : null
+                  }
+                />
               </CartProvider>
             </CurrencyProvider>
           </AnalyticsProvider>

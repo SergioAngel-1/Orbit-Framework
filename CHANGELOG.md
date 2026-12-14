@@ -6,6 +6,17 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Added
+- **«Únicamente pagos por WhatsApp»** (`payments.whatsapp_only`, subopción del link de pago por WhatsApp,
+  apagada por defecto). Tienda sin checkout: el carrito se envía por WhatsApp al número de Redes
+  (`social.whatsapp`) con precios, enlaces a las fichas y total, y no se crea pedido. Saludo opcional
+  (`payments.whatsapp_only_greeting`) y aviso en wp-admin si falta el número. El BFF falla cerrado:
+  `POST /api/store/checkout` y `POST /api/payments/create` responden 409 `reason: "whatsapp_only"`
+  (`x-hwe-closed-by` en `contract/bff.openapi.json`). Núcleo: `isWhatsAppOnly(config)`,
+  `lib/checkout/whatsapp-order.ts` (mensaje y URL `wa.me`) y `formatOrderItemsForMessage` con importe y
+  enlace opcionales. Starter: «Enviar pedido por WhatsApp» en el carrito y `/checkout` redirige al carrito.
+  Mensajes nuevos en `cart.whatsappOrder` (`docs/FRONTEND_CONNECT.md` §A.2, `docs/UPGRADE.md`).
+
 ## [2.14.0] — 2026-12-11
 
 **Tiendas por host** (contrato **2.8.0**, aditivo y apagado por defecto: sin `HWE_HOSTS` todo funciona como

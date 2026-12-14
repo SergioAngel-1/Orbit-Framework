@@ -169,3 +169,25 @@ describe("quién puede iniciar el cobro", () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe("«Únicamente pagos por WhatsApp»", () => {
+  it("con el modo encendido no inicia ningún cobro (409 whatsapp_only)", async () => {
+    payments({ whatsapp_only: true });
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "whatsapp_only" });
+    expect(getOrder).not.toHaveBeenCalled();
+    expect(createCheckout).not.toHaveBeenCalled();
+  });
+
+  it("la subopción sin el link por WhatsApp no cierra el cobro", async () => {
+    payments({ whatsapp_enabled: false, whatsapp_only: true });
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(200);
+    expect(createCheckout).toHaveBeenCalledTimes(1);
+  });
+});

@@ -25,6 +25,7 @@ import {
   paymentChoiceFor,
 } from "@/lib/payments/checkout-options";
 import { markOrderAwaitingPaymentLink } from "@/lib/payments/orders";
+import { whatsAppOnlyBlock } from "@/lib/payments/whatsapp-only-guard";
 import { getClientIp } from "@/lib/http/request-ip";
 import { routing } from "@/i18n/routing";
 import { checkoutReturnUrl } from "@/lib/checkout/return-url";
@@ -113,6 +114,9 @@ type CheckoutResponse = StoreCheckoutResponse & { paid_with_points: true };
  * El cobro real se confirma vía webhook de la pasarela; aquí solo se crea el
  * pedido.
  *
+ * Con «Únicamente pagos por WhatsApp» encendido responde 409
+ * `{ error, reason: "whatsapp_only" }` sin crear nada (`whatsAppOnlyBlock`).
+ *
  * Sesión: obligatoria salvo que `ecommerce.checkout_login_required` esté
  * apagado en el Control Center (compra de invitado).
  *
@@ -140,6 +144,10 @@ async function handlePost(request: Request) {
     rateLimit: { name: "checkout", limit: 10, windowSeconds: 60, strict: true },
   });
   if (blocked) return blocked;
+
+  // «Únicamente pagos por WhatsApp»: sin checkout ni pedido (409, falla cerrado).
+  const closed = whatsAppOnlyBlock(await getSiteConfig(), "checkout");
+  if (closed) return closed;
 
   // El flag se consulta solo sin sesión: con ella el checkout siempre vale. Con
   // WordPress caído `getSiteConfig` cae al valor por defecto (login obligatorio):

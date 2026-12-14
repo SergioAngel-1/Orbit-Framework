@@ -196,10 +196,35 @@ activos y mandar al BFF el *gateway* de WooCommerce del elegido:
 | `online` | `payments.gateway_enabled` | `hwe_offline` | Crea el pedido (`pending`); el cliente inicia el cobro con `POST /api/payments/create` y vuelve por `/checkout/return`. |
 | `whatsapp` | `payments.whatsapp_enabled` | `hwe_whatsapp_link` | Crea el pedido y lo pasa a `on-hold` («En espera»): WooCommerce envía los correos y la tienda manda el link de pago. No hay cobro en línea. |
 | `cash` | `payments.cash_enabled` | `cod` | Crea el pedido; se paga al recibirlo. |
+| — (sin checkout) | `payments.whatsapp_only` (con `whatsapp_enabled`) | — | «Únicamente pagos por WhatsApp»: **no se crea pedido**. `POST /api/store/checkout` y `POST /api/payments/create` responden **409** `{ error, reason: "whatsapp_only" }`; el carrito se envía por WhatsApp (ver abajo). |
 
 - **`lib/payments/checkout-options.ts`** (módulo puro, también para cliente): `enabledPaymentChoices(config)`
   (con los tres apagados queda `online`: un checkout sin medio no cerraría la compra),
-  `paymentMethodFor(choice)`, `paymentChoiceFor(method)` y `shouldStartGatewayPayment(choice)`.
+  `paymentMethodFor(choice)`, `paymentChoiceFor(method)`, `shouldStartGatewayPayment(choice)` e
+  `isWhatsAppOnly(config)` (true solo con `whatsapp_enabled && whatsapp_only`; en ese modo
+  `enabledPaymentChoices` devuelve `[]`). `formatOrderItemsForMessage` admite `amount` y `url` por
+  línea (sin ellos, la salida de siempre).
+- **«Únicamente pagos por WhatsApp»** (`payments.whatsapp_only`, subopción del link por WhatsApp;
+  el panel la enseña solo con él encendido): tienda sin checkout. El carrito (Store API, con
+  precios y existencias reales; `/api/store/cart*` igual que siempre) se convierte en un mensaje
+  al WhatsApp de Redes (`social.whatsapp`, el del botón flotante) y no se crea pedido. Apagarla
+  devuelve el checkout completo. El BFF **falla cerrado**: con el modo encendido, checkout y cobro
+  responden 409 `reason: "whatsapp_only"` (`lib/payments/whatsapp-only-guard.ts`; en
+  `contract/bff.openapi.json`, `x-hwe-closed-by: ["payments.whatsapp_only"]`). 409 y no 404: la
+  ruta existe y vuelve con solo apagar el modo, y `reason` le dice a la vista que lleve al carrito.
+  - **Constructor del mensaje:** `lib/checkout/whatsapp-order.ts` (puro, sirve en cliente).
+    `buildWhatsAppOrder({ cart, config, texts, locale, productUrl })` devuelve `{ message, url }`
+    (`https://wa.me/<dígitos>?text=…`) o `null` con el carrito vacío o **sin número** (el modo no es
+    operativo: la vista no ofrece ni checkout ni envío y lo avisa; el panel también avisa).
+    Mensaje: saludo (`payments.whatsapp_only_greeting` o `texts.greeting`), una viñeta por línea
+    «• 2 × Producto (detalles): importe» con el enlace absoluto a la ficha debajo, `texts.total` con
+    `formatStoreAmount` en la moneda del carrito, y `texts.closing`. Los textos son datos: el
+    starter los lee de `cart.whatsappOrder` (`es.json`/`en.json`) y una instancia los sustituye en
+    sus mensajes. `productUrl(item)` lo pone quien llama (el núcleo no impone la ruta de la ficha);
+    `permalinkSlug(permalink)` saca el slug del permalink de WordPress.
+  - **Starter:** el carrito (`CartView`, y `CartDrawer` si recibe `whatsAppOrder`) muestra «Enviar
+    pedido por WhatsApp» (`components/cart/whatsapp-order-button.tsx`, pestaña nueva con
+    `rel="noopener noreferrer"`) en lugar de «Finalizar compra», y `/checkout` redirige a `/cart`.
 - **`POST /api/store/checkout`** responde **422** si `payment_method` no es uno de los tres o su
   medio está apagado: ya no se reenvía cualquier gateway que WooCommerce tenga activo.
 - **`POST /api/payments/create`** solo cobra pedidos de pago en línea (`hwe_offline`) y con ese

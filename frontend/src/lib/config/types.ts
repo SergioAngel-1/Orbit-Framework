@@ -150,6 +150,13 @@ export interface SiteConfig {
   payments: {
     gateway_enabled: boolean;
     whatsapp_enabled: boolean;
+    /**
+     * «Únicamente pagos por WhatsApp»: sin checkout ni pedido; el carrito se envía por
+     * WhatsApp a `social.whatsapp`. Solo vale con `whatsapp_enabled` (`isWhatsAppOnly`).
+     */
+    whatsapp_only: boolean;
+    /** Saludo del mensaje del modo anterior; vacío = el de los mensajes i18n. */
+    whatsapp_only_greeting: string;
     cash_enabled: boolean;
   };
   integrations: {

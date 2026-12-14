@@ -98,6 +98,24 @@ trait Payments {
                         'description' => 'Ofrece «Link de pago por WhatsApp» en el checkout, independiente de la pasarela. Sin cobro en línea: el pedido queda «En espera» y la tienda envía el link de pago al WhatsApp del cliente (el teléfono del checkout). Con el pago en línea apagado es el único medio, junto al efectivo si está activo.',
                     ],
 
+                    'whatsapp_only' => [
+                        'type'        => 'boolean',
+                        'label'       => 'Únicamente pagos por WhatsApp',
+                        'default'     => false,
+                        'public'      => true,
+                        'show_if'     => ['field' => 'whatsapp_enabled', 'in' => ['1']],
+                        'description' => 'Tienda sin checkout: el carrito (con precios y existencias reales) se envía por WhatsApp al número de la tienda (Redes → WhatsApp, el mismo del botón flotante) y no se crea ningún pedido en WooCommerce. El checkout y el cobro en línea quedan cerrados. Apagado vuelve el checkout completo. Solo cuenta con el link de pago por WhatsApp activado; sin número de WhatsApp en Redes el modo no funciona y el panel lo avisa.',
+                    ],
+
+                    'whatsapp_only_greeting' => [
+                        'type'        => 'text',
+                        'label'       => 'Saludo del pedido por WhatsApp',
+                        'default'     => '',
+                        'public'      => true,
+                        'show_if'     => ['field' => 'whatsapp_enabled', 'in' => ['1']],
+                        'description' => 'Primera línea del mensaje con el que el cliente envía su carrito (p. ej. «Hola, quiero hacer este pedido:»). Vacío = el saludo por defecto del sitio.',
+                    ],
+
                     'cash_enabled' => [
                         'type'        => 'boolean',
                         'label'       => 'Activar pago en efectivo',

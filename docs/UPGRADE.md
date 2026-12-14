@@ -715,6 +715,25 @@ caducan solas. En un host cerrado, todas las cookies llevan el prefijo `__Host-`
 **Revertir:** vaciar `HWE_HOSTS` y recrear el frontend; quitar los sitios de `conf.d/` y recargar
 Caddy. Los pedidos marcados con `_hwe_scope` se quedan en WordPress.
 
+## 3.17 Próxima versión: «Únicamente pagos por WhatsApp» (nota de actualización)
+
+Aditivo y apagado por defecto: sin tocar el panel todo funciona como en v2.14.
+
+- **Config:** dos campos públicos nuevos, `payments.whatsapp_only` (`false`) y
+  `payments.whatsapp_only_greeting` (`""`). Un frontend que no los conozca sigue con el checkout; uno
+  que lea una config antigua (sin los campos) no activa el modo (`isWhatsAppOnly`).
+- **BFF:** con el modo encendido, `POST /api/store/checkout` y `POST /api/payments/create` responden
+  **409** `{ error, reason: "whatsapp_only" }`. Si tu checkout trata los 409 como «sin tarifa de
+  envío», distingue por `reason`.
+- **`enabledPaymentChoices`** devuelve `[]` con el modo encendido (antes nunca devolvía una lista
+  vacía). Una vista propia que tome el primer medio sin comprobar debe mirar antes `isWhatsAppOnly`.
+- **Vistas heredadas (instancia):** el starter añade `components/cart/whatsapp-order-button.tsx`, la
+  prop `whatsAppOrder` en `CartView`/`CartDrawer`, la redirección de `/checkout` a `/cart` y los
+  mensajes `cart.whatsappOrder`. Si tu carrito es propio, copia el patrón: lee `isWhatsAppOnly(config)`
+  en el servidor, pasa `social.whatsapp` y el saludo a la vista y construye el enlace con
+  `buildWhatsAppOrder` (`docs/FRONTEND_CONNECT.md` §A.2). Una instancia monolingüe solo necesita las
+  claves en su `es.json`.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

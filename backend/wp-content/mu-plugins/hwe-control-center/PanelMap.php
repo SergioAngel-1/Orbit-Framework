@@ -126,6 +126,8 @@ final class PanelMap {
                             'payments.provider',
                             'payments.cash_enabled',
                             'payments.whatsapp_enabled',
+                            'payments.whatsapp_only',
+                            'payments.whatsapp_only_greeting',
                         ],
                     ],
                     [
