@@ -98,9 +98,34 @@ Sin `WORDPRESS_PUBLIC_URL` el build **falla pronto y con un mensaje claro**: ese
 hornea en la CSP (`img-src`) y en los `remotePatterns` de `next/image`, y pasarlo solo al
 contenedor en runtime no tiene efecto. El build no alcanza la red interna de WordPress: el
 prerender usa la configuración por defecto y las páginas se regeneran con el contenido real
-al primer acceso (ISR). Tras cada despliegue conviene **calentar la caché**:
-`sh backend/scripts/warm-cache.sh https://tienda.mi-dominio.com` (secuencial y sin borrar
-nada; el workflow de CD ya lo hace).
+al primer acceso (ISR). Tras cada despliegue hay que **revalidar y calentar la caché**
+(el workflow de CD ya lo hace):
+
+```bash
+WARM_ENV_FILE=.env.prod sh backend/scripts/warm-cache.sh https://tienda.mi-dominio.com
+```
+
+**Por qué hace falta revalidar.** Las páginas estáticas/ISR (portada, tienda, catálogo…) salen
+del build con datos vacíos y Next las da por **frescas** durante su ventana de revalidación
+(300 s): un `GET` devuelve `x-nextjs-cache: HIT` con la página vacía y no la regenera. Por eso
+el script, antes de pedir nada, manda un `POST /api/revalidate` firmado con `{"tag":"*"}`
+(todas las etiquetas del núcleo y de la instancia; HMAC-SHA256 en hex con `sha256=`, la firma
+de `HWE_REVALIDATION_SECRET`) y pide cada ruta clave dos veces: la primera sirve lo viejo y
+dispara la regeneración, la segunda comprueba. El secreto lo lee de `HWE_REVALIDATION_SECRET`
+o, si no está en el entorno, de `WARM_ENV_FILE`; no lo imprime. Sin secreto avisa y solo
+calienta, y las páginas del build pueden salir vacías hasta 5 minutos. Las páginas generadas
+bajo demanda (fichas fuera del prerender) no tienen el problema.
+
+**Tras un despliegue manual** (sin CD), desde la raíz del repo en el servidor, lanza la orden de
+arriba. Si solo quieres revalidar, sin calentar:
+
+```bash
+WARM_ENV_FILE=.env.prod WARM_KEY_ROUTES=0 WARM_MAX_URLS=1 WARM_OFFSET=999999 \
+  sh backend/scripts/warm-cache.sh https://tienda.mi-dominio.com
+```
+
+Con el sitio en `noindex` (entorno de pruebas) el sitemap sale vacío a propósito: el script lo
+avisa y calienta solo `WARM_ROUTES`.
 
 Para un catálogo grande o una máquina justa: `PRERENDER_LONG_TAIL=none` deja fichas y entradas
 para ISR bajo demanda, y `BUILD_GRAPHQL_TIMEOUT_MS` / `BUILD_STATIC_PAGE_TIMEOUT` /

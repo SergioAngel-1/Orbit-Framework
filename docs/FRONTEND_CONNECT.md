@@ -1359,7 +1359,9 @@ el panel sí se respeta, porque ahí describe justo el modo oscuro. Con `light`,
   calcula por diff contra el último conocido (Redis), porque el payload solo trae el estado
   actual.
 - **Revalidación de catálogo**: `POST {frontend}/api/revalidate`, firmado con
-  `HWE_REVALIDATION_SECRET` (cabecera `X-HWE-Signature`).
+  `HWE_REVALIDATION_SECRET` (cabecera `X-HWE-Signature`). Cuerpo `{"tag":"<etiqueta>"}` (sin
+  `tag`, `site-config`) o `{"tag":"*"}` para todas las conocidas (núcleo + instancia; lo usa
+  `warm-cache.sh` tras cada despliegue). Una etiqueta desconocida es 400.
 - **Pago**: `POST {frontend}/api/payments/webhook/[provider]` (Wompi, Aval Pay; `noop` solo si es
   la activa). La firma, el importe y la moneda los verifica el provider (`lib/payments/`); la
   pasarela se configura en el Control Center (ver «Pagos» en A.2).

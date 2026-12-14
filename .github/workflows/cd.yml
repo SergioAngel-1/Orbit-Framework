@@ -331,6 +331,10 @@ jobs:
       # el repo y el sitemap se lee por el dominio público.
       # `WARM_ROUTES` (variable del repo, opcional): rutas clave de la instancia,
       # separadas por espacios. La acción SSH solo reenvía lo que lista `envs`.
+      # Antes de pedir rutas, el script manda un `POST /api/revalidate` firmado con
+      # `{"tag":"*"}`: la imagen se construye sin WordPress y sus páginas estáticas
+      # salen vacías pero «frescas» hasta 300 s. El secreto lo lee el script de
+      # `.env.prod` del servidor (`WARM_ENV_FILE`): no es secreto de GitHub ni sale en el log.
       - name: Calentar la caché ISR (servidor)
         if: steps.guard.outputs.skip != 'true' && vars.PRODUCTION_URL != ''
         uses: appleboy/ssh-action@v1
@@ -344,10 +348,11 @@ jobs:
           envs: WARM_ROUTES
           script: |
             cd "${{ secrets.DEPLOY_PATH }}"
-            # Rutas clave y las primeras URLs del sitemap, en primer plano.
-            sh backend/scripts/warm-cache.sh "${{ vars.PRODUCTION_URL }}"
+            # Revalidación firmada, rutas clave (dos veces) y las primeras URLs del
+            # sitemap, en primer plano.
+            WARM_ENV_FILE=.env.prod sh backend/scripts/warm-cache.sh "${{ vars.PRODUCTION_URL }}"
             # El resto del sitemap, en segundo plano y sin competir con el público.
-            WARM_OFFSET=120 WARM_MAX_URLS=0 WARM_KEY_ROUTES=0 \
+            WARM_OFFSET=120 WARM_MAX_URLS=0 WARM_KEY_ROUTES=0 WARM_REVALIDATE=0 \
               nohup sh backend/scripts/warm-cache.sh "${{ vars.PRODUCTION_URL }}" \
               >/tmp/warm-cache.log 2>&1 &
 

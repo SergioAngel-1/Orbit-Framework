@@ -211,6 +211,56 @@ describe("firmas", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
+  it('HWE: `{"tag":"*"}` firmado revalida todas las etiquetas conocidas', async () => {
+    // El calentado tras un despliegue (`warm-cache.sh`) lo manda antes de pedir las
+    // rutas: las páginas prerenderizadas en el build sin WordPress salían vacías y
+    // «frescas» durante toda su ventana de revalidación.
+    const body = '{"tag":"*"}';
+
+    const res = await POST(
+      request(body, { "x-hwe-signature": `sha256=${hmac(body, HWE_SECRET, "hex")}` }),
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toMatchObject({ revalidated: true, tag: "*" });
+    for (const tag of [
+      "site-config",
+      "banners",
+      "posts",
+      "menus",
+      "products",
+      "landings",
+    ]) {
+      expect(revalidateTag).toHaveBeenCalledWith(tag, "max");
+    }
+    expect(json.tags).toEqual(vi.mocked(revalidateTag).mock.calls.map(([tag]) => tag));
+    // Incluye `site-config`: se olvidan las credenciales y el DSN en memoria.
+    expect(clearSentryDsnCache).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["sin firma", {}],
+    ["con firma mala", { "x-hwe-signature": "sha256=deadbeef" }],
+  ])('HWE: `{"tag":"*"}` %s es 401 y no revalida nada', async (_caso, headers) => {
+    const res = await POST(request('{"tag":"*"}', headers));
+
+    expect(res.status).toBe(401);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it('WooCommerce: un cuerpo `{"tag":"*"}` con su firma solo revalida el catálogo', async () => {
+    const body = '{"tag":"*"}';
+
+    const res = await POST(
+      request(body, { "x-wc-webhook-signature": hmac(body, WC_SECRET, "base64") }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(revalidateTag).toHaveBeenCalledTimes(1);
+    expect(revalidateTag).toHaveBeenCalledWith("products", "max");
+  });
+
   it("un tag HWE no permitido es 400 aunque la firma sea válida", async () => {
     const body = '{"tag":"cualquier-cosa"}';
 

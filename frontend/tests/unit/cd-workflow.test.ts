@@ -161,3 +161,34 @@ describe("CD: WARM_ROUTES llega al calentado", () => {
     expect(warmStep).not.toMatch(/script:[\s\S]*\$\{\{ vars\.WARM_ROUTES/);
   });
 });
+
+// ============================================================================
+//  v2.16.2: el calentado revalida antes, firmado. El secreto sale de `.env.prod`
+//  del servidor (lo lee el propio script con `WARM_ENV_FILE`): ni es un secreto de
+//  GitHub ni pasa por el log de la acción.
+// ============================================================================
+
+describe("CD: el calentado revalida con el secreto del servidor", () => {
+  const warmStep = CD.slice(
+    CD.indexOf("- name: Calentar la caché ISR (servidor)"),
+    CD.indexOf("- name: Smoke check"),
+  );
+
+  it("la pasada en primer plano lee el secreto de .env.prod", () => {
+    expect(warmStep).toMatch(
+      /WARM_ENV_FILE=\.env\.prod sh backend\/scripts\/warm-cache\.sh/,
+    );
+  });
+
+  it("el secreto no viene de GitHub ni se imprime", () => {
+    expect(warmStep).not.toMatch(/secrets\.HWE_REVALIDATION_SECRET/);
+    expect(warmStep).not.toMatch(/HWE_REVALIDATION_SECRET/);
+    expect(warmStep).not.toMatch(/set -x/);
+  });
+
+  it("la pasada en segundo plano no vuelve a revalidar", () => {
+    expect(warmStep).toMatch(
+      /WARM_REVALIDATE=0[^\n]*\\\n\s*nohup sh backend\/scripts\/warm-cache\.sh/,
+    );
+  });
+});

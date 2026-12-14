@@ -133,7 +133,7 @@ Navegador  ──HTTPS──►  Next.js (BFF / Route Handlers)  ──red inter
 │   ├── scripts/instance.config.example.json  # plantilla de `wp hwe setup` (marca/diseño/ecommerce/seo…)
 │   ├── scripts/backup.sh  scripts/restore.sh  # ⭐ copia y restauración (DB + uploads)
 │   ├── scripts/verify-security.sh  verify-modules.sh  verify-integration.sh  # ⭐ verificación EN VIVO contra la pila
-│   ├── scripts/warm-cache.sh                 # calienta la caché tras desplegar
+│   ├── scripts/warm-cache.sh                 # revalida (firmado) y calienta la caché tras desplegar
 │   ├── tests/                   # PHPUnit + Brain Monkey (`composer test`); dobles de WP en tests/Stubs/
 │   ├── scripts/backup-entrypoint.sh  backup-cron.sh  seed-demo.sh
 │   ├── config/uploads.ini
@@ -215,7 +215,7 @@ Cuando dudes de una ruta, **busca en `frontend/src/lib/`**: está organizado por
 ## 5. Estado del proyecto
 
 > Esta tabla se congela en cada release; el estado vivo entre releases está en
-> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.16.1**.
+> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.16.2**.
 > Estados realistas (✅ completo · 🟡 parcial · 🧪 stub).
 
 | Área | Estado |

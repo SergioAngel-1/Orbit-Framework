@@ -6,6 +6,33 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.16.2] — 2026-12-14
+
+Las páginas estáticas salían sin datos hasta 5 minutos después de cada despliegue. El contrato no
+cambia (**2.9.0**). Nota de actualización en `docs/UPGRADE.md` §3.20.
+
+### Corregido
+
+- **Portada y catálogo vacíos tras desplegar.** La imagen se construye sin WordPress: las páginas
+  estáticas/ISR se prerenderizan con datos vacíos y Next las da por frescas durante su ventana de
+  revalidación (300 s), así que los `GET` de `warm-cache.sh` recibían `x-nextjs-cache: HIT` con la
+  página vacía. Ahora el script, si tiene `HWE_REVALIDATION_SECRET` (del entorno o de
+  `WARM_ENV_FILE`), manda antes un `POST /api/revalidate` firmado con `{"tag":"*"}` y pide cada ruta
+  clave **dos veces** (la primera dispara la regeneración, la segunda comprueba). Sin secreto avisa y
+  calienta como antes. El secreto no se imprime ni llega a `curl` (solo la firma).
+- **Sitemap vacío (sitio en `noindex`).** `warm-cache.sh` lo avisa y calienta solo `WARM_ROUTES`, en
+  vez de decir que no pudo leerlo.
+
+### Añadido
+
+- `POST /api/revalidate` acepta, solo con firma HWE válida, `{"tag":"*"}`: revalida todas las
+  etiquetas conocidas (`CORE_HWE_TAGS`, que incluye `products`, más
+  `instanceRegistry.revalidationTags`) y responde `{ revalidated, tag: "*", tags, now }`. Cualquier
+  otro valor desconocido sigue siendo 400; sin firma o con firma mala, 401; el webhook de WooCommerce
+  sigue revalidando solo `products`.
+- CD: el paso de calentado pasa `WARM_ENV_FILE=.env.prod`, así que el secreto sale del servidor y no
+  es un secreto de GitHub. La pasada en segundo plano lleva `WARM_REVALIDATE=0`.
+
 ## [2.16.1] — 2026-12-14
 
 ### Corregido

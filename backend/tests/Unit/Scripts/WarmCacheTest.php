@@ -165,4 +165,172 @@ SH);
         $this->assertSame(0, $result['code']);
         $this->assertStringContainsString('no se pudo leer', $result['stdout']);
     }
+
+    // ── Revalidación firmada antes de calentar (v2.16.2) ───────────────────────
+    // El build de la imagen se hace sin WordPress: las páginas prerenderizadas salen
+    // vacías y Next las da por frescas durante su ventana de revalidación. Un GET no
+    // las regenera; un `POST /api/revalidate` firmado con `{"tag":"*"}` sí.
+
+    private const SECRET = 'secreto-de-prueba-que-no-debe-salir';
+
+    /** curl falso que, además, registra los POST con sus argumentos. */
+    private function fakeCurlWithPost(int $postCode = 200): void
+    {
+        $this->fakeBinary('curl', <<<SH
+for last; do :; done
+case "\$*" in
+  *"-X POST"*)
+    echo "POST \$last" >> "\$CALLS_LOG"
+    printf '%s\n' "\$@" | sed 's/^/ARG /' >> "\$CALLS_LOG"
+    printf '%s' "{$postCode}"; exit 0 ;;
+esac
+echo "GET \$last" >> "\$CALLS_LOG"
+case "\$*" in *"%{http_code}"*) printf 200; exit 0 ;; esac
+case "\$last" in
+  */sitemap.xml)          cat "{$this->dir}/sitemap.xml" ;;
+  */sitemap/paginas.xml)  cat "{$this->dir}/paginas.xml" ;;
+  */sitemap/catalogo.xml) cat "{$this->dir}/catalogo.xml" ;;
+esac
+exit 0
+SH);
+    }
+
+    /** @return list<string> */
+    private function args(): array
+    {
+        preg_match_all('/^ARG (.*)$/m', $this->calls(), $m);
+        return $m[1];
+    }
+
+    public function testWithTheSecretItRevalidatesEveryTagSignedBeforeAnyGet(): void
+    {
+        $this->fakeCurlWithPost();
+
+        $result = $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_CONCURRENCY' => '1',
+            'WARM_REGEN_WAIT' => '0',
+            'WARM_MAX_URLS' => '0',
+            'WARM_OFFSET' => '99',
+            'HWE_REVALIDATION_SECRET' => self::SECRET,
+        ]);
+
+        $this->assertSame(0, $result['code']);
+        $lines = array_values(array_filter(explode("\n", $this->calls()), static fn ($l) => !str_starts_with($l, 'ARG ')));
+        $this->assertSame('POST https://t.example/api/revalidate', $lines[0], 'La revalidación va antes que cualquier GET.');
+
+        $body = '{"tag":"*"}';
+        $args = $this->args();
+        $this->assertContains($body, $args);
+        $this->assertContains('x-hwe-signature: sha256=' . hash_hmac('sha256', $body, self::SECRET), $args);
+
+        $this->assertStringNotContainsString(self::SECRET, $result['stdout'] . $result['stderr']);
+        $this->assertStringNotContainsString(self::SECRET, implode("\n", $args), 'El secreto no viaja a curl.');
+    }
+
+    public function testAfterRevalidatingEachKeyRouteIsRequestedTwice(): void
+    {
+        $this->fakeCurlWithPost();
+
+        $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_CONCURRENCY' => '1',
+            'WARM_REGEN_WAIT' => '0',
+            'WARM_ROUTES' => '/ /tienda',
+            'WARM_MAX_URLS' => '1',
+            'HWE_REVALIDATION_SECRET' => self::SECRET,
+        ]);
+
+        // La primera pasada sirve lo viejo y dispara la regeneración; la segunda comprueba.
+        $this->assertSame(
+            [
+                'https://t.example/',
+                'https://t.example/tienda',
+                'https://t.example/',
+                'https://t.example/tienda',
+                'https://t.example/',
+            ],
+            $this->warmed(),
+        );
+    }
+
+    public function testTheSecretCanComeFromAnEnvFileWithoutBeingPrinted(): void
+    {
+        $this->fakeCurlWithPost();
+        $env = $this->write('.env.prod', "OTRA=1\nHWE_REVALIDATION_SECRET=\"" . self::SECRET . "\"\n");
+
+        $result = $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_REGEN_WAIT' => '0',
+            'WARM_MAX_URLS' => '0',
+            'WARM_OFFSET' => '99',
+            'WARM_ENV_FILE' => $env,
+        ]);
+
+        $this->assertContains(
+            'x-hwe-signature: sha256=' . hash_hmac('sha256', '{"tag":"*"}', self::SECRET),
+            $this->args(),
+            'Las comillas del .env se quitan antes de firmar.',
+        );
+        $this->assertStringNotContainsString(self::SECRET, $result['stdout'] . $result['stderr']);
+    }
+
+    public function testWithoutTheSecretItWarnsAndWarmsAsBefore(): void
+    {
+        $this->fakeCurlWithPost();
+
+        $result = $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_CONCURRENCY' => '1',
+            'WARM_MAX_URLS' => '0',
+            'WARM_OFFSET' => '99',
+        ]);
+
+        $this->assertSame(0, $result['code']);
+        $this->assertStringNotContainsString('POST', $this->calls());
+        $this->assertStringContainsString('sin HWE_REVALIDATION_SECRET', $result['stdout']);
+        $this->assertSame(['https://t.example/'], $this->warmed(), 'Sin revalidar, una sola pasada.');
+    }
+
+    public function testWarmRevalidateZeroSkipsTheRevalidation(): void
+    {
+        $this->fakeCurlWithPost();
+
+        $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_MAX_URLS' => '0',
+            'WARM_OFFSET' => '99',
+            'WARM_REVALIDATE' => '0',
+            'HWE_REVALIDATION_SECRET' => self::SECRET,
+        ]);
+
+        $this->assertStringNotContainsString('POST', $this->calls());
+    }
+
+    public function testARejectedRevalidationWarnsAndKeepsWarmingWithoutFailing(): void
+    {
+        $this->fakeCurlWithPost(401);
+
+        $result = $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_CONCURRENCY' => '1',
+            'WARM_MAX_URLS' => '0',
+            'WARM_OFFSET' => '99',
+            'HWE_REVALIDATION_SECRET' => self::SECRET,
+        ]);
+
+        $this->assertSame(0, $result['code']);
+        $this->assertStringContainsString('401', $result['stdout']);
+        $this->assertSame(['https://t.example/'], $this->warmed(), 'Sin revalidación, no hay segunda pasada.');
+    }
+
+    public function testAnEmptySitemapWarnsAndWarmsOnlyTheKeyRoutes(): void
+    {
+        // Con `seo.robots` en `noindex` el sitemap sale como un índice vacío.
+        $this->write('sitemap.xml', '<?xml version="1.0"?><sitemapindex></sitemapindex>');
+        $this->fakeCurlWithPost();
+
+        $result = $this->sh($this->script('warm-cache.sh'), ['https://t.example'], [
+            'WARM_ROUTES' => '/ /tienda',
+            'WARM_CONCURRENCY' => '1',
+        ]);
+
+        $this->assertSame(0, $result['code']);
+        $this->assertStringContainsString('no trae URLs', $result['stdout']);
+        $this->assertSame(['https://t.example/', 'https://t.example/tienda'], $this->warmed());
+    }
 }

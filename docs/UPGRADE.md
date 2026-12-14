@@ -780,6 +780,18 @@ Contrato sin cambios (**2.9.0**). Casi todo es núcleo y llega con el merge; rev
 - **Tests en modo instancia.** Con `tools/boundaries.local.json` ya no hace falta `HWE_INSTANCE=true`
   para saltarse los tests de textos del starter (`HWE_INSTANCE=false` fuerza el modo framework).
 
+## 3.20 v2.16.1 → v2.16.2: revalidar tras desplegar (nota de actualización)
+
+Contrato sin cambios (**2.9.0**); todo es núcleo y llega con el merge.
+
+- **CD.** `cd.yml` pasa `WARM_ENV_FILE=.env.prod` al calentado: el secreto sale de `.env.prod` del
+  servidor. Si tu instancia tiene su propio paso de calentado, añade lo mismo (y `WARM_REVALIDATE=0`
+  a la pasada en segundo plano). Hace falta `openssl` en el servidor para firmar.
+- **Despliegues a mano.** Lanza `WARM_ENV_FILE=.env.prod sh backend/scripts/warm-cache.sh <URL>`
+  tras `up -d` (`docs/DEPLOYMENT.md`).
+- **Tags de la instancia.** `POST /api/revalidate` con `{"tag":"*"}` revalida también los de
+  `instanceRegistry.revalidationTags`: no hay que declarar nada nuevo.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

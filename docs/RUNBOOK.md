@@ -216,9 +216,9 @@ paralelo por defecto, contra los 5 workers de WordPress) en vez de dejar que pú
 rastreadores regeneren a la vez:
 
 ```bash
-PUBLIC_DOMAIN=tienda.example.com sh backend/scripts/warm-cache.sh
-# y, en segundo plano, el resto del sitemap:
-WARM_OFFSET=120 WARM_MAX_URLS=0 WARM_KEY_ROUTES=0 PUBLIC_DOMAIN=… sh backend/scripts/warm-cache.sh
+WARM_ENV_FILE=.env.prod PUBLIC_DOMAIN=tienda.example.com sh backend/scripts/warm-cache.sh
+# y, en segundo plano, el resto del sitemap (sin volver a revalidar):
+WARM_OFFSET=120 WARM_MAX_URLS=0 WARM_KEY_ROUTES=0 WARM_REVALIDATE=0 PUBLIC_DOMAIN=… sh backend/scripts/warm-cache.sh
 # ¿WordPress va justo? Baja la concurrencia (WARM_CONCURRENCY=1 = secuencial).
 ```
 
@@ -226,7 +226,11 @@ Las **rutas clave** (`WARM_ROUTES`, separadas por espacios) se calientan antes q
 por defecto solo `/`, porque el sitemap ya trae las rutas reales de la instancia. En el CD es la
 variable del repositorio `WARM_ROUTES` (*Settings → Secrets and variables → Actions → Variables*).
 
-No borra ninguna caché a propósito: el Data Cache sobrevive al despliegue.
+Con `HWE_REVALIDATION_SECRET` (o `WARM_ENV_FILE=.env.prod`) revalida antes todas las etiquetas
+con un `POST /api/revalidate` firmado (`{"tag":"*"}`) y pide cada ruta clave dos veces: sin eso,
+la portada y el catálogo del build salen **vacíos hasta 5 minutos** tras desplegar
+(`docs/DEPLOYMENT.md`). Si el resumen dice «sin HWE_REVALIDATION_SECRET», relánzalo con el
+fichero de entorno. Revalidar marca como obsoleto, no borra: el Data Cache sobrevive al despliegue.
 
 **Purga de la caché de imágenes.** `next/image` no recolecta su caché en disco. El
 servicio `cache-prune` borra una vez al día las variantes de `/app/.next/cache/images`
@@ -277,6 +281,7 @@ intentos por IP cada 5 minutos.
 | Redis caído | `health` → `redis: down` | Rate-limit e idempotencia degradan (fail-open); la revocación de sesión también. Restaurar Redis; revisar abuso mientras tanto. |
 | Backup «en curso» para siempre | Botón del panel bloqueado | El estado caduca solo a los 30 min; revisa `docker logs hwe_backup`. |
 | Sitio lento tras desplegar | Caché ISR en frío | `warm-cache.sh` (§5). |
+| Portada o catálogo sin productos tras desplegar | Páginas del build (sin WordPress) aún «frescas» | `WARM_ENV_FILE=.env.prod sh backend/scripts/warm-cache.sh <URL>` (§5). |
 
 **Cuenta comprometida:** `logout-all` del usuario → forzar reset de contraseña →
 revisar pedidos/direcciones recientes.
