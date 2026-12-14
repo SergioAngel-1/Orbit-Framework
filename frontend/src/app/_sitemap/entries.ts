@@ -19,6 +19,8 @@ import {
 } from "@/lib/seo/urls";
 import { isEntityAnnounced } from "@/lib/seo/entity-index";
 import { isSitemapPathExcluded, resolveInstanceSitemap } from "@/lib/instance/sitemap";
+import { entityPathsByLocale } from "@/lib/instance/entity-paths";
+import { entityAnnouncePaths } from "@/lib/seo/announce";
 import type { SitemapSegment } from "@/lib/seo/sitemap-segments";
 import { logger } from "@/lib/observability/logger";
 import { currentScope } from "@/lib/hosts/scope-context";
@@ -70,6 +72,11 @@ interface SitemapPath {
    * de URL cambia con el idioma. Un idioma sin entrada usa `path`.
    */
   paths?: Readonly<Record<string, string>>;
+  /**
+   * Otras formas de la ruta contra las que se comparan las exclusiones de la instancia
+   * (la pública de una plantilla de `entityPaths`). Sin plantilla, ninguna.
+   */
+  aliases?: readonly string[];
 }
 
 /** Expande una ruta interna a una entrada por idioma, con alternates. */
@@ -204,10 +211,15 @@ export async function buildSitemapEntries(
         // La ficha oculta (o marcada `noindex` / con canónica ajena en su caja SEO)
         // sigue siendo accesible por URL, pero no se anuncia; su landing tampoco.
         if (isHidden || !isEntityAnnounced(product)) continue;
+        // La ruta de cada idioma sale de la plantilla de la instancia (`entityPaths`) si la
+        // hay; sin ella, `/products/<slug>` de siempre. `path` sigue siendo la interna.
+        const entity = { slug, urlSlugs: slugs, category: product.category };
+        const aliases = entityAnnouncePaths("product", entity).slice(1);
         paths.push({
           path: `/products/${slug}`,
           locales,
-          paths: entityPaths("/products", slugs),
+          paths: entityPathsByLocale("product", entity, Object.keys(slugs ?? {})),
+          ...(aliases.length > 0 ? { aliases } : {}),
           changeFrequency: "weekly",
           priority: 0.7,
           ...(validDate(modified) ? { lastModified: validDate(modified) } : {}),
@@ -234,10 +246,12 @@ export async function buildSitemapEntries(
         allLocales: true,
       })) {
         if (!isEntityAnnounced(cat)) continue;
+        const aliases = entityAnnouncePaths("category", cat).slice(1);
         paths.push({
           path: `/categories/${cat.slug}`,
           ...(cat.locales ? { locales: cat.locales } : {}),
-          paths: entityPaths("/categories", cat.urlSlugs),
+          paths: entityPathsByLocale("category", cat, Object.keys(cat.urlSlugs ?? {})),
+          ...(aliases.length > 0 ? { aliases } : {}),
           changeFrequency: "weekly",
           priority: 0.6,
         });
@@ -293,7 +307,11 @@ export async function buildSitemapEntries(
   // propias se añaden después y no se duplican con una ruta del núcleo que siga anunciada
   // (si la instancia excluye una ruta y la redeclara, gana su declaración).
   const rules = resolveInstanceSitemap();
-  const announced = paths.filter((entry) => !isSitemapPathExcluded(entry.path, rules));
+  const announced = paths.filter(
+    (entry) =>
+      !isSitemapPathExcluded(entry.path, rules) &&
+      !(entry.aliases ?? []).some((alias) => isSitemapPathExcluded(alias, rules)),
+  );
   if (segmento === "paginas") {
     const present = new Set(announced.map((entry) => entry.path));
     for (const page of rules.pages) {

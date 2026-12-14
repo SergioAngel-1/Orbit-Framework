@@ -173,16 +173,16 @@ describe("robots.txt", () => {
 describe("vistas privadas", () => {
   const APP = join(__dirname, "..", "[locale]");
 
-  it.each(PRIVATE_PATHS.map((path) => [path]))(
-    "%s declara noindex (privateMetadata)",
-    (path) => {
-      const dir = join(APP, path.slice(1));
-      const sources = ["page.tsx", "layout.tsx"]
-        .map((file) => join(dir, file))
-        .filter((file) => existsSync(file))
-        .map((file) => readFileSync(file, "utf8"));
-      expect(sources.length, `${path}: sin página ni layout`).toBeGreaterThan(0);
-      expect(sources.some((source) => source.includes("privateMetadata("))).toBe(true);
-    },
-  );
+  // Se salta la vista que no existe: una instancia que retira las vistas del starter (o no
+  // sirve esa) no tiene su carpeta. La que existe sigue obligada a declarar `noindex`.
+  it.for(PRIVATE_PATHS)("%s declara noindex (privateMetadata)", (path, { skip }) => {
+    const dir = join(APP, path.slice(1));
+    if (!existsSync(dir)) return skip();
+    const sources = ["page.tsx", "layout.tsx"]
+      .map((file) => join(dir, file))
+      .filter((file) => existsSync(file))
+      .map((file) => readFileSync(file, "utf8"));
+    expect(sources.length, `${path}: sin página ni layout`).toBeGreaterThan(0);
+    expect(sources.some((source) => source.includes("privateMetadata("))).toBe(true);
+  });
 });

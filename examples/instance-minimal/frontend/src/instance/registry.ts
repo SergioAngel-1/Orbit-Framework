@@ -23,16 +23,38 @@ export const instanceRegistry: InstanceRegistry = {
   // Sitemap (contrato 2.3): una página propia y una exclusión neutras. El job «contrato»
   // superpone este registro y el sitemap/llms.txt del núcleo tienen que seguir generándose.
   sitemap: {
-    pages: [
-      { path: "/example", changeFrequency: "yearly", priority: 0.3 },
-    ],
+    pages: [{ path: "/example", changeFrequency: "yearly", priority: 0.3 }],
     exclude: ["/legal/cookies"],
   },
+  // Redirecciones de legado (contrato 2.9): una ruta retirada responde 410 con `noindex` y la
+  // página mínima de `goneResponse` (solo datos). El test estricto del proxy compila este
+  // registro en el job «contrato».
+  redirects: [{ from: "/example-retired/*", gone: true }],
+  goneResponse: {
+    title: "Esta página se retiró",
+    message: "El contenido ya no está disponible.",
+    links: [{ label: "Ir a la tienda", href: "/products" }],
+  },
+  // Plantillas de ruta por entidad (contrato 2.9). Comentadas a propósito: activas, la suite
+  // del núcleo que corre el job «contrato» vería la ficha en `/shop/...` y no en
+  // `/products/...`, y la instancia tendría que servir esas rutas con sus carpetas
+  // (`app/[locale]/shop/[category]/[slug]` y `app/[locale]/shop/[slug]`).
+  // entityPaths: { product: "/shop/{category}/{slug}", category: "/shop/{slug}" },
   timeZone: "America/Bogota",
   // Tiendas por host (contrato 2.8): la clase cerrada sirve menos páginas que la normal.
   // Solo actúa con `HWE_HOSTS`; sin el mapa, el núcleo no lo lee.
   hosts: {
-    closed: { pages: ["/", "/access", "/login", "/register", "/products", "/cart", "/checkout"] },
+    closed: {
+      pages: [
+        "/",
+        "/access",
+        "/login",
+        "/register",
+        "/products",
+        "/cart",
+        "/checkout",
+      ],
+    },
   },
   // Campos de producto declarativos: las mismas claves y tipos que `hwe_product_fields` del
   // backend (`mu-plugins/instance/50-example-product-field.php`).

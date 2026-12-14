@@ -1144,6 +1144,51 @@ lectores que reconocen enlaces del CMS (banners, cuerpo del blog) aceptan las do
 declaran `pathnames` de next-intl: solo localizan un href que sea una clave exacta del mapa, así
 que una ficha concreta (`/products/vela-roja`) saldría sin traducir.
 
+### Plantillas de ruta por entidad (`InstanceRegistry.entityPaths`, contrato 2.9.0)
+
+`publicPaths` solo cambia prefijos: no puede meter la categoría en la URL de la ficha. Para eso,
+la instancia declara la ruta pública de cada entidad con marcadores (solo datos):
+
+```ts
+export const instanceRegistry: InstanceRegistry = {
+  revalidationTags: [],
+  entityPaths: {
+    product: "/shop/{category}/{slug}",
+    category: "/shop/{slug}",
+  },
+};
+```
+
+- `{slug}` es obligatorio: el tramo de URL de la entidad en el idioma (`urlSlug`, o el nativo).
+- `{category}` (solo `product`) es el tramo de la **categoría hoja** del producto: la que no es
+  padre de ninguna otra de las suyas. Con varias hojas, la de menor `databaseId`, y la capa de
+  datos registra `catalog.entity_path_category_ambiguous` (una vez por producto y proceso). La
+  categoría padre no entra. Las consultas del núcleo piden `productCategories { databaseId slug
+  parentDatabaseId }` **solo** si la plantilla lleva `{category}`; el producto trae entonces
+  `category` (`CatalogProduct.category`, `ProductUrlEntry.category`). Un producto sin categoría
+  cae a `/products/<slug>`.
+- Un único helper puro, `lib/instance/entity-paths.ts` (`entityPath`, `entityPathsByLocale`,
+  `matchEntityPath`), resuelve la ruta. Lo usan `productHref`/`categoryHref`, el sitemap (cada
+  idioma con su tramo y sus `hreflang`), `llms.txt`, IndexNow (que lee la categoría del catálogo),
+  la reescritura de enlaces del cuerpo del blog y los banners (que aceptan también la forma de la
+  plantilla como entrada) y los tramos reservados de las landings. Las exclusiones del sitemap
+  comparan la ruta interna **y** la de la plantilla (`isEntityPathAnnounced`), así que
+  `exclude: ["/shop/oculta/*"]` funciona.
+- La salida es la ruta **pública final**, sin prefijo de idioma: para esa entidad la plantilla
+  manda sobre `publicPaths`, y por eso su primer tramo no puede coincidir con uno del mapa.
+- El proxy **no reescribe** nada: la instancia sirve esas rutas con sus propias carpetas
+  (`app/[locale]/shop/[category]/[slug]/page.tsx`, `app/[locale]/shop/[slug]/page.tsx`) y en sus
+  vistas calcula la canónica con `productHref(producto)` y los `hreflang` con
+  `entityPathsByLocale("product", producto)`. Las rutas del núcleo (`/products/<slug>`) siguen
+  existiendo mientras la instancia conserve las vistas del starter; si las retira, puede
+  redirigirlas con `redirects`. Las subrutas de la ficha (`/products/<slug>/learn`) no cambian.
+- Se valida al cargar el módulo (lo importan los enlaces, el sitemap y los lectores del CMS: falla
+  `next build`): un marcador desconocido, sin `{slug}`, un marcador en el primer tramo, `/api`, un
+  idioma, una ruta del núcleo, un tramo de `publicPaths` o dos plantillas indistinguibles abortan
+  con un mensaje claro. `"/products/{slug}"` equivale a no declarar nada.
+- Con tiendas por host (`HWE_HOSTS`), añade el tramo de la plantilla a `hosts.store.pages`.
+- Sin `entityPaths`, todo es igual que en v2.14 (consultas incluidas).
+
 ### Páginas propias y exclusiones del sitemap (`InstanceRegistry.sitemap`)
 
 Opcional, y solo datos. Permite añadir al segmento `paginas` las vistas propias de la instancia y
@@ -1219,7 +1264,38 @@ prefijo). Responde **301** (302 con `permanent: false`) y conserva la consulta s
 destino traiga la suya. Validación: sin `/api` ni `/_next`, sin consulta en `from`, sin bucles,
 sin destinos que no sean rutas o `http(s)`, tope de 2000 reglas; una regla inválida se descarta
 con el evento `instance.redirect_invalid` y `tests/unit/proxy-redirects.test.ts` compila el
-registro real en modo estricto (CI falla). El matcher del proxy no cubre rutas con extensión.
+registro real en modo estricto (CI falla).
+
+**Rutas retiradas (410).** Una regla `{ from, gone: true }` (sin `to` ni `permanent`) responde
+**410** con `X-Robots-Tag: noindex`, `Content-Type: text/html; charset=utf-8`,
+`Cache-Control: public, max-age=3600` y una página HTML mínima y autocontenida (sin hojas de estilo
+externas ni scripts) que la instancia personaliza con datos:
+
+```ts
+goneResponse: {
+  title: "Esta página ya no existe",
+  message: "El contenido se retiró de forma permanente.",
+  links: [{ label: "Ir a la tienda", href: "/products" }],
+  colors: { background: "#ffffff", foreground: "#1f2937", link: "#1d4ed8" },
+  lang: "es",
+},
+```
+
+Todo se escapa; un color que no sea un valor CSS sencillo o un enlace que no sea una ruta del sitio
+o `http(s)` se ignoran. Sin el campo, textos neutros en español y un enlace a la home.
+
+**Barra final en un salto.** `next.config.mjs` activa `skipTrailingSlashRedirect` y el proxy quita
+la barra él mismo: una URL de legado con barra (`/producto/x/`) llega con **un** 301 (o 410), y
+cualquier otra recibe el mismo **308** a la forma sin barra que daba Next (consulta incluida).
+
+**Rutas con extensión.** El matcher del proxy deja entrar `/wp-login.php`, `/xmlrpc.php`,
+`/wp-sitemap.xml`, `/sitemap_index.xml`, `*-sitemap*.xml`, `/wp-admin/*`, `/wp-content/*`,
+`/wp-includes/*` y `/wp-json/*`, pero **solo actúan si casan con una regla**; sin regla siguen como
+si el proxy no hubiera entrado. Ojo en producción: el `Caddyfile` atiende antes que Next
+`/xmlrpc.php` (404), `/wp-admin/*` y `/wp-login.php` (WordPress, o 301 al panel con
+`ADMIN_DOMAIN`), `/wp-json/*` y `/wp-content/*`; a Next solo llegan, de esa lista,
+`/wp-includes/*`, los sitemaps `.xml` y las formas exactas `/wp-admin` (sin `ADMIN_DOMAIN`) y
+`/wp-json`. Una regla para las demás solo actúa sin Caddy delante (desarrollo).
 
 ## A.5 Design tokens (paleta/tipografía dinámica)
 

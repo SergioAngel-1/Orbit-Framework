@@ -5,6 +5,12 @@ import { logger } from "@/lib/observability/logger";
 import { indexingBlockedByEnv } from "./indexing";
 import { absoluteLocalized } from "./urls";
 import { hostMapFromEnv } from "@/lib/hosts/map";
+import {
+  entityPath,
+  entityTemplate,
+  productTemplateNeedsCategory,
+  type EntityPathCategory,
+} from "@/lib/instance/entity-paths";
 
 // ============================================================================
 //  IndexNow: aviso inmediato a Bing, Yandex, Naver, Seznam… (Google no lo usa)
@@ -51,6 +57,66 @@ export function productPathFromWebhook(rawBody: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Categoría principal de una ficha por su slug nativo (la lectura del catálogo). */
+export type ProductCategoryLookup = (
+  slug: string,
+) => Promise<EntityPathCategory | null | undefined>;
+
+const catalogCategoryLookup: ProductCategoryLookup = async (slug) => {
+  const { getProductBySlug } = await import("@/lib/catalog/products");
+  const product = await getProductBySlug(slug, routing.defaultLocale);
+  return product?.category ?? null;
+};
+
+/**
+ * Ruta PÚBLICA (sin idioma) de la ficha del webhook. Sin plantilla de la instancia es
+ * `productPathFromWebhook`, la de siempre. Con una plantilla (`entityPaths.product`) sale de
+ * ella; si lleva `{category}`, la categoría principal se lee del catálogo (la regla de la
+ * hoja necesita los padres, que el webhook no trae). Si no se puede resolver (producto ya
+ * borrado), se usa la única categoría del webhook si trae una sola; si no, no se anuncia y
+ * queda en el log (`indexnow.entity_path_unresolved`).
+ */
+export async function productPublicPathFromWebhook(
+  rawBody: string,
+  lookup: ProductCategoryLookup = catalogCategoryLookup,
+): Promise<string | null> {
+  const internal = productPathFromWebhook(rawBody);
+  if (!internal || entityTemplate("product") === undefined) return internal;
+  const body = JSON.parse(rawBody) as {
+    slug: string;
+    categories?: Array<{ slug?: unknown }>;
+  };
+  const slug = body.slug.trim();
+  if (!productTemplateNeedsCategory()) return entityPath("product", { slug });
+
+  let category: EntityPathCategory | null | undefined = null;
+  try {
+    category = await lookup(slug);
+  } catch (error) {
+    logger.warn(
+      {
+        event: "indexnow.category_lookup_failed",
+        err: error instanceof Error ? error.message : error,
+      },
+      "IndexNow: no se pudo leer la categoría de la ficha",
+    );
+  }
+  if (!category) {
+    const fromWebhook = (Array.isArray(body.categories) ? body.categories : [])
+      .map((item) => (typeof item?.slug === "string" ? item.slug.trim() : ""))
+      .filter(Boolean);
+    if (fromWebhook.length === 1) category = { slug: fromWebhook[0]! };
+  }
+  if (!category) {
+    logger.warn(
+      { event: "indexnow.entity_path_unresolved", product: slug },
+      "IndexNow: sin categoría para la plantilla de ficha; no se anuncia",
+    );
+    return null;
+  }
+  return entityPath("product", { slug, category });
 }
 
 /**
@@ -148,7 +214,7 @@ export async function notifyProductChange(rawBody: string): Promise<void> {
   if (process.env.NODE_ENV !== "production" || indexingBlockedByEnv()) return;
   if (!indexNowKey()) return;
   if (!productAnnounceable(rawBody)) return;
-  const path = productPathFromWebhook(rawBody);
+  const path = await productPublicPathFromWebhook(rawBody);
   if (!path) return;
   const config = await getSiteConfig();
   if (isFallbackSiteConfig(config)) return;

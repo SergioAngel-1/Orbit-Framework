@@ -45,9 +45,14 @@ describe("namespaces que usan los Client Components", () => {
     /^\s*["']use client["']/.test(fs.readFileSync(file, "utf8")),
   );
 
-  it("hay Client Components que revisar", () => {
-    expect(clientFiles.length).toBeGreaterThan(20);
-  });
+  // Guarda contra un falso verde, contada sobre los componentes del starter: una instancia que
+  // los retira tiene menos, y entonces se salta.
+  it.skipIf(!fs.existsSync(path.join(SRC, "components/products")))(
+    "hay Client Components que revisar",
+    () => {
+      expect(clientFiles.length).toBeGreaterThan(20);
+    },
+  );
 
   it('cada `useTranslations("ns")` y `t.raw("ns")` raíz está en CLIENT_NAMESPACES', () => {
     const allowed = new Set<string>(CLIENT_NAMESPACES);

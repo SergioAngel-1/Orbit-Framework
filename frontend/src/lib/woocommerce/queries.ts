@@ -12,6 +12,26 @@
 //  el campo (la del framework por defecto).
 // ============================================================================
 
+import { productTemplateNeedsCategory } from "@/lib/instance/entity-paths";
+
+/**
+ * Categorías del producto con su padre, para el marcador `{category}` de la plantilla de
+ * ficha (`InstanceRegistry.entityPaths`; regla en `pickPrimaryCategory`). Solo se piden si
+ * la plantilla las necesita: sin ella, las consultas son las de siempre, byte a byte.
+ */
+const PRODUCT_CATEGORY_FIELDS = productTemplateNeedsCategory()
+  ? /* GraphQL */ `
+    productCategories(first: 20) {
+      nodes {
+        databaseId
+        slug
+        parentDatabaseId
+        # @translation ProductCategory: slug
+      }
+    }
+  `
+  : "";
+
 /** Campos del requisito de membresía de un producto. */
 const PRODUCT_MEMBERSHIP_FIELDS = /* GraphQL */ `
   hweMembership {
@@ -51,7 +71,7 @@ function productCardFragment(withMemberships: boolean): string {
       sourceUrl
       altText
     }
-    ${withMemberships ? PRODUCT_MEMBERSHIP_FIELDS : ""}
+    ${withMemberships ? PRODUCT_MEMBERSHIP_FIELDS : ""}${PRODUCT_CATEGORY_FIELDS}
     ... on SimpleProduct {
       onSale
       price
@@ -187,7 +207,7 @@ function productBySlugQuery(withMemberships: boolean): string {
       hweFields(locale: $locale) { key value }
       # @translation Product
       image { sourceUrl altText isReferenceImage }
-      ${withMemberships ? PRODUCT_MEMBERSHIP_FIELDS : ""}
+      ${withMemberships ? PRODUCT_MEMBERSHIP_FIELDS : ""}${PRODUCT_CATEGORY_FIELDS}
       ... on SimpleProduct {
         onSale price regularPrice salePrice stockStatus sku
         shortDescription description
@@ -235,7 +255,7 @@ export const PRODUCT_SLUGS_QUERY = /* GraphQL */ `
         seoNoindex
         seoCanonical
         # Visibilidad de catálogo de WooCommerce: HIDDEN no se anuncia en el sitemap.
-        catalogVisibility
+        catalogVisibility${PRODUCT_CATEGORY_FIELDS}
         # @translation Product: name slug
       }
     }

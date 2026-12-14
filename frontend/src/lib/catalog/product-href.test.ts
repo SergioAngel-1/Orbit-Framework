@@ -27,3 +27,34 @@ describe("categoryHref", () => {
     expect(categoryHref({ slug: "amor-propio" })).toBe("/categories/amor-propio");
   });
 });
+
+describe("con plantillas de ruta de la instancia (`entityPaths`)", () => {
+  it("la ficha y la categoría salen con la ruta de la plantilla; las landings la reservan", async () => {
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    vi.doMock("@/instance/registry", () => ({
+      instanceRegistry: {
+        revalidationTags: [],
+        entityPaths: { product: "/shop/{category}/{slug}", category: "/shop/{slug}" },
+      },
+    }));
+    try {
+      const hrefs = await import("./product-href");
+      expect(
+        hrefs.productHref({
+          slug: "camiseta",
+          urlSlug: "t-shirt",
+          category: { slug: "ropa", urlSlug: "clothes" },
+        }),
+      ).toBe("/shop/clothes/t-shirt");
+      // Sin categoría (caso degradado): la ruta del núcleo.
+      expect(hrefs.productHref({ slug: "camiseta" })).toBe("/products/camiseta");
+      expect(hrefs.categoryHref({ slug: "ropa" })).toBe("/shop/ropa");
+      const { reservedRootSegments } = await import("@/lib/landings/reserved-segments");
+      expect(reservedRootSegments([]).has("shop")).toBe(true);
+    } finally {
+      vi.doUnmock("@/instance/registry");
+      vi.resetModules();
+    }
+  });
+});

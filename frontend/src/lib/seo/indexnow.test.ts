@@ -108,3 +108,46 @@ describe("submitIndexNow", () => {
     ).resolves.toBe(0);
   });
 });
+
+describe("productPublicPathFromWebhook (plantillas de ruta)", () => {
+  it("sin plantilla, la ruta de siempre y sin consultar el catálogo", async () => {
+    const { productPublicPathFromWebhook } = await import("./indexnow");
+    const lookup = vi.fn();
+    await expect(
+      productPublicPathFromWebhook('{"slug":"vela-roja"}', lookup),
+    ).resolves.toBe("/products/vela-roja");
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("con `{category}`, lee la categoría del catálogo; si falta, la única del webhook", async () => {
+    vi.resetModules();
+    vi.doMock("@/instance/registry", () => ({
+      instanceRegistry: { entityPaths: { product: "/shop/{category}/{slug}" } },
+    }));
+    try {
+      const { productPublicPathFromWebhook } = await import("./indexnow");
+      await expect(
+        productPublicPathFromWebhook('{"slug":"vela"}', async () => ({
+          slug: "velas",
+        })),
+      ).resolves.toBe("/shop/velas/vela");
+      await expect(
+        productPublicPathFromWebhook(
+          '{"slug":"vela","categories":[{"id":3,"slug":"unica"}]}',
+          async () => null,
+        ),
+      ).resolves.toBe("/shop/unica/vela");
+      await expect(
+        productPublicPathFromWebhook(
+          '{"slug":"vela","categories":[{"slug":"a"},{"slug":"b"}]}',
+          async () => {
+            throw new Error("caído");
+          },
+        ),
+      ).resolves.toBeNull();
+    } finally {
+      vi.doUnmock("@/instance/registry");
+      vi.resetModules();
+    }
+  });
+});

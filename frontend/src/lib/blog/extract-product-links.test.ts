@@ -4,6 +4,7 @@ vi.mock("@/instance/registry", () => ({
   instanceRegistry: {
     revalidationTags: [],
     publicPaths: { "/products": "/productos" },
+    entityPaths: { product: "/shop/{category}/{slug}" },
   },
 }));
 
@@ -25,6 +26,13 @@ describe("productSlugFromPathname", () => {
     expect(productSlugFromPathname("/productos/camiseta")).toBe("camiseta");
     expect(productSlugFromPathname("/en/productos/camiseta")).toBe("camiseta");
     expect(productSlugFromPathname("/productos")).toBeNull();
+  });
+
+  it("reconoce la ruta de la plantilla de ficha (`entityPaths`)", () => {
+    expect(productSlugFromPathname("/shop/velas/vela-roja")).toBe("vela-roja");
+    expect(productSlugFromPathname("/en/shop/candles/red-candle")).toBe("red-candle");
+    expect(productSlugFromPathname("/shop/velas")).toBeNull();
+    expect(productSlugFromPathname("/shop/velas/vela-roja/learn")).toBeNull();
   });
 
   it("reconoce /product y /producto de WooCommerce", () => {

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -65,12 +65,18 @@ describe("el secreto TOTP no sale a un tercero", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("el QR se sirve desde nuestro propio endpoint", () => {
-    const component = readFileSync(
-      join(FRONTEND, "src/components/account/two-factor-setup.tsx"),
-      "utf8",
-    );
+  // El componente es del starter: sin él (una instancia que retira sus vistas), se salta.
+  const TWO_FACTOR_SETUP = join(
+    FRONTEND,
+    "src/components/account/two-factor-setup.tsx",
+  );
 
-    expect(component).toContain('"/api/auth/2fa/qr"');
-  });
+  it.skipIf(!existsSync(TWO_FACTOR_SETUP))(
+    "el QR se sirve desde nuestro propio endpoint",
+    () => {
+      const component = readFileSync(TWO_FACTOR_SETUP, "utf8");
+
+      expect(component).toContain('"/api/auth/2fa/qr"');
+    },
+  );
 });

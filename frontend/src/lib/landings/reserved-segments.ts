@@ -1,6 +1,7 @@
 import { routing } from "@/i18n/routing";
 import { instanceRegistry } from "@/instance/registry";
 import { publicRootSegments } from "@/lib/instance/public-paths";
+import { entityRootSegments } from "@/lib/instance/entity-paths";
 import { AREA_SEGMENT, CORE_ROOT_SEGMENTS } from "./core-segments";
 
 export { AREA_SEGMENT, CORE_ROOT_SEGMENTS };
@@ -26,9 +27,10 @@ export { AREA_SEGMENT, CORE_ROOT_SEGMENTS };
 // ============================================================================
 
 /**
- * Tramos reservados: los del núcleo, los códigos de idioma, `api`, los de la instancia y los
+ * Tramos reservados: los del núcleo, los códigos de idioma, `api`, los de la instancia, los
  * tramos PÚBLICOS de las rutas remapeadas (una landing en `/productos` también sería
- * inalcanzable detrás de la ruta pública de la tienda).
+ * inalcanzable detrás de la ruta pública de la tienda) y el primer tramo de las plantillas
+ * de ruta de las entidades (`entityPaths`).
  */
 export function reservedRootSegments(
   extra: readonly string[] = instanceRegistry.landings?.reservedRootSegments ?? [],
@@ -38,6 +40,7 @@ export function reservedRootSegments(
     ...routing.locales,
     "api",
     ...publicRootSegments(),
+    ...entityRootSegments(),
     ...extra,
   ]);
 }

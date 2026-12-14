@@ -715,6 +715,24 @@ caducan solas. En un host cerrado, todas las cookies llevan el prefijo `__Host-`
 **Revertir:** vaciar `HWE_HOSTS` y recrear el frontend; quitar los sitios de `conf.d/` y recargar
 Caddy. Los pedidos marcados con `_hwe_scope` se quedan en WordPress.
 
+## 3.17 v2.14 → v2.15: plantillas de ruta, rutas retiradas (410) y barra final (nota de actualización)
+
+Aditivo: sin los campos nuevos del registro, las URL, las consultas y las respuestas son las de v2.14.
+
+- **`InstanceRegistry.entityPaths`** (opcional): ruta pública de la ficha y de la categoría con marcadores
+  (`docs/FRONTEND_CONNECT.md` §A.4, «Plantillas de ruta por entidad»). Si la declaras, sirve esas rutas con tus
+  carpetas de `app/[locale]/`, usa `productHref`/`categoryHref` para la canónica y
+  `entityPathsByLocale` para los `hreflang` en tus vistas, añade el tramo a `hosts.store.pages` si usas
+  `HWE_HOSTS`, y, si retiras las vistas del starter, redirige `/products/*` y `/categories/*` con `redirects`.
+- **`redirects` con `gone: true`** y **`goneResponse`** (opcionales): 410 con `noindex` y página mínima.
+- **Barra final:** `next.config.mjs` activa `skipTrailingSlashRedirect` y el proxy responde el mismo 308.
+  Si tu instancia tenía su propio `proxy.ts` o `next.config.mjs` (zona gris), conserva los dos cambios
+  juntos: sin la rama 0.b del proxy, `/x/` dejaría de redirigir.
+- El matcher del proxy deja entrar ciertas rutas con extensión de WordPress; sin regla que case pasan como
+  antes. En producción Caddy atiende antes varias de ellas (ver la nota de §A.4).
+- Los tests del núcleo que vigilan ficheros del starter se saltan si el fichero no existe: si los habías
+  parcheado en tu instancia, vuelve a la versión del núcleo.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

@@ -207,6 +207,12 @@ const nextConfig = withNextIntl({
   reactStrictMode: true,
   poweredByHeader: false, // No revelar "X-Powered-By: Next.js".
 
+  // La barra final la quita el proxy (`src/proxy.ts`, paso 0.b) con el mismo 308 que
+  // Next aplicaba antes de él. Así una URL de legado del registro con barra
+  // (`/producto/x/`) llega a su destino en UN salto en vez de dos (308 + 301). Las rutas
+  // con barra entran en el proxy por una entrada propia de su `matcher`.
+  skipTrailingSlashRedirect: true,
+
   // La compresión la hace Caddy (`encode` en el Caddyfile), no Next. Con la de Next
   // activa, Next gzipea ANTES de llegar al proxy y Caddy no recomprime una respuesta
   // ya codificada: ningún navegador recibía zstd, que en el HTML de la portada de una

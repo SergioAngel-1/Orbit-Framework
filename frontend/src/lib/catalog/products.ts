@@ -36,6 +36,10 @@ import type {
   ProductCategory,
 } from "@/types/catalog";
 import { logReadFailure } from "@/lib/observability/read-failure";
+import {
+  readPrimaryCategory,
+  type RawProductCategories,
+} from "@/lib/catalog/primary-category";
 
 const CATALOG_REVALIDATE = 300;
 
@@ -68,7 +72,7 @@ interface RawReview {
   };
 }
 
-interface RawProductNode {
+interface RawProductNode extends RawProductCategories {
   id: string;
   databaseId: number;
   name: string;
@@ -138,7 +142,17 @@ function normalize(rawNode: RawProductNode, locale: string): CatalogProduct {
         }
       : null,
     membership: normalizeMembershipRequirement(node.hweMembership),
+    ...withPrimaryCategory(node, locale),
   };
+}
+
+/** `{ category }` solo si la consulta trajo las categorías (plantilla con `{category}`). */
+function withPrimaryCategory(
+  node: RawProductCategories & { slug: string },
+  locale?: string,
+): { category?: CatalogProduct["category"] } {
+  const category = readPrimaryCategory(node, locale);
+  return category === undefined ? {} : { category };
 }
 
 // ── Parámetros de filtro ──────────────────────────────────────────────────────
@@ -395,6 +409,8 @@ export interface ProductUrlEntry {
   seoCanonical?: string | null;
   /** Última edición en WooCommerce (sin zona: hora del sitio). Vacío si no la trae. */
   modified?: string;
+  /** Categoría principal, solo con una plantilla de ficha que lleve `{category}`. */
+  category?: CatalogProduct["category"];
 }
 
 export interface GetProductUrlsOptions {
@@ -416,7 +432,7 @@ const URL_PAGE_SIZE = 100;
 const MAX_URL_PAGES = 20;
 
 /** Forma cruda de la consulta de slugs (todo opcional: el stub de CI responde `{}`). */
-interface RawProductUrlNode {
+interface RawProductUrlNode extends RawProductCategories {
   slug: string;
   name: string;
   modified?: string | null;
@@ -472,6 +488,7 @@ export async function getProductUrls(
           hidden: node.catalogVisibility === "HIDDEN",
           ...(node.modified ? { modified: node.modified } : {}),
           ...readIndexControls(node),
+          ...withPrimaryCategory(node),
         });
       }
       const { hasNextPage, endCursor } = data.products?.pageInfo ?? {};

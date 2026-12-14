@@ -21,7 +21,13 @@ import {
   internalSecretHeaders,
 } from "@/lib/security/internal-secret";
 import { toInternalPath, toPublicPath } from "@/lib/instance/public-paths";
-import { compileRedirects, matchRedirect } from "@/lib/instance/redirects";
+import {
+  buildGoneHtml,
+  compileRedirects,
+  isLegacyPlatformPath,
+  matchRedirect,
+  type RedirectMatch,
+} from "@/lib/instance/redirects";
 import { ENV_NOINDEX_HEADER, indexingBlockedByEnv } from "@/lib/seo/indexing";
 import { normalizeReferralCode } from "@/lib/loyalty/referral-code";
 import { REF_COOKIE, refCookieOptions } from "@/lib/loyalty/ref-cookie";
@@ -51,7 +57,11 @@ import {
 //  Proxy compuesto (antes "middleware"; Next 16 renombró el convenio a `proxy`,
 //  mismo comportamiento y runtime edge):
 //   1. Barrera de Origin para escrituras en /api  (edge-compatible).
-//   2. Redirecciones 301 de la instancia (`InstanceRegistry.redirects`).
+//   0. Barra final: `/x/` → 308 a `/x` en UN salto, como hacía Next antes del proxy
+//      (`skipTrailingSlashRedirect` en `next.config.mjs`); si `/x` es una URL de legado
+//      del registro, la regla se aplica directamente, sin el 308 intermedio.
+//   2. Redirecciones 301/302 y rutas retiradas (410) de la instancia
+//      (`InstanceRegistry.redirects`).
 //   3. next-intl: detección/redirect/rewrite de locale (solo páginas).
 //   4. Refresh transparente del JWT: si caducó, lo renueva y lo propaga al
 //      navegador y al request en curso (para que el SSR vea el token fresco).
@@ -63,12 +73,16 @@ import {
 //      responde 404 si se pide directamente, con o sin mapa.
 //
 //  next-intl NO debe tocar /api ni archivos (sitemap.xml, *.png…): el matcher
-//  excluye rutas con punto, y /api se gestiona en su propia rama.
+//  excluye rutas con punto, y /api se gestiona en su propia rama. Las rutas con
+//  extensión de una web anterior en WordPress (`isLegacyPlatformPath`) y las que
+//  acaban en barra entran por entradas propias del matcher y salen en la rama 0.
 // ============================================================================
 
 const intlMiddleware = createMiddleware(routing);
 /** Reglas de `InstanceRegistry.redirects`, compiladas una vez por arranque. */
 const INSTANCE_REDIRECTS = compileRedirects();
+/** Página de las rutas retiradas (410), compuesta una vez con `goneResponse`. */
+const GONE_HTML = buildGoneHtml();
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function isExpired(token: string): boolean {
@@ -446,6 +460,27 @@ function notFound(requestId: string): NextResponse {
   return res;
 }
 
+/** Respuesta de una regla de legado: 301/302 al destino o 410 con la página mínima. */
+function legacyResponse(
+  match: RedirectMatch,
+  requestUrl: string,
+  requestId: string,
+): NextResponse {
+  const res =
+    match.status === 410
+      ? new NextResponse(GONE_HTML, {
+          status: 410,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "X-Robots-Tag": "noindex",
+            "Cache-Control": "public, max-age=3600",
+          },
+        })
+      : NextResponse.redirect(new URL(match.location, requestUrl), match.status);
+  res.headers.set(REQUEST_ID_HEADER, requestId);
+  return res;
+}
+
 /**
  * Cabeceras de un host cerrado en TODA respuesta que pasa por el proxy: nunca indexable
  * y sin `Referer` hacia fuera (un enlace a otro sitio no revela de dónde viene).
@@ -527,6 +562,28 @@ export async function proxy(request: NextRequest) {
 
   // 0) Tiendas por host. El `Host` lo fija Caddy; sin mapa, `known` es siempre true.
   const host = resolveHost(request.headers.get("host") ?? request.nextUrl.host);
+
+  // 0.b) Barra final y rutas con extensión de una web anterior. Next ya no quita la barra
+  //      (`skipTrailingSlashRedirect`): se hace aquí, con el mismo 308 y la misma consulta,
+  //      salvo que la ruta sin barra sea una URL de legado del registro, que se resuelve en
+  //      el mismo salto. Una ruta con extensión (`/wp-login.php`, `*-sitemap.xml`…) solo
+  //      entra por el matcher para eso: sin regla que case, sigue como si no hubiera
+  //      pasado por el proxy. Las reglas son del host principal (como en el paso 3).
+  const trailingSlash = pathname.length > 1 && pathname.endsWith("/");
+  const legacyFile =
+    !trailingSlash && pathname.includes(".") && isLegacyPlatformPath(pathname);
+  if (trailingSlash || legacyFile) {
+    const legacy =
+      host.known && storeClass(host) === null && !pathname.startsWith("/api/")
+        ? matchRedirect(pathname, request.nextUrl.search, INSTANCE_REDIRECTS)
+        : null;
+    if (legacy) return legacyResponse(legacy, request.url, requestId);
+    if (legacyFile) return NextResponse.next();
+    // `URL` y no `nextUrl.clone()`: `NextURL` recuerda la barra de la petición y la repone.
+    const url = new URL(request.url);
+    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+    return NextResponse.redirect(url, 308);
+  }
   // Rutas que no dependen del host: las firmadas (webhooks, revalidación), la salud y las
   // llamadas internas de WordPress con el secreto interno (p. ej. `/api/consent-stats`), que
   // llegan por la red interna con `Host: frontend:3000`.
@@ -587,14 +644,7 @@ export async function proxy(request: NextRequest) {
     hostClass === null
       ? matchRedirect(pathname, request.nextUrl.search, INSTANCE_REDIRECTS)
       : null;
-  if (legacy) {
-    const res = NextResponse.redirect(
-      new URL(legacy.location, request.url),
-      legacy.status,
-    );
-    res.headers.set(REQUEST_ID_HEADER, requestId);
-    return res;
-  }
+  if (legacy) return legacyResponse(legacy, request.url, requestId);
 
   // 4) Páginas: refresca (reconstruyendo el request) y deja que next-intl
   //    construya la respuesta de locale sobre el request ya actualizado.
@@ -709,5 +759,21 @@ export const config = {
     "/icon/:path*",
     "/apple-icon",
     "/apple-icon/:path*",
+    // Barra final (`/x/`, también con punto): Next ya no la quita antes del proxy
+    // (`skipTrailingSlashRedirect`); el paso 0.b responde el mismo 308, o la regla de
+    // legado en un solo salto.
+    "/:path(.+)/",
+    // Rutas con extensión típicas de una web anterior en WordPress: entran SOLO para que
+    // una regla del registro (301/302/410) pueda actuar; sin regla, pasan como siempre.
+    // Deben coincidir con `isLegacyPlatformPath` (`lib/instance/redirects.ts`).
+    "/wp-login.php",
+    "/xmlrpc.php",
+    "/wp-sitemap.xml",
+    "/sitemap_index.xml",
+    "/:file([^/]*-sitemap[^/]*\\.xml)",
+    "/wp-admin/:path*",
+    "/wp-content/:path*",
+    "/wp-includes/:path*",
+    "/wp-json/:path*",
   ],
 };

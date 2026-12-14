@@ -1,5 +1,5 @@
 import { instanceRegistry } from "@/instance/registry";
-import type { InstanceRedirect } from "./types";
+import type { GoneResponse, InstanceRedirect } from "./types";
 
 // ============================================================================
 //  Redirecciones 301 de la instancia (migración desde una web anterior),
@@ -15,6 +15,10 @@ import type { InstanceRedirect } from "./types";
 //  - Prefijo: `{ from: "/producto/*", to: "/products/*" }` — el resto de la ruta
 //    se copia en el `*` del destino (o se descarta si el destino no lo lleva).
 //  - La consulta (`?…`) de la petición se conserva si el destino no trae la suya.
+//  - Retirada: `{ from: "/catalogo-viejo/*", gone: true }` — responde 410 con
+//    `noindex` y la página mínima de `InstanceRegistry.goneResponse` (`buildGoneHtml`).
+//  - La barra final no cuenta: `/producto/x/` casa con la regla de `/producto/x` y el
+//    proxy responde en UN salto (ver `proxy.ts`, «barra final»).
 //
 //  Módulo PURO y apto para edge (lo importa `proxy.ts`): ni `server-only` ni
 //  logger. Una entrada inválida se descarta con un aviso en consola y el resto
@@ -36,8 +40,9 @@ export interface CompiledRedirects {
 
 interface CompiledRule {
   from: string;
+  /** Vacío en una regla `gone`. */
   to: string;
-  status: 301 | 302;
+  status: 301 | 302 | 410;
 }
 
 /** `/a/b/` → `/a/b`; la raíz se queda en `/`. */
@@ -73,6 +78,11 @@ export function compileRedirects(
   for (const entry of map.slice(0, MAX_INSTANCE_REDIRECTS)) {
     const rawFrom = typeof entry?.from === "string" ? entry.from.trim() : "";
     const to = typeof entry?.to === "string" ? entry.to.trim() : "";
+    const gone = (entry as { gone?: unknown } | null)?.gone;
+    if (gone !== undefined && typeof gone !== "boolean") {
+      invalid(strict, "`gone` debe ser true o false", entry);
+      continue;
+    }
     if (!rawFrom.startsWith("/") || rawFrom.startsWith("//")) {
       invalid(strict, "`from` debe ser una ruta que empiece por /", entry);
       continue;
@@ -89,6 +99,21 @@ export function compileRedirects(
     }
     if (RESERVED_PREFIXES.some((p) => from === p || from.startsWith(`${p}/`))) {
       invalid(strict, "`from` no puede ser una ruta interna (/api, /_next)", entry);
+      continue;
+    }
+    if (gone === true) {
+      if (entry.to !== undefined || entry.permanent !== undefined) {
+        invalid(strict, "una regla `gone` no lleva `to` ni `permanent`", entry);
+        continue;
+      }
+      const rule: CompiledRule = { from, to: "", status: 410 };
+      if (isPrefix) {
+        compiled.prefixes.push(rule);
+      } else if (compiled.exact.has(from)) {
+        invalid(strict, "`from` repetido (manda la primera)", entry);
+      } else {
+        compiled.exact.set(from, rule);
+      }
       continue;
     }
     if (!(to.startsWith("/") && !to.startsWith("//")) && !isAbsoluteHttp(to)) {
@@ -121,11 +146,17 @@ export function compileRedirects(
   return compiled;
 }
 
-export interface RedirectMatch {
-  /** Destino relativo al sitio o absoluto, con la consulta ya resuelta. */
-  location: string;
-  status: 301 | 302;
-}
+export type RedirectMatch =
+  | {
+      /** Destino relativo al sitio o absoluto, con la consulta ya resuelta. */
+      location: string;
+      status: 301 | 302;
+    }
+  | {
+      /** Ruta retirada: 410 con la página de `buildGoneHtml`. */
+      location: null;
+      status: 410;
+    };
 
 /**
  * Destino de una petición, o `null` si ninguna regla la cubre. `pathname` es la ruta
@@ -149,6 +180,7 @@ export function matchRedirect(
   let status: 301 | 302 = 301;
   const exact = rules.exact.get(path);
   if (exact) {
+    if (exact.status === 410) return { location: null, status: 410 };
     target = exact.to;
     status = exact.status;
   } else {
@@ -156,6 +188,7 @@ export function matchRedirect(
       (r) => path === r.from || path.startsWith(`${r.from}/`),
     );
     if (!rule) return null;
+    if (rule.status === 410) return { location: null, status: 410 };
     const rest = path.slice(rule.from.length).replace(/^\//, "");
     target = rule.to.includes("*")
       ? rule.to.replace("*", rest).replace(/\/+$/, "") || "/"
@@ -168,4 +201,113 @@ export function matchRedirect(
     location: hasOwnQuery || !search ? target : `${target}${search}`,
     status,
   };
+}
+
+// ── Página de una ruta retirada (410) ────────────────────────────────────────
+
+const GONE_DEFAULTS = {
+  lang: "es",
+  title: "Esta página ya no existe",
+  message:
+    "El contenido que buscas se retiró de forma permanente. Puedes seguir desde la página de inicio.",
+  links: [{ label: "Ir a la página de inicio", href: "/" }],
+  colors: { background: "#ffffff", foreground: "#1f2937", link: "#1d4ed8" },
+} as const;
+
+/** Un color CSS sencillo (hex, rgb/hsl, nombre): nada que pueda cerrar la regla. */
+const CSS_COLOR = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla)\([0-9.,%\s/]+\)|[a-z]{3,30})$/i;
+const LANG = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && CSS_COLOR.test(value.trim())
+    ? value.trim()
+    : fallback;
+}
+
+function safeHref(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const href = value.trim();
+  if (href.startsWith("/") && !href.startsWith("//") && !href.includes("\\"))
+    return href;
+  return isAbsoluteHttp(href) ? href : null;
+}
+
+function text(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
+}
+
+/**
+ * HTML mínimo y autocontenido de una ruta retirada (sin hojas de estilo externas, sin
+ * scripts, sin componentes), con los textos, enlaces y colores de `goneResponse`. Todo lo
+ * que viene del registro se escapa; un color o un enlace que no valen se ignoran.
+ */
+export function buildGoneHtml(
+  options: GoneResponse | undefined = instanceRegistry.goneResponse,
+): string {
+  const lang =
+    typeof options?.lang === "string" && LANG.test(options.lang)
+      ? options.lang
+      : GONE_DEFAULTS.lang;
+  const title = text(options?.title, GONE_DEFAULTS.title);
+  const message = text(options?.message, GONE_DEFAULTS.message);
+  const declared = Array.isArray(options?.links)
+    ? options!.links!
+    : GONE_DEFAULTS.links;
+  const links = declared
+    .map((link) => ({ label: text(link?.label, ""), href: safeHref(link?.href) }))
+    .filter(
+      (link): link is { label: string; href: string } => !!link.label && !!link.href,
+    );
+  const background = safeColor(
+    options?.colors?.background,
+    GONE_DEFAULTS.colors.background,
+  );
+  const foreground = safeColor(
+    options?.colors?.foreground,
+    GONE_DEFAULTS.colors.foreground,
+  );
+  const link = safeColor(options?.colors?.link, GONE_DEFAULTS.colors.link);
+  const items = links
+    .map(
+      (item) =>
+        `<li><a href="${escapeHtml(item.href)}">${escapeHtml(item.label)}</a></li>`,
+    )
+    .join("");
+  return (
+    `<!DOCTYPE html><html lang="${escapeHtml(lang)}"><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
+    `<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;` +
+    `background:${background};color:${foreground};font-family:system-ui,-apple-system,"Segoe UI",sans-serif;` +
+    `line-height:1.5}main{max-width:36rem;padding:2rem}h1{font-size:1.75rem;margin:0 0 1rem}` +
+    `ul{list-style:none;padding:0;margin:1.5rem 0 0}li{margin:.5rem 0}a{color:${link}}</style>` +
+    `</head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>` +
+    (items ? `<ul>${items}</ul>` : "") +
+    `</main></body></html>`
+  );
+}
+
+// ── Rutas con extensión de una web anterior en WordPress ─────────────────────
+
+/**
+ * Rutas típicas de una migración desde WordPress que llevan extensión (y que el matcher
+ * general del proxy, que excluye las rutas con punto, no veía). Deben coincidir con las
+ * entradas estáticas de `config.matcher` en `proxy.ts` (lo comprueba
+ * `tests/unit/proxy-legacy-paths.test.ts`). Solo actúan si casan con una regla del
+ * registro; si no, el proxy las deja pasar como si no hubiera entrado.
+ */
+const LEGACY_PLATFORM_PATH =
+  /^\/(wp-login\.php|xmlrpc\.php|wp-sitemap\.xml|sitemap_index\.xml|[^/]*-sitemap[^/]*\.xml|(wp-admin|wp-content|wp-includes|wp-json)(\/.*)?)$/;
+
+export function isLegacyPlatformPath(pathname: string): boolean {
+  return LEGACY_PLATFORM_PATH.test(pathname);
 }

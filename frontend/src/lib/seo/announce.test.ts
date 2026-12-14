@@ -36,3 +36,42 @@ describe("isPathAnnounced", () => {
     expect(isPathAnnounced("/categories-extra/x", {}, rules)).toBe(true);
   });
 });
+
+describe("isEntityPathAnnounced (plantillas de ruta)", () => {
+  it("sin plantilla compara solo la ruta interna de siempre", async () => {
+    const { entityAnnouncePaths } = await import("./announce");
+    expect(entityAnnouncePaths("product", { slug: "camiseta" })).toEqual([
+      "/products/camiseta",
+    ]);
+  });
+
+  it("con plantilla, una exclusión de la forma pública también cuenta", async () => {
+    vi.resetModules();
+    vi.doMock("@/instance/registry", () => ({
+      instanceRegistry: {
+        entityPaths: { product: "/shop/{category}/{slug}", category: "/shop/{slug}" },
+      },
+    }));
+    try {
+      const announce = await import("./announce");
+      const sitemap = await import("@/lib/instance/sitemap");
+      const product = { slug: "vela", category: { slug: "velas" } };
+      expect(announce.entityAnnouncePaths("product", product)).toEqual([
+        "/products/vela",
+        "/shop/velas/vela",
+      ]);
+      const byPublic = sitemap.resolveInstanceSitemap({ exclude: ["/shop/velas/*"] });
+      expect(announce.isEntityPathAnnounced("product", product, byPublic)).toBe(false);
+      const byInternal = sitemap.resolveInstanceSitemap({ exclude: ["/products/*"] });
+      expect(announce.isEntityPathAnnounced("product", product, byInternal)).toBe(
+        false,
+      );
+      expect(
+        announce.isEntityPathAnnounced("category", { slug: "otra" }, byPublic),
+      ).toBe(true);
+    } finally {
+      vi.doUnmock("@/instance/registry");
+      vi.resetModules();
+    }
+  });
+});

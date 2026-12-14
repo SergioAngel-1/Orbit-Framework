@@ -6,6 +6,33 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Added
+- **Plantillas de ruta por entidad (`InstanceRegistry.entityPaths`).** Una instancia declara la ruta pública
+  de la ficha y de la categoría con marcadores (`{ product: "/shop/{category}/{slug}", category:
+  "/shop/{slug}" }`). Un único helper puro (`lib/instance/entity-paths.ts`) la resuelve y lo usan
+  `productHref`/`categoryHref`, el sitemap, `llms.txt`, IndexNow, la reescritura de enlaces del blog y los
+  banners (que también reconocen la forma de la plantilla), las exclusiones del sitemap
+  (`isEntityPathAnnounced`) y los tramos reservados de las landings. `{category}` es la categoría **hoja**
+  del producto (con varias hojas, la de menor id, con el evento `catalog.entity_path_category_ambiguous`);
+  las consultas solo piden `productCategories` cuando la plantilla lo necesita. Se valida al cargar: marcador
+  desconocido, sin `{slug}`, `/api`, un idioma, una ruta del núcleo o un tramo de `publicPaths` abortan con un
+  mensaje claro. Sin el campo, todo es igual que en v2.14.
+- **Rutas retiradas (410).** Una regla de `InstanceRegistry.redirects` admite `gone: true` (sin `to`): el
+  proxy responde 410 con `X-Robots-Tag: noindex`, caché de una hora y una página HTML mínima y
+  autocontenida que la instancia personaliza con datos (`goneResponse`: título, mensaje, enlaces y colores).
+- **Rutas con extensión de una web anterior en WordPress** (`/wp-login.php`, `/xmlrpc.php`,
+  `/wp-sitemap.xml`, `/sitemap_index.xml`, `*-sitemap*.xml`, `/wp-admin/*`, `/wp-content/*`,
+  `/wp-includes/*`, `/wp-json/*`) entran en el matcher del proxy, pero solo actúan si casan con una regla
+  del registro; sin regla pasan como antes.
+
+### Changed
+- **Barra final en un solo salto.** `skipTrailingSlashRedirect` en `next.config.mjs`: el proxy quita la barra
+  final con el mismo 308 que aplicaba Next (consulta incluida), y una URL de legado con barra
+  (`/producto/x/`) llega a su destino con un único 301 (o 410) en vez de 308 + 301.
+- Los tests del núcleo que vigilan ficheros del starter (vistas privadas de `robots.txt`, segmentos
+  reservados, iconos de la landing de producto, QR del 2FA, formularios de HubSpot, Client Components) se
+  saltan si el fichero vigilado no existe: una instancia que retira el starter ya no los ve fallar.
+
 ## [2.14.0] — 2026-12-11
 
 **Tiendas por host** (contrato **2.8.0**, aditivo y apagado por defecto: sin `HWE_HOSTS` todo funciona como

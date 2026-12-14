@@ -1,3 +1,4 @@
+import type { EntityPathCategory } from "@/lib/instance/entity-paths";
 import type { ProductFieldValues } from "@/lib/instance/types";
 import type { MembershipRequirement } from "@/lib/memberships/types";
 // ============================================================================
@@ -38,6 +39,12 @@ export interface CatalogProduct {
    * sin requisito o con una respuesta antigua que no trae el campo.
    */
   membership?: MembershipRequirement | null;
+  /**
+   * Categoría principal (la hoja; ver `pickPrimaryCategory`) con su tramo de URL. Solo la
+   * trae la lectura cuando la plantilla de producto de la instancia lleva `{category}`
+   * (`InstanceRegistry.entityPaths`); sin ella, no viaja.
+   */
+  category?: EntityPathCategory | null;
 }
 
 export interface ProductAttributeOption {

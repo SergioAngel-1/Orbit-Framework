@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -31,9 +31,14 @@ const forms = sourceFiles(SRC)
   .filter(({ source }) => /<form\b/.test(source));
 
 describe("formularios y la captura de HubSpot", () => {
-  it("hay formularios que revisar", () => {
-    expect(forms.length).toBeGreaterThan(5);
-  });
+  // Guarda contra un falso verde, contada sobre los formularios del starter: una instancia que
+  // retira sus componentes no los tiene, y entonces se salta.
+  it.skipIf(!existsSync(join(SRC, "components/forms/contact-form.tsx")))(
+    "hay formularios que revisar",
+    () => {
+      expect(forms.length).toBeGreaterThan(5);
+    },
+  );
 
   it.each(forms)("$file decide si HubSpot lo captura", ({ file, source }) => {
     const tags = source.match(/<form\b[^>]*>/g) ?? [];

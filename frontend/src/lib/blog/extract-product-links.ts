@@ -1,4 +1,5 @@
 import { publicAliases } from "@/lib/instance/public-paths";
+import { matchEntityPath } from "@/lib/instance/entity-paths";
 
 const HREF_RE = /<a\s[^>]*?\bhref\s*=\s*(["'])(.*?)\1/gi;
 
@@ -30,14 +31,17 @@ const DEFAULT_LOCALES = ["es", "en"] as const;
 /**
  * De un pathname (`/products/camiseta`, `/en/products/camiseta`,
  * `/product/camiseta`) extrae el slug de producto, o null si no es una ficha.
- * Reconoce la forma interna (`/products`) y la pública de la instancia
- * (`/productos`, si `InstanceRegistry.publicPaths` la declara).
+ * Reconoce la forma interna (`/products`), la pública de la instancia
+ * (`/productos`, si `InstanceRegistry.publicPaths` la declara) y la de su plantilla
+ * de ficha (`/shop/<categoría>/<slug>`, si declara `entityPaths.product`).
  */
 export function productSlugFromPathname(
   pathname: string,
   locales: readonly string[] = DEFAULT_LOCALES,
 ): string | null {
   const parts = segmentsOf(pathname, locales);
+  const templated = matchEntityPath("product", parts);
+  if (templated) return templated.slug;
   const productSegments = new Set(["products", ...publicAliases("products")]);
   // Exactamente `<ruta>/<slug>`: una ruta que cuelga de la ficha no es la ficha.
   if (

@@ -6,7 +6,7 @@ import { getCategories } from "@/lib/catalog/products";
 import { publishedEditorialLandings } from "@/lib/landings/editorial-list";
 import { absoluteLocalized } from "@/lib/seo/urls";
 import { metaDescription } from "@/lib/seo/meta-description";
-import { isPathAnnounced } from "@/lib/seo/announce";
+import { isEntityPathAnnounced } from "@/lib/seo/announce";
 import { isSitemapPathExcluded, resolveInstanceSitemap } from "@/lib/instance/sitemap";
 import { currentScope } from "@/lib/hosts/scope-context";
 import { configForScope } from "@/lib/hosts/base-url";
@@ -82,7 +82,7 @@ export async function buildLlmsTxt(locale: string): Promise<string | null> {
   try {
     const categories = await getCategories(locale);
     const announced = categories.filter((cat) =>
-      isPathAnnounced(`/categories/${cat.slug}`, cat, rules),
+      isEntityPathAnnounced("category", cat, rules),
     );
     if (announced.length > 0) {
       lines.push("", `## ${t("sections.categories")}`);

@@ -157,11 +157,47 @@ export interface InstanceSitemap {
  * Redirección de la instancia (ver `lib/instance/redirects.ts`). `from` es la ruta PÚBLICA
  * tal como llega, exacta o un prefijo con `/*`; `to`, una ruta del sitio o una URL http(s)
  * (con `*` para copiar el resto de un prefijo). 301 salvo `permanent: false` (302).
+ *
+ * Con `gone: true` (y sin `to`) la ruta ya no existe ni tiene sustituta: el proxy responde
+ * **410** con `X-Robots-Tag: noindex` y la página mínima de `InstanceRegistry.goneResponse`.
  */
-export interface InstanceRedirect {
-  from: string;
-  to: string;
-  permanent?: boolean;
+export type InstanceRedirect =
+  | { from: string; to: string; permanent?: boolean; gone?: false }
+  | { from: string; gone: true; to?: never; permanent?: never };
+
+/** Un enlace de salida de la página 410. */
+export interface GoneResponseLink {
+  label: string;
+  /** Ruta del sitio (`/`, `/products`) o URL http(s). */
+  href: string;
+}
+
+/**
+ * Página mínima de una ruta retirada (410). Solo datos: el proxy la compone en un HTML
+ * autocontenido, sin hojas de estilo ni componentes. Sin el campo, textos neutros en español.
+ */
+export interface GoneResponse {
+  /** Título (`<title>` y encabezado). */
+  title?: string;
+  /** Párrafo bajo el título. */
+  message?: string;
+  /** Enlaces de salida. Por defecto, uno a la home. */
+  links?: readonly GoneResponseLink[];
+  /** Colores CSS (`#fff`, `rgb(…)`, un nombre). Uno inválido se ignora. */
+  colors?: { background?: string; foreground?: string; link?: string };
+  /** Idioma del documento (`lang`). Por defecto, `es`. */
+  lang?: string;
+}
+
+/**
+ * Plantillas de la ruta PÚBLICA de cada entidad del catálogo (ver
+ * `lib/instance/entity-paths.ts`), sin prefijo de idioma. Marcadores: `{slug}` (obligatorio)
+ * y, solo en `product`, `{category}` (la categoría hoja del producto).
+ * P. ej. `{ product: "/shop/{category}/{slug}", category: "/shop/{slug}" }`.
+ */
+export interface EntityPathTemplates {
+  product?: string;
+  category?: string;
 }
 
 /** Rutas que sirve un host de tienda de una clase (`lib/hosts/routes.ts`). */
@@ -203,6 +239,20 @@ export interface InstanceRegistry {
    * proxy antes que el idioma; ver `lib/instance/redirects.ts`. Sin el campo, ninguna.
    */
   redirects?: readonly InstanceRedirect[];
+  /**
+   * Página de las rutas retiradas (`redirects` con `gone: true`, 410): título, mensaje,
+   * enlaces de salida y colores. Sin el campo, la neutra del núcleo.
+   */
+  goneResponse?: GoneResponse;
+  /**
+   * Rutas públicas de la ficha de producto y de la categoría con marcadores
+   * (`"/shop/{category}/{slug}"`, `"/shop/{slug}"`). Todos los consumidores del núcleo
+   * (enlaces, sitemap, `llms.txt`, IndexNow, enlaces del blog y de los banners) emiten esa
+   * ruta; la instancia la sirve con sus carpetas de `app/[locale]/` (el proxy no reescribe).
+   * Para esa entidad la plantilla manda sobre `publicPaths`. Sin el campo, `/products/<slug>`
+   * y `/categories/<slug>` de siempre.
+   */
+  entityPaths?: EntityPathTemplates;
   /**
    * Días que dura la cookie de referido `hwe_ref`, entero de 1 a 365. Sin el campo, 30. Va aquí y
    * no en el Control Center porque la escribe el proxy, que no consulta la config.

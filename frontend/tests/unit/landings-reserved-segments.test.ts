@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { instanceRegistry } from "@/instance/registry";
 import { reservedRootSegments } from "@/lib/landings/reserved-segments";
@@ -26,14 +26,23 @@ function staticRouteSegments(): string[] {
     );
 }
 
-describe("segmentos reservados de la raíz", () => {
-  it("el recorrido de app/[locale] encuentra las rutas (guarda contra un falso verde)", () => {
-    const segments = staticRouteSegments();
+/**
+ * La guarda contra el falso verde vigila las vistas del starter: una instancia que las
+ * retira (y sirve las suyas) no tiene `app/[locale]/products`, y ahí no aplica.
+ */
+const STARTER_VIEWS = existsSync(resolve(APP_DIR, "products"));
 
-    expect(segments).toEqual(
-      expect.arrayContaining(["products", "blog", "cart", "learn"]),
-    );
-  });
+describe("segmentos reservados de la raíz", () => {
+  it.skipIf(!STARTER_VIEWS)(
+    "el recorrido de app/[locale] encuentra las rutas (guarda contra un falso verde)",
+    () => {
+      const segments = staticRouteSegments();
+
+      expect(segments).toEqual(
+        expect.arrayContaining(["products", "blog", "cart", "learn"]),
+      );
+    },
+  );
 
   it("toda ruta estática de un tramo está reservada", () => {
     const reserved = reservedRootSegments(

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { QUALITY_ICON_KEYS } from "@/components/landings/product/quality-icons";
 import { withTranslations } from "@/lib/i18n/translation";
 import { ADVICE_MAX_PER_TYPE } from "@/lib/landings/advice";
 import { LANDING_MAX_COMPONENTS, LANDING_MAX_QUALITIES } from "@/lib/landings/limits";
@@ -142,12 +141,28 @@ describe("hwe-product-landing ↔ frontend", () => {
     expect(repeaters.advice?.maxRows).toBe(2 * ADVICE_MAX_PER_TYPE);
   });
 
-  it("el set de íconos del plugin es el del starter", () => {
-    const block =
-      FIELDS_PHP.match(/const DEFAULT_ICONS\s*=\s*\[([\s\S]*?)\];/)?.[1] ?? "";
-    const keys = [...block.matchAll(/'([a-z][a-z0-9-]*)'\s*=>/g)].map((m) => m[1]);
+  // Los íconos viven en un componente del starter: una instancia que retira sus vistas no
+  // lo tiene, y la comprobación se salta (import dinámico por ruta variable, para que la
+  // falta del fichero no rompa la carga de todo el archivo).
+  const QUALITY_ICONS = resolve(
+    process.cwd(),
+    "src/components/landings/product/quality-icons.tsx",
+  );
 
-    expect(keys.length).toBe(12);
-    expect(QUALITY_ICON_KEYS).toEqual(keys);
-  });
+  it.skipIf(!existsSync(QUALITY_ICONS))(
+    "el set de íconos del plugin es el del starter",
+    async () => {
+      const { QUALITY_ICON_KEYS } = (await import(
+        /* @vite-ignore */ QUALITY_ICONS
+      )) as {
+        QUALITY_ICON_KEYS: readonly string[];
+      };
+      const block =
+        FIELDS_PHP.match(/const DEFAULT_ICONS\s*=\s*\[([\s\S]*?)\];/)?.[1] ?? "";
+      const keys = [...block.matchAll(/'([a-z][a-z0-9-]*)'\s*=>/g)].map((m) => m[1]);
+
+      expect(keys.length).toBe(12);
+      expect(QUALITY_ICON_KEYS).toEqual(keys);
+    },
+  );
 });
