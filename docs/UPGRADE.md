@@ -792,7 +792,7 @@ Contrato sin cambios (**2.9.0**); todo es núcleo y llega con el merge.
 - **Tags de la instancia.** `POST /api/revalidate` con `{"tag":"*"}` revalida también los de
   `instanceRegistry.revalidationTags`: no hay que declarar nada nuevo.
 
-## 3.21 Sin publicar: namespaces de cliente de la instancia (nota de actualización)
+## 3.21 v2.16.2 → v2.17.0: namespaces de cliente de la instancia (nota de actualización)
 
 Aditivo: sin el campo nuevo, nada cambia.
 

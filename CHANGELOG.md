@@ -6,6 +6,12 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.17.0] — 2026-12-15
+
+Una instancia con Client Components propios declara sus namespaces de mensajes. El contrato no
+cambia (**2.9.0**): el campo es solo de frontend y lo impone su tipo. Nota de actualización en
+`docs/UPGRADE.md` §3.21.
+
 ### Añadido
 
 - **`InstanceRegistry.clientNamespaces`** (opcional, solo datos): namespaces de mensajes que leen
