@@ -6,6 +6,18 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- **`InstanceRegistry.clientNamespaces`** (opcional, solo datos): namespaces de mensajes que leen
+  los Client Components de la instancia. `pickClientMessages` manda al navegador los de
+  `CLIENT_NAMESPACES` más estos, sin duplicados (`clientNamespaces()` da la lista), y
+  `lib/i18n/client-messages.test.ts` acepta la unión al recorrer los Client Components. Antes, una
+  instancia con un Client Component propio no tenía cómo declararlos: el test fallaba en su CI y,
+  bajo el layout del núcleo, sus textos salían como clave cruda en el navegador. Un namespace
+  declarado que no exista en el catálogo de algún idioma hace fallar el test. Sin el campo, el
+  resultado es idéntico. El ejemplo vivo declara uno con su Client Component. Nota en
+  `docs/UPGRADE.md` §3.21.
+
 ## [2.16.2] — 2026-12-14
 
 Las páginas estáticas salían sin datos hasta 5 minutos después de cada despliegue. El contrato no

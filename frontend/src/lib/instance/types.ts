@@ -11,6 +11,7 @@
  * - `decorPresets` (módulo `banners`): visuales decorativos de plantilla.
  * - `landings` (módulo `landings`): landings con diseño propio y sus secciones únicas.
  * - `productFields` (mu-plugin `hwe-product-fields`): declaración de los campos de producto.
+ * - `clientNamespaces`: namespaces de mensajes que leen los Client Components de la instancia.
  */
 
 import type { ColorScheme } from "@/lib/config/types";
@@ -291,4 +292,12 @@ export interface InstanceRegistry {
    * de `Product.hweFields(locale)` y se tipan con `ProductFieldValues`.
    */
   productFields?: Record<string, ProductFieldDeclaration>;
+  /**
+   * Namespaces de mensajes (claves raíz del catálogo) que leen los Client Components PROPIOS
+   * de la instancia (`useTranslations("miNamespace")`). Se suman a `CLIENT_NAMESPACES`
+   * (`lib/i18n/client-messages.ts`): el layout los manda al navegador y el test que recorre
+   * los Client Components los acepta. Cada uno debe existir en el catálogo de todos los
+   * idiomas (un test lo comprueba). Sin el campo, viajan solo los del núcleo.
+   */
+  clientNamespaces?: readonly string[];
 }

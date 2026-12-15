@@ -2,7 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import es from "@/i18n/messages/es.json";
-import { CLIENT_NAMESPACES, pickClientMessages } from "./client-messages";
+import { catalogFor } from "@/i18n/messages/catalogs";
+import { routing } from "@/i18n/routing";
+import { instanceRegistry } from "@/instance/registry";
+import {
+  CLIENT_NAMESPACES,
+  clientNamespaces,
+  pickClientMessages,
+} from "./client-messages";
 
 const SRC = path.resolve(__dirname, "../..");
 
@@ -37,9 +44,56 @@ describe("pickClientMessages", () => {
   });
 });
 
+describe("namespaces de cliente de la instancia (`clientNamespaces`)", () => {
+  const catalog = {
+    login: { a: "1" },
+    legal: { b: "2" },
+    exampleWidget: { title: "Hola" },
+  };
+
+  it("sin el campo, la lista es exactamente la del núcleo y el reparto no cambia", () => {
+    expect(clientNamespaces({})).toEqual([...CLIENT_NAMESPACES]);
+    expect(pickClientMessages(catalog, clientNamespaces({}))).toEqual({
+      login: { a: "1" },
+    });
+  });
+
+  it("suma los namespaces de la instancia, tras los del núcleo y sin duplicados", () => {
+    const namespaces = clientNamespaces({
+      clientNamespaces: ["exampleWidget", "login", "exampleWidget"],
+    });
+    expect(namespaces).toEqual([...CLIENT_NAMESPACES, "exampleWidget"]);
+    expect(pickClientMessages(catalog, namespaces)).toEqual({
+      login: { a: "1" },
+      exampleWidget: { title: "Hola" },
+    });
+  });
+
+  it("por defecto lee el registro de la instancia", () => {
+    expect(clientNamespaces()).toEqual(clientNamespaces(instanceRegistry));
+    const extra = instanceRegistry.clientNamespaces ?? [];
+    const picked = pickClientMessages(catalogFor(routing.defaultLocale));
+    for (const namespace of extra) expect(picked, namespace).toHaveProperty(namespace);
+  });
+
+  // Declarar un namespace que no existe no rompe nada en ejecución (simplemente no viaja), así
+  // que sin esta guarda una errata pasaría desapercibida hasta ver la clave cruda.
+  it("cada namespace declarado existe en el catálogo de todos los idiomas", () => {
+    const missing: string[] = [];
+    for (const locale of routing.locales) {
+      const messages = catalogFor(locale) as Record<string, unknown>;
+      for (const namespace of instanceRegistry.clientNamespaces ?? []) {
+        if (!(namespace in messages)) missing.push(`${locale}: ${namespace}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+});
+
 // El síntoma de olvidar un namespace es un texto con la clave cruda, y solo en el
 // navegador: ningún tipo ni build lo ve. Esta guarda recorre los Client
-// Components y comprueba que cada namespace que leen está en la lista.
+// Components y comprueba que cada namespace que leen está en la lista (la del núcleo
+// más `instanceRegistry.clientNamespaces`).
 describe("namespaces que usan los Client Components", () => {
   const clientFiles = sourceFiles(SRC).filter((file) =>
     /^\s*["']use client["']/.test(fs.readFileSync(file, "utf8")),
@@ -54,8 +108,8 @@ describe("namespaces que usan los Client Components", () => {
     },
   );
 
-  it('cada `useTranslations("ns")` y `t.raw("ns")` raíz está en CLIENT_NAMESPACES', () => {
-    const allowed = new Set<string>(CLIENT_NAMESPACES);
+  it('cada `useTranslations("ns")` y `t.raw("ns")` raíz está en CLIENT_NAMESPACES o en los de la instancia', () => {
+    const allowed = new Set<string>(clientNamespaces(instanceRegistry));
     const missing: string[] = [];
     for (const file of clientFiles) {
       const source = fs.readFileSync(file, "utf8");

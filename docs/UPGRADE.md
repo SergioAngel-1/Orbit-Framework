@@ -792,6 +792,17 @@ Contrato sin cambios (**2.9.0**); todo es núcleo y llega con el merge.
 - **Tags de la instancia.** `POST /api/revalidate` con `{"tag":"*"}` revalida también los de
   `instanceRegistry.revalidationTags`: no hay que declarar nada nuevo.
 
+## 3.21 Sin publicar: namespaces de cliente de la instancia (nota de actualización)
+
+Aditivo: sin el campo nuevo, nada cambia.
+
+- **`InstanceRegistry.clientNamespaces`.** Si tu instancia tiene Client Components propios que leen
+  namespaces suyos, declara esos namespaces en `src/instance/registry.ts` en vez de editar
+  `CLIENT_NAMESPACES` en `lib/i18n/client-messages.ts` (núcleo: el merge lo pisaría). Si ya lo
+  editaste, deja el archivo como el del framework y pasa tus entradas al registro.
+- `lib/i18n/client-messages.test.ts` acepta la unión y comprueba que cada namespace declarado existe
+  en el catálogo de todos tus idiomas (`docs/FRONTEND_CONNECT.md` §A.4).
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

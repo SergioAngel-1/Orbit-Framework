@@ -21,7 +21,8 @@ un tag ISR propio, una vista que lee el campo y un beneficio de membresía propi
 | `backend/tests/Unit/Instance/ExampleMembershipBenefitTest.php` | `backend/tests/Unit/Instance/` | El beneficio se registra, se configura por nivel y solo actúa con el beneficio y el módulo encendidos |
 | `backend/tests/Unit/Instance/ExamplePublicConfigTest.php` | `backend/tests/Unit/Instance/` | El campo sale por la config pública y el tag se acepta |
 | `backend/tests/Unit/Instance/ExampleLandingTest.php` | `backend/tests/Unit/Instance/` | La landing del ejemplo llega al registro de `hwe-landings` y manda sobre una del panel |
-| `frontend/src/instance/registry.ts` | `frontend/src/instance/registry.ts` | `revalidationTags: ["example"]`, la landing `example-guide` (con su sección única) y `reservedRootSegments` |
+| `frontend/src/instance/registry.ts` | `frontend/src/instance/registry.ts` | `revalidationTags: ["example"]`, `clientNamespaces: ["about"]`, la landing `example-guide` (con su sección única) y `reservedRootSegments` |
+| `frontend/src/components/example/example-about-badge.tsx` | (ruta nueva) | Un Client Component propio que lee un namespace fuera de `CLIENT_NAMESPACES`, declarado en `instanceRegistry.clientNamespaces` |
 | `frontend/src/components/landings/editorial/unique-sections.tsx` | (mismo archivo del starter, vacío) | El mapa `clave → pieza` de las secciones únicas: `example-callout` |
 | `frontend/src/instance/example-landing.test.ts` | `frontend/src/instance/` | La única se inserta tras `s1`, absorbe la FAQ y tiene pieza |
 | `frontend/src/instance/config.d.ts` | `frontend/src/instance/config.d.ts` | *Module augmentation* de `InstanceConfig` |

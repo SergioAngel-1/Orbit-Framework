@@ -11,7 +11,14 @@
 //  `client-messages.test.ts` recorre el código y falla si un Client Component usa
 //  un namespace que no esté aquí (el síntoma de olvidarlo sería un texto con la
 //  clave cruda, solo en el navegador).
+//
+//  Una instancia con Client Components propios que leen SUS namespaces los declara
+//  en `instanceRegistry.clientNamespaces` (solo datos): se suman a esta lista. Sin
+//  el campo, el resultado es exactamente el de esta lista.
 // ============================================================================
+
+import { instanceRegistry } from "@/instance/registry";
+import type { InstanceRegistry } from "@/lib/instance/types";
 
 export const CLIENT_NAMESPACES = [
   "account",
@@ -36,12 +43,25 @@ export const CLIENT_NAMESPACES = [
   "wishlist",
 ] as const;
 
-/** Solo los namespaces que usa algún Client Component. */
+/**
+ * Namespaces que viajan al navegador: los del núcleo y, detrás, los que declara la
+ * instancia (`clientNamespaces`), sin duplicados y en ese orden.
+ */
+export function clientNamespaces(
+  registry: Pick<InstanceRegistry, "clientNamespaces"> = instanceRegistry,
+): readonly string[] {
+  return [
+    ...new Set<string>([...CLIENT_NAMESPACES, ...(registry.clientNamespaces ?? [])]),
+  ];
+}
+
+/** Solo los namespaces que usa algún Client Component (núcleo + instancia). */
 export function pickClientMessages(
   messages: Record<string, unknown>,
+  namespaces: readonly string[] = clientNamespaces(),
 ): Record<string, unknown> {
   const picked: Record<string, unknown> = {};
-  for (const namespace of CLIENT_NAMESPACES) {
+  for (const namespace of namespaces) {
     if (namespace in messages) picked[namespace] = messages[namespace];
   }
   return picked;

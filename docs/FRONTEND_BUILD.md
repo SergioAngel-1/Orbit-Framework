@@ -333,8 +333,9 @@ concreto página por página. Plantilla de razonamiento:
 ## Mensajes de cliente por tramo de ruta
 
 `NextIntlClientProvider` serializa en el HTML de cada página lo que recibe. El layout heredado pasa
-`pickClientMessages(messages)`: los namespaces de `CLIENT_NAMESPACES`, unos 17 KB con el catálogo del
-starter. Es poco, y por eso el starter no lo reparte. Si tu catálogo crece (decenas de KB en cada
+`pickClientMessages(messages)`: los namespaces de `CLIENT_NAMESPACES` más los que declare
+`instanceRegistry.clientNamespaces` (los de tus Client Components propios; `docs/FRONTEND_CONNECT.md`
+§A.4), unos 17 KB con el catálogo del starter. Es poco, y por eso el starter no lo reparte. Si tu catálogo crece (decenas de KB en cada
 página, incluidas las landings que no los usan), reparte por tramo:
 
 1. En la raíz deja solo lo que usa el armazón (cabecera, pie, carrito).
