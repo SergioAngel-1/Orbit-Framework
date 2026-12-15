@@ -62,6 +62,10 @@ export const instanceRegistry: InstanceRegistry = {
     example_usage: { type: "textarea", label: "Modo de uso" },
     example_weight: { type: "number", label: "Peso (g)" },
   },
+  // Namespaces de mensajes de los Client Components propios: `components/example/` lee
+  // `about`, que el núcleo no manda al navegador. Se suman a `CLIENT_NAMESPACES`; cada uno
+  // debe existir en el catálogo de todos los idiomas (lo comprueba `client-messages.test.ts`).
+  clientNamespaces: ["about"],
   landings: {
     // La ruta `/example` de este ejemplo es de UN solo tramo: una landing de raíz no puede
     // ocuparlo (el test de segmentos reservados lo exige).

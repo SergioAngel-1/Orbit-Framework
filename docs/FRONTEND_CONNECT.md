@@ -1322,6 +1322,33 @@ si el proxy no hubiera entrado. Ojo en producción: el `Caddyfile` atiende antes
 `/wp-includes/*`, los sitemaps `.xml` y las formas exactas `/wp-admin` (sin `ADMIN_DOMAIN`) y
 `/wp-json`. Una regla para las demás solo actúa sin Caddy delante (desarrollo).
 
+### Mensajes de los Client Components propios (`InstanceRegistry.clientNamespaces`)
+
+El layout del núcleo manda al navegador solo los namespaces de mensajes que leen los Client
+Components del starter (`CLIENT_NAMESPACES`, `lib/i18n/client-messages.ts`). Un Client Component
+de la instancia que lea un namespace propio (`useTranslations("configurator")`) lo declara en el
+registro, con solo datos:
+
+```ts
+export const instanceRegistry: InstanceRegistry = {
+  revalidationTags: [],
+  // Claves raíz de `messages/<idioma>.json` que leen tus Client Components.
+  clientNamespaces: ["configurator", "booking"],
+};
+```
+
+- `pickClientMessages` (el layout) manda los del núcleo y, detrás, los declarados, sin duplicados
+  (`clientNamespaces()` devuelve la lista resultante).
+- `lib/i18n/client-messages.test.ts` recorre **todos** los Client Components de `src/` (los de la
+  instancia incluidos) y acepta la unión; un namespace usado y no declarado lo hace fallar. El
+  síntoma de olvidarlo sería la clave cruda, solo en el navegador.
+- Cada namespace declarado debe existir en el catálogo de **todos** los idiomas de
+  `routing.locales`: el mismo test falla con una errata, en vez de dejar que no viaje en silencio.
+- Solo para namespaces de Client Components: los Server Components resuelven los suyos en el
+  servidor y no hace falta declararlos. Un namespace grande viaja en el HTML de cada página; si pesa,
+  reparte por tramo (`docs/FRONTEND_BUILD.md`, «Mensajes de cliente por tramo de ruta»).
+- Sin el campo, el navegador recibe exactamente lo mismo que antes.
+
 ## A.5 Design tokens (paleta/tipografía dinámica)
 
 `design.colors.*`/`design.typography.*` (§A.3) están pensados para mapearse 1:1 a variables

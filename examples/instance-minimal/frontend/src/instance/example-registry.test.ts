@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { instanceRegistry } from "@/instance/registry";
 import { resolveTimeZone } from "@/i18n/request";
+import { catalogFor } from "@/i18n/messages/catalogs";
+import { pickClientMessages } from "@/lib/i18n/client-messages";
 import { toInternalPath, toPublicPath } from "@/lib/instance/public-paths";
 import {
   isSitemapPathExcluded,
@@ -15,7 +17,9 @@ import {
 
 describe("registro del ejemplo (contrato 2.2)", () => {
   it("sirve `/about` en `/nosotros` y deshace el camino", () => {
-    expect(instanceRegistry.publicPaths).toMatchObject({ "/about": "/nosotros" });
+    expect(instanceRegistry.publicPaths).toMatchObject({
+      "/about": "/nosotros",
+    });
     expect(toPublicPath("/about", "es")).toBe("/nosotros");
     expect(toInternalPath("/nosotros", "es")).toBe("/about");
   });
@@ -42,5 +46,15 @@ describe("registro del ejemplo (contrato 2.2)", () => {
     expect(resolveTimeZone("es")).toBe("America/Bogota");
     // Un idioma sin entrada del mapa cae al valor de la instancia, no al de la plantilla.
     expect(resolveTimeZone("en")).toBe("America/Bogota");
+  });
+});
+
+describe("registro del ejemplo: namespaces de cliente propios", () => {
+  it("manda al navegador el namespace que lee su Client Component", () => {
+    expect(instanceRegistry.clientNamespaces).toEqual(["about"]);
+    const picked = pickClientMessages(catalogFor("es"));
+    expect(picked).toHaveProperty("about");
+    // Los del núcleo siguen viajando.
+    expect(picked).toHaveProperty("login");
   });
 });

@@ -7,7 +7,7 @@ conflictos en nada de lo que pongas aquí.
 
 | Ruta | Para qué |
 |---|---|
-| `registry.ts` | El registro de la instancia. Es el **único** módulo de esta carpeta que el núcleo importa (ver `InstanceRegistry` en `src/lib/instance/types.ts`). Rellena sus campos según necesites: `publicPaths` para servir las rutas internas con tramos propios (`/products` → `/productos`), `entityPaths` para la ruta pública de la ficha y la categoría con marcadores (`/shop/{category}/{slug}`), `redirects` (301/302 o `gone: true` → 410, con la página de `goneResponse`) para las URL de la web anterior, `timeZone` para la zona horaria de la tienda, `revalidationTags` para tags ISR… |
+| `registry.ts` | El registro de la instancia. Es el **único** módulo de esta carpeta que el núcleo importa (ver `InstanceRegistry` en `src/lib/instance/types.ts`). Rellena sus campos según necesites: `publicPaths` para servir las rutas internas con tramos propios (`/products` → `/productos`), `entityPaths` para la ruta pública de la ficha y la categoría con marcadores (`/shop/{category}/{slug}`), `redirects` (301/302 o `gone: true` → 410, con la página de `goneResponse`) para las URL de la web anterior, `timeZone` para la zona horaria de la tienda, `clientNamespaces` para los namespaces de mensajes que leen tus Client Components, `revalidationTags` para tags ISR… |
 | `config.d.ts` | Ejemplo (comentado) de cómo ampliar `InstanceConfig` con tus ajustes, para que `SiteConfig.instance` quede tipado. |
 | `lib/` | El dominio de tu instancia (fetchers, formato, validación…). Solo lo usa tu propio código: el núcleo nunca lo importa. |
 
