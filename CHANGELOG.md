@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.18.0] — 2026-12-20
+
 El grupo «Módulos» del Control Center se genera desde el catálogo de módulos y cada entrada
 activa o desactiva su plugin; cada instancia elige además qué plugins de módulo lleva. El contrato
 no cambia (**2.9.0**): `config.modules` conserva su forma.

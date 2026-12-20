@@ -803,7 +803,7 @@ Aditivo: sin el campo nuevo, nada cambia.
 - `lib/i18n/client-messages.test.ts` acepta la unión y comprueba que cada namespace declarado existe
   en el catálogo de todos tus idiomas (`docs/FRONTEND_CONNECT.md` §A.4).
 
-## 3.22 v2.17.0 → próxima: grupo «Módulos» generado (nota de actualización)
+## 3.22 v2.17.0 → v2.18.0: grupo «Módulos» generado (nota de actualización)
 
 Contrato sin cambios (**2.9.0**); todo es núcleo y llega con el merge. Una instancia que no haga
 nada sigue funcionando: `wp hwe setup` y `modules` de `instance.config.json` hacen lo mismo y
@@ -835,7 +835,7 @@ nada sigue funcionando: `wp hwe setup` y `modules` de `instance.config.json` hac
 - **Permisos.** El interruptor exige `activate_plugins` además de `manage_options`; sin él se ve
   deshabilitado.
 
-## 3.23 v2.17.0 → próxima: cada instancia elige qué plugins de módulo lleva (nota de actualización)
+## 3.23 v2.17.0 → v2.18.0: cada instancia elige qué plugins de módulo lleva (nota de actualización)
 
 Contrato sin cambios (**2.9.0**). **Si no haces nada, todo sigue como hoy**: los once plugins de módulo
 siguen en disco y, mientras `wp hwe setup` no vuelva a ejecutarse con la clave `modules`, WordPress
