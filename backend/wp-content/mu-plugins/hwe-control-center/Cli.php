@@ -16,8 +16,10 @@ namespace HWE\ControlCenter;
  * Solo se registra si WP-CLI está presente (ver hwe-control-center.php).
  *
  * Clave `modules` (opcional): lista de ids de módulo a dejar ACTIVOS
- * (`["banners"]`). `Modules::applySetup()` activa los listados y desactiva los
- * demás del catálogo. Sin esta clave no se toca ningún plugin. El estado de los
+ * (`["banners"]`) y, a la vez, los que la instancia LLEVA. `Modules::applySetup()` guarda esa
+ * elección, activa los listados y desactiva los demás del catálogo, que desde entonces no
+ * existen para este WordPress (salvo uno que otro plugin activo exija). Sin esta clave no se
+ * toca ningún plugin ni la elección. El estado de los
  * módulos no se guarda en la config: la fuente de verdad es si el plugin está
  * activo (ver `Modules` y `RestApi`).
  */
@@ -125,6 +127,13 @@ class Cli {
                 implode(', ', $applied['activated']),
                 implode(', ', $applied['deactivated'])
             ));
+            foreach ($applied['kept'] as $id => $dependents) {
+                \WP_CLI::warning(sprintf(
+                    'El módulo «%s» no está en `modules` pero se conserva activo: lo exige %s. Añádelo a `modules` o retira antes ese plugin.',
+                    $id,
+                    implode(', ', $dependents)
+                ));
+            }
         }
 
         // Mismo camino que el guardado de wp-admin: sincroniza Woo (moneda, invitados,

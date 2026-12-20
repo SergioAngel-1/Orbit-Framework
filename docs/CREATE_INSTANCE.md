@@ -16,8 +16,9 @@ páginas legales) ver `docs/CUSTOMIZATION.md`; para producción ver `docs/GO-LIV
 > **Atajo: `tools/create-instance.sh`.** Una vez clonado, `bash tools/create-instance.sh <slug> --name
 > "Marca"` en la raíz del clon hace las secciones 2–7 de esta guía: `.env` y `frontend/.env.local` con
 > el slug y los puertos, secretos (`generate-secrets.sh`, `HWE_SECRETS_KEY`, `HWE_2FA_KEY`),
-> `instance.config.json` con el nombre de marca, y con `--plugin` el plugin `hwe-instance-<slug>/` y el
-> override de Docker. Con `--up` levanta la pila (§5–§6) y ejecuta `tools/doctor.mjs`. Sin `--up` no
+> `instance.config.json` con el nombre de marca, con `--modules shipping,consent-log` los módulos que lleva
+> la instancia (van a `modules` y los demás plugins de módulo salen del disco, ver «Módulos» en §3), y con
+> `--plugin` el plugin `hwe-instance-<slug>/` y el override de Docker. Con `--up` levanta la pila (§5–§6) y ejecuta `tools/doctor.mjs`. Sin `--up` no
 > arranca ningún contenedor, y sin `--dry-run` escribe; reejecutarlo no pisa lo que ya existe ni rota
 > secretos. El resto de esta guía sigue siendo la referencia de cada paso.
 
@@ -147,6 +148,45 @@ tienda necesita. El catálogo es: `banners`, `shipping`, `product-landing`, `lan
 JSON no trae la clave, no toca ningún plugin (las instalaciones anteriores conservan su estado).
 Con un módulo apagado, sus rutas del BFF responden 404 y su interfaz no se pinta. Para
 comprobarlo en una pila levantada: `sh backend/scripts/verify-modules.sh`.
+
+**`modules` es también la lista de módulos que la instancia LLEVA** (fuente única de la
+elección). Un módulo que no está en ella deja de existir para la instancia en dos capas:
+
+1. **En WordPress** (siempre, en local y en producción): `wp hwe setup` guarda la elección y, desde
+   entonces, los módulos no elegidos no salen en *Plugins* ni en `wp plugin list`, no tienen entrada
+   en *HWE Config → Módulos* y su activación se rechaza. Sin la clave `modules` no se filtra nada.
+   Si otro plugin activo exige un módulo no elegido (`Requires Plugins`), el setup no lo apaga: lo
+   conserva, avisa y te pide añadirlo a `modules`.
+2. **En disco** (en cada clon de la instancia, incluido el del servidor):
+   `node tools/modules.mjs apply` deja de los módulos no elegidos solo su `README.md` (la carpeta
+   sigue existiendo, así que los montajes de `docker-compose.yml` no cambian). Usa sparse-checkout:
+   los ficheros siguen en el índice de git, así que **cada actualización del framework** (`git merge
+   vX.Y.Z`) actualiza los módulos elegidos como siempre y los no elegidos sin devolverlos al disco ni
+   dar conflictos. `node tools/modules.mjs status` dice qué hay. Es una preferencia local del clon:
+   tras clonar la instancia en otra máquina, vuelve a ejecutar `apply`. La herramienta no borra nada
+   que no esté en git y se niega si una carpeta a excluir tiene cambios locales o si un plugin que
+   se queda la exige.
+
+`tools/create-instance.sh --modules a,b,c` hace las dos cosas en el alta (escribe `modules` y ejecuta
+`apply`; el setup de §5 guarda la elección).
+
+**Cambiar de opinión** (en el orden indicado: nunca quites del disco un plugin activo):
+
+```bash
+# Añadir un módulo: primero los ficheros, después activarlo.
+#   1. añade su id a `modules` de backend/scripts/instance.config.json
+node tools/modules.mjs apply
+docker compose run --rm --entrypoint wp wpcli hwe setup /scripts/instance.config.json --path=/var/www/html
+
+# Quitar un módulo: primero desactivarlo, después los ficheros. Sus datos (tablas, opciones,
+# entradas) se quedan en la base de datos; haz copia antes igualmente (docs/RUNBOOK.md §1).
+#   1. quita su id de `modules`
+docker compose run --rm --entrypoint wp wpcli hwe setup /scripts/instance.config.json --path=/var/www/html
+node tools/modules.mjs apply
+```
+
+En producción, los mismos pasos con `docker compose -f docker-compose.prod.yml --env-file .env.prod`
+en el clon del servidor (`docs/DEPLOYMENT.md`), y al final `restart wordpress wp-cron` (OPcache).
 
 El archivo real `instance.config.json` **no se versiona** (está en
 `.gitignore`); solo se versiona la plantilla `instance.config.example.json`.

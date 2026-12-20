@@ -5,7 +5,8 @@
 #  Copia a un directorio temporal (mktemp -d) los ficheros que el alta necesita,
 #  pone un `docker` falso en el PATH que solo registra sus llamadas, y comprueba:
 #  valores de .env y frontend/.env.local, idempotencia de los secretos, slug
-#  inválido, --dry-run sin escrituras, --plugin, y el aborto de --up sin docker.
+#  inválido, --dry-run sin escrituras, --plugin, --modules (con un clon git de verdad)
+#  y el aborto de --up sin docker.
 #
 #  Uso:  bash tools/tests/create-instance.test.sh     (sale con ≠0 si algo falla)
 # ============================================================================
@@ -139,6 +140,42 @@ make_framework "$PLG2"
 cd "$PLG2"
 bash tools/create-instance.sh sin-plugin >/dev/null
 check "sin --plugin: no crea plugin ni override" bash -c "! test -e backend/wp-content/plugins/hwe-instance-sin-plugin && ! test -e docker-compose.override.yml"
+
+echo "== --modules =="
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+MOD="$TMP/modulos"
+make_framework "$MOD"
+mkdir -p "$MOD/tools/modules"
+cp "$REPO/tools/modules.mjs" "$MOD/tools/"
+cp "$REPO/tools/modules/plan.mjs" "$MOD/tools/modules/"
+for id in shipping consent-log loyalty banners; do
+	mkdir -p "$MOD/backend/wp-content/plugins/hwe-$id"
+	printf '<?php\n/** Plugin Name: %s */\n' "$id" > "$MOD/backend/wp-content/plugins/hwe-$id/hwe-$id.php"
+	echo "# $id" > "$MOD/backend/wp-content/plugins/hwe-$id/README.md"
+done
+printf '.env\nfrontend/.env.local\nbackend/scripts/instance.config.json\n' > "$MOD/.gitignore"
+git -C "$MOD" init -q -b main && git -C "$MOD" add -A && git -C "$MOD" commit -qm framework
+cd "$MOD"
+bash tools/create-instance.sh modshop --modules "shipping, consent-log,propio" > "$TMP/mod.out"
+check "modules: instance.config.json lleva la elección" test "$(node -p 'JSON.stringify(require("./backend/scripts/instance.config.json").modules)')" = '["shipping","consent-log","propio"]'
+check "modules: el elegido sigue en disco" test -f backend/wp-content/plugins/hwe-shipping/hwe-shipping.php
+check "modules: el no elegido sale del disco con su README" bash -c "! test -e backend/wp-content/plugins/hwe-loyalty/hwe-loyalty.php && test -f backend/wp-content/plugins/hwe-loyalty/README.md"
+check "modules: avisa de un id que no es del framework" grep -q "«propio» no es un módulo del framework" "$TMP/mod.out"
+check "modules: el árbol queda limpio (no es un borrado)" test -z "$(git status --porcelain)"
+
+MODD="$TMP/modulos-dry"
+make_framework "$MODD"
+cd "$MODD"
+bash tools/create-instance.sh moddry --modules shipping --dry-run > "$TMP/moddry.out"
+check "modules dry-run: anuncia la elección y la herramienta" bash -c "grep -q 'modules = \[\"shipping\"\]' '$TMP/moddry.out' && grep -q 'node tools/modules.mjs apply' '$TMP/moddry.out'"
+check "modules: id inválido se rechaza" not bash tools/create-instance.sh modbad --modules "Mal Id" --dry-run
+
+MODN="$TMP/modulos-sin"
+make_framework "$MODN"
+cd "$MODN"
+bash tools/create-instance.sh modsin > /dev/null
+check "sin --modules: se queda la lista de la plantilla" test "$(node -p 'JSON.stringify(require("./backend/scripts/instance.config.json").modules)')" = "$(node -p 'JSON.stringify(require("'"$REPO"'/backend/scripts/instance.config.example.json").modules)')"
 
 echo "== --up =="
 NOD="$TMP/nodocker"

@@ -7,8 +7,9 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 ## [Sin publicar]
 
 El grupo «Módulos» del Control Center se genera desde el catálogo de módulos y cada entrada
-activa o desactiva su plugin. El contrato no cambia (**2.9.0**): `config.modules` conserva su forma.
-Nota de actualización en `docs/UPGRADE.md` §3.22.
+activa o desactiva su plugin; cada instancia elige además qué plugins de módulo lleva. El contrato
+no cambia (**2.9.0**): `config.modules` conserva su forma.
+Notas de actualización en `docs/UPGRADE.md` §3.22 y §3.23.
 
 ### Añadido
 
@@ -27,6 +28,19 @@ Nota de actualización en `docs/UPGRADE.md` §3.22.
   la intro, los accesos y `locked` (no desactivable desde el panel). Basta para una entrada que
   sea solo un acceso a un tipo de contenido propio, bloqueada y sin campos
   (`docs/PLUGIN_DEVELOPMENT.md` §0).
+
+- **Cada instancia elige qué plugins de módulo lleva, con la clave `modules`.** `wp hwe setup`
+  guarda la elección (`Modules::selection()`, opción `hwe_modules_selected`) y, desde entonces, un
+  módulo del catálogo que no esté en ella no sale en *Plugins* ni en `wp plugin list`, no tiene
+  entrada en *HWE Config → Módulos* y su activación se rechaza. Si otro plugin activo lo exige
+  (`Requires Plugins`), el setup no lo apaga: lo conserva y avisa. Sin la clave, nada cambia.
+- **`tools/modules.mjs`** (`status` / `apply [--dry-run]`): deja en el disco del clon solo los
+  módulos elegidos (los demás, con su `README.md`) mediante sparse-checkout, así que una
+  actualización del framework sigue actualizando los elegidos y no devuelve los demás ni da
+  conflictos. Se niega si borraría cambios locales o dejaría a un plugin sin su dependencia.
+  `tools/create-instance.sh --modules a,b,c` lo aplica en el alta. Tests:
+  `tools/tests/modules.test.sh` (con git real, merge de una release incluido) y
+  `frontend/tests/unit/modules-tool.test.ts`.
 
 ### Cambiado
 

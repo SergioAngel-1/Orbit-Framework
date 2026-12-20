@@ -24,6 +24,8 @@ final class ModulesTest extends TestCase
     private array $activated = [];
     /** @var list<string> */
     private array $deactivated = [];
+    /** @var array<string,mixed> opciones guardadas por el código bajo prueba */
+    private array $options = [];
 
     protected function setUp(): void
     {
@@ -33,7 +35,17 @@ final class ModulesTest extends TestCase
             return true;
         });
         Functions\when('get_option')->alias(function (string $name, mixed $default = false): mixed {
-            return $name === 'active_plugins' ? $GLOBALS['hwe_test_active_plugins'] ?? [] : $default;
+            return match ($name) {
+                'active_plugins' => $GLOBALS['hwe_test_active_plugins'] ?? [],
+                Modules::SELECTION_OPTION => array_key_exists('selection', $this->options) ? $this->options['selection'] : $default,
+                default => $default,
+            };
+        });
+        Functions\when('update_option')->alias(function (string $name, mixed $value): bool {
+            if ($name === Modules::SELECTION_OPTION) {
+                $this->options['selection'] = $value;
+            }
+            return true;
         });
         Functions\when('activate_plugin')->alias(function (string $file): mixed {
             $this->activated[] = $file;
@@ -196,6 +208,111 @@ final class ModulesTest extends TestCase
         $this->assertSame(['shipping'], $result['activated']);
         $this->assertCount(1, $this->logged);
         $this->assertStringContainsString('banners', $this->logged[0]);
+    }
+
+    // ── elección de la instancia (qué módulos lleva) ────────────────────────
+
+    public function testWithoutASelectionEveryModuleIsSelectedAndNothingIsHidden(): void
+    {
+        $plugins = ['hwe-loyalty/hwe-loyalty.php' => ['Name' => 'HWE Loyalty'], 'woocommerce/woocommerce.php' => ['Name' => 'WooCommerce']];
+
+        $this->assertNull(Modules::selection());
+        $this->assertTrue(Modules::isSelected('loyalty'));
+        $this->assertSame($plugins, Modules::hideUnselected($plugins), 'Una instancia que nunca eligió sigue como antes.');
+        $this->assertTrue(Modules::isInstalled('loyalty'), 'El plugin está en el repo.');
+    }
+
+    public function testApplySetupStoresTheSelectionInCatalogOrder(): void
+    {
+        $this->withActivePlugins();
+
+        Modules::applySetup(['consent-log', 'shipping', 'fantasma-sel']);
+
+        $this->assertSame(['shipping', 'consent-log'], $this->options['selection']);
+        $this->assertTrue(Modules::isSelected('shipping'));
+        $this->assertFalse(Modules::isSelected('loyalty'));
+    }
+
+    public function testAnEmptyListSelectsNothing(): void
+    {
+        $this->withActivePlugins();
+
+        Modules::applySetup([]);
+
+        $this->assertSame([], $this->options['selection']);
+        $this->assertFalse(Modules::isSelected('banners'));
+    }
+
+    public function testAnUnselectedModuleIsHiddenFromPluginsAndFromTheControlCenter(): void
+    {
+        $this->options['selection'] = ['shipping', 'consent-log'];
+        $plugins = [
+            'hwe-loyalty/hwe-loyalty.php' => ['Name' => 'HWE Loyalty'],
+            'hwe-shipping/hwe-shipping.php' => ['Name' => 'HWE Shipping'],
+            'hwe-instance-tienda/hwe-instance-tienda.php' => ['Name' => 'Instancia'],
+            'woocommerce/woocommerce.php' => ['Name' => 'WooCommerce'],
+        ];
+
+        $this->assertSame(
+            ['hwe-shipping/hwe-shipping.php', 'hwe-instance-tienda/hwe-instance-tienda.php', 'woocommerce/woocommerce.php'],
+            array_keys(Modules::hideUnselected($plugins)),
+            'Solo desaparecen los módulos del catálogo no elegidos; terceros y plugins propios no se tocan.'
+        );
+        $this->assertFalse(Modules::isInstalled('loyalty'), 'Sin elegir, el Control Center no le da entrada.');
+        $this->assertTrue(Modules::isInstalled('shipping'));
+        $this->assertArrayHasKey('loyalty', Modules::activeMap(), 'La config pública conserva todos los ids.');
+    }
+
+    public function testActivatingAnUnselectedModuleIsRefused(): void
+    {
+        $this->options['selection'] = ['shipping'];
+        Functions\when('__')->returnArg();
+        Functions\expect('wp_die')->once()->with(\Mockery::pattern('/«loyalty» no forma parte de esta instancia/'));
+
+        Modules::guardActivation('hwe-loyalty/hwe-loyalty.php');
+    }
+
+    public function testActivatingASelectedModuleOrAnyOtherPluginIsAllowed(): void
+    {
+        $this->options['selection'] = ['shipping'];
+        Functions\expect('wp_die')->never();
+
+        Modules::guardActivation('hwe-shipping/hwe-shipping.php');
+        Modules::guardActivation('woocommerce/woocommerce.php');
+        $this->addToAssertionCount(1);
+    }
+
+    public function testAModuleThatAnActivePluginRequiresIsKeptAndStaysSelected(): void
+    {
+        $this->withActivePlugins('hwe-shipping/hwe-shipping.php', 'hwe-loyalty/hwe-loyalty.php', 'hwe-instance-tienda/hwe-instance-tienda.php');
+        Functions\when('get_plugins')->justReturn([
+            'hwe-instance-tienda/hwe-instance-tienda.php' => ['Name' => 'Instancia', 'RequiresPlugins' => 'woocommerce, hwe-shipping'],
+            'hwe-shipping/hwe-shipping.php' => ['Name' => 'HWE Shipping', 'RequiresPlugins' => ''],
+            'hwe-loyalty/hwe-loyalty.php' => ['Name' => 'HWE Loyalty', 'RequiresPlugins' => 'woocommerce'],
+        ]);
+
+        $result = Modules::applySetup(['banners']);
+
+        $this->assertSame(['loyalty'], $result['deactivated'], 'Lo que nadie exige se desactiva.');
+        $this->assertSame(['shipping' => ['hwe-instance-tienda/hwe-instance-tienda.php']], $result['kept']);
+        $this->assertNotContains('hwe-shipping/hwe-shipping.php', $this->deactivated, 'Apagarlo dejaría al plugin de la instancia sin su dependencia.');
+        $this->assertSame(['banners', 'shipping'], $this->options['selection'], 'Y sigue elegido: no desaparece de Plugins.');
+        $this->assertNotEmpty(array_filter($this->logged, static fn (string $m): bool => str_contains($m, '«shipping»') && str_contains($m, 'Requires Plugins')));
+    }
+
+    public function testTheKeepIsTransitive(): void
+    {
+        $this->withActivePlugins('hwe-shipping/hwe-shipping.php', 'hwe-memberships/hwe-memberships.php', 'hwe-instance-tienda/hwe-instance-tienda.php');
+        Functions\when('get_plugins')->justReturn([
+            'hwe-instance-tienda/hwe-instance-tienda.php' => ['RequiresPlugins' => 'hwe-memberships'],
+            'hwe-memberships/hwe-memberships.php' => ['RequiresPlugins' => 'hwe-shipping'],
+            'hwe-shipping/hwe-shipping.php' => ['RequiresPlugins' => ''],
+        ]);
+
+        $result = Modules::applySetup([]);
+
+        $this->assertSame([], $result['deactivated']);
+        $this->assertSame(['shipping', 'memberships'], array_values(array_intersect(array_keys(Modules::catalog()), array_keys($result['kept']))));
     }
 
     // ── revalidación al activar/desactivar a mano ───────────────────────────

@@ -286,7 +286,9 @@ Un módulo es un plugin regular `hwe-<id>` (con `README.md` y `MANUAL.md`) que a
 funcionalidad que no toda instancia necesita. Se enciende con `modules` en `instance.config.json`
 (`wp hwe setup` activa los listados y **desactiva los demás** del catálogo; sin la clave no toca
 ningún plugin), desde el interruptor de su entrada en *HWE Config → Módulos* o desde
-`wp-admin → Plugins`. Con el módulo apagado, su lector devuelve vacío o nulo, sus rutas del BFF
+`wp-admin → Plugins`. La misma clave dice qué módulos **lleva** la instancia: los que no están en
+ella no aparecen en WordPress y `tools/modules.mjs` los saca del disco (`docs/CREATE_INSTANCE.md`,
+«Módulos»). Con el módulo apagado, su lector devuelve vacío o nulo, sus rutas del BFF
 responden 404 y su UI no se pinta.
 
 **El grupo «Módulos» del panel** se genera desde el catálogo: una entrada por módulo cuyo plugin

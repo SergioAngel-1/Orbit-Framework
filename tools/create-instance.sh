@@ -9,7 +9,7 @@
 #  Se ejecuta en la RAÍZ de un clon recién hecho del framework (§1):
 #
 #    bash tools/create-instance.sh <slug> [--name "Marca"] [--frontend-port N]
-#        [--wordpress-port N] [--db-port N] [--redis-port N] [--plugin] [--up] [--dry-run]
+#        [--wordpress-port N] [--db-port N] [--redis-port N] [--modules a,b] [--plugin] [--up] [--dry-run]
 #
 #  Sin --up solo escribe ficheros y nunca pisa lo que ya existe:
 #    · .env, frontend/.env.local y backend/scripts/instance.config.json se crean
@@ -19,6 +19,10 @@
 #      HWE_2FA_KEY se añaden solo si faltan.
 #    · --plugin crea backend/wp-content/plugins/hwe-instance-<slug>/ y
 #      docker-compose.override.yml (§7).
+#    · --modules fija `modules` en instance.config.json (qué módulos LLEVA la instancia)
+#      y deja en disco solo esos plugins del framework con tools/modules.mjs (los demás,
+#      con su README.md; ver docs/CREATE_INSTANCE.md, «Módulos»). Sin --modules se queda
+#      la lista de la plantilla y no se retira nada del disco.
 #
 #  Con --up ejecuta además los pasos de §5–§6 (pila, WordPress y WooCommerce,
 #  claves de WooCommerce escritas con tu usuario, plugin propio si --plugin y
@@ -49,6 +53,9 @@ Uso: bash tools/create-instance.sh <slug> [opciones]
   --wordpress-port N  Puerto de WordPress en el host (WORDPRESS_PORT).
   --db-port N         Puerto de MariaDB en el host (DB_PORT).
   --redis-port N      Puerto de Redis en el host (REDIS_PORT).
+  --modules a,b,c     Módulos que lleva la instancia (ids separados por comas, p. ej.
+                      shipping,consent-log). Van a `modules` de instance.config.json y
+                      los demás plugins de módulo salen del disco (tools/modules.mjs).
   --plugin            Crea backend/wp-content/plugins/hwe-instance-<slug>/ y
                       docker-compose.override.yml.
   --up                Además levanta la pila (docs/CREATE_INSTANCE.md §5–§6) y ejecuta
@@ -64,6 +71,8 @@ ARG_WORDPRESS=""
 ARG_DB=""
 ARG_REDIS=""
 WITH_PLUGIN=0
+MODULES=""
+HAS_MODULES=0
 UP=0
 DRY_RUN=0
 
@@ -84,6 +93,9 @@ while [ "$#" -gt 0 ]; do
 		--redis-port)
 			[ "$#" -ge 2 ] || die "--redis-port necesita un valor"
 			ARG_REDIS="$2"; shift 2 ;;
+		--modules)
+			[ "$#" -ge 2 ] || die "--modules necesita una lista (p. ej. shipping,consent-log)"
+			MODULES="$2"; HAS_MODULES=1; shift 2 ;;
 		--plugin) WITH_PLUGIN=1; shift ;;
 		--up) UP=1; shift ;;
 		--dry-run) DRY_RUN=1; shift ;;
@@ -111,6 +123,17 @@ check_port() {
 	esac
 	if [ "$2" -lt 1 ] || [ "$2" -gt 65535 ]; then die "--$1 fuera de rango: $2"; fi
 }
+# --modules: ids de módulo separados por comas (se admite lista vacía: ningún módulo).
+MODULE_IDS=()
+if [ "$HAS_MODULES" = 1 ]; then
+	IFS=',' read -r -a _raw_modules <<< "$MODULES"
+	for _m in "${_raw_modules[@]}"; do
+		_m="${_m//[[:space:]]/}"
+		[ -n "$_m" ] || continue
+		[[ "$_m" =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]] || die "id de módulo inválido «$_m» en --modules"
+		MODULE_IDS+=("$_m")
+	done
+fi
 check_port frontend-port "$ARG_FRONTEND"
 check_port wordpress-port "$ARG_WORDPRESS"
 check_port db-port "$ARG_DB"
@@ -293,20 +316,49 @@ fi
 step "Configuración de marca (backend/scripts/instance.config.json)"
 CONFIG=backend/scripts/instance.config.json
 BRAND_URL="http://localhost:$PORT_FRONTEND"
+MODULES_JSON="null"
+if [ "$HAS_MODULES" = 1 ]; then
+	MODULES_JSON="[$(printf '"%s",' "${MODULE_IDS[@]+"${MODULE_IDS[@]}"}" | sed 's/,$//')]"
+	[ "${#MODULE_IDS[@]}" -gt 0 ] || MODULES_JSON="[]"
+	for _m in "${MODULE_IDS[@]+"${MODULE_IDS[@]}"}"; do
+		[ -f "backend/wp-content/plugins/hwe-$_m/hwe-$_m.php" ] || [ -d "backend/wp-content/plugins/hwe-$_m" ] \
+			|| say "    (aviso) «$_m» no es un módulo del framework: si es tuyo, regístralo con hwe_modules_catalog (docs/PLUGIN_DEVELOPMENT.md §0)"
+	done
+fi
 if [ -e "$CONFIG" ]; then
 	say "    (ya existe) $CONFIG: no lo toco"
+	[ "$HAS_MODULES" = 0 ] || say "    (aviso) --modules no se aplica a un $CONFIG existente: edita su clave modules a mano"
 elif [ "$DRY_RUN" = 1 ]; then
 	say "    [dry-run] crearía $CONFIG con brand.name = «$NAME» y brand.url = $BRAND_URL"
+	[ "$HAS_MODULES" = 0 ] || say "    [dry-run] y modules = $MODULES_JSON"
 else
 	# flag «wx»: falla si el fichero aparece entre medias, en vez de pisarlo.
 	node -e '
 const fs = require("node:fs");
-const [src, dst, name, url] = process.argv.slice(1);
+const [src, dst, name, url, modules] = process.argv.slice(1);
 const cfg = JSON.parse(fs.readFileSync(src, "utf8"));
 cfg.brand = { ...cfg.brand, name, url };
+const chosen = JSON.parse(modules);
+if (chosen !== null) cfg.modules = chosen;
 fs.writeFileSync(dst, JSON.stringify(cfg, null, 2) + "\n", { flag: "wx" });
-' backend/scripts/instance.config.example.json "$CONFIG" "$NAME" "$BRAND_URL"
+' backend/scripts/instance.config.example.json "$CONFIG" "$NAME" "$BRAND_URL" "$MODULES_JSON"
 	say "    ✓ $CONFIG creado (brand.name = «$NAME», brand.url = $BRAND_URL)"
+	[ "$HAS_MODULES" = 0 ] || say "    ✓ modules = $MODULES_JSON"
+fi
+
+if [ "$HAS_MODULES" = 1 ]; then
+	step "Plugins de módulo en disco (tools/modules.mjs)"
+	if [ "$DRY_RUN" = 1 ]; then
+		say "    [dry-run] ejecutaría: node tools/modules.mjs apply"
+	elif [ ! -f tools/modules.mjs ]; then
+		say "    (aviso) no encuentro tools/modules.mjs: los plugins no elegidos siguen en disco (WordPress los oculta igual tras wp hwe setup)"
+	elif ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+		say "    (omitido) no es un clon de git: los plugins no elegidos siguen en disco (WordPress los oculta igual tras wp hwe setup)"
+	elif node tools/modules.mjs apply | sed 's/^/    /'; then
+		:
+	else
+		say "    (aviso) tools/modules.mjs no aplicó la elección; revisa su mensaje y ejecútalo de nuevo"
+	fi
 fi
 
 if [ "$WITH_PLUGIN" = 1 ]; then

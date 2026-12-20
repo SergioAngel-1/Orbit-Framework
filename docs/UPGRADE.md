@@ -835,6 +835,49 @@ nada sigue funcionando: `wp hwe setup` y `modules` de `instance.config.json` hac
 - **Permisos.** El interruptor exige `activate_plugins` además de `manage_options`; sin él se ve
   deshabilitado.
 
+## 3.23 v2.17.0 → próxima: cada instancia elige qué plugins de módulo lleva (nota de actualización)
+
+Contrato sin cambios (**2.9.0**). **Si no haces nada, todo sigue como hoy**: los once plugins de módulo
+siguen en disco y, mientras `wp hwe setup` no vuelva a ejecutarse con la clave `modules`, WordPress
+los lista todos. Al volver a ejecutarlo con `modules`, el setup guarda esa lista como la elección de
+la instancia y los módulos que no están en ella dejan de salir en *Plugins* y en *HWE Config →
+Módulos* (ya estaban desactivados: el setup lo hacía antes también). Revisa que `modules` liste
+**todo** lo que usas, incluido tu módulo propio si lo registraste con `hwe_modules_catalog`.
+
+**Retirar los plugins no elegidos de una instancia ya creada.** Ejemplo: una tienda cuya
+`modules` es `["shipping", "consent-log", "<su-módulo>"]` y que, por haberse creado antes, lleva en
+disco los otros nueve. En el clon de desarrollo y después en el del servidor:
+
+1. **Copia de seguridad** de la base de datos y de `wp-content` (`docs/RUNBOOK.md` §1). Ningún paso
+   borra datos, pero un módulo retirado deja sus tablas y opciones donde están.
+2. Comprueba la elección: `node tools/modules.mjs status` (lista los módulos, cuáles están en
+   `modules` y cuáles en disco). Si un plugin tuyo declara `Requires Plugins: hwe-<id>`, ese id tiene
+   que estar en `modules`.
+3. Aplica la elección en WordPress (desactiva los no elegidos y guarda la elección):
+
+   ```bash
+   # local
+   docker compose run --rm --entrypoint wp wpcli hwe setup /scripts/instance.config.json --path=/var/www/html
+   # servidor
+   docker compose -f docker-compose.prod.yml --env-file .env.prod --profile cli run --rm \
+       --entrypoint wp wpcli hwe setup /scripts/instance.config.json --path=/var/www/html
+   ```
+
+   La salida dice qué desactivó. Un aviso «se conserva: lo exige …» significa que otro plugin activo
+   depende de ese módulo: añádelo a `modules` (o retira antes ese plugin) y repite.
+4. Saca del disco los no elegidos: `node tools/modules.mjs apply` (`--dry-run` para verlo antes).
+   Quedan solo con su `README.md`; `git status` sigue limpio porque no es un borrado.
+5. En el servidor, `docker compose -f docker-compose.prod.yml --env-file .env.prod restart wordpress wp-cron`
+   (OPcache no revalida ficheros) y comprueba la tienda (`node tools/doctor.mjs`, compra de prueba).
+
+Desde ahí, los `git merge vX.Y.Z` siguientes actualizan los módulos elegidos y no devuelven los
+demás. Para añadir o quitar un módulo más tarde: `docs/CREATE_INSTANCE.md`, «Módulos» (añadir:
+`apply` y luego `wp hwe setup`; quitar: al revés).
+
+**No borres las carpetas a mano ni con `git rm`**: cada actualización del framework que tocara esos
+módulos daría conflictos y los ficheros nuevos volverían solos. Si ya lo hiciste, recupéralas
+(`git checkout <commit-anterior> -- backend/wp-content/plugins/hwe-<id>`) y usa `tools/modules.mjs`.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.
