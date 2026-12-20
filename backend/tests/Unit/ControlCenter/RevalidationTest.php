@@ -35,6 +35,10 @@ final class RevalidationTest extends TestCase
     private array $logged = [];
     /** @var list<array{string, array<string, mixed>}> */
     private array $posts = [];
+    /** Respuesta que da el frontend a `wp_remote_post`. */
+    private mixed $response = [];
+    /** @var array<string, mixed> */
+    private array $options = [];
 
     protected function setUp(): void
     {
@@ -43,9 +47,15 @@ final class RevalidationTest extends TestCase
             $this->logged[] = $m;
             return true;
         });
-        Functions\when('wp_remote_post')->alias(function (string $url, array $args): array {
+        Functions\when('wp_remote_post')->alias(function (string $url, array $args): mixed {
             $this->posts[] = [$url, $args];
-            return [];
+            return $this->response;
+        });
+        Functions\when('is_wp_error')->alias(static fn (mixed $v): bool => $v instanceof \WP_Error);
+        Functions\when('wp_remote_retrieve_response_code')->alias(static fn (array $r): int => (int) ($r['response']['code'] ?? 0));
+        Functions\when('update_option')->alias(function (string $key, mixed $value): bool {
+            $this->options[$key] = $value;
+            return true;
         });
     }
 
@@ -203,5 +213,65 @@ final class RevalidationTest extends TestCase
 
         $this->assertStringNotContainsString(self::SECRET, implode("\n", $this->logged));
         $this->assertStringNotContainsString(self::SECRET, $this->posts[0][1]['body']);
+    }
+
+    // ── confirm ───────────────────────────────────────────────────────────────
+
+    public function testConfirmWaitsForTheFrontendAndRecordsTheSuccess(): void
+    {
+        $this->withSecretAndFrontend();
+        $this->response = ['response' => ['code' => 200]];
+
+        $result = Revalidation::confirm();
+
+        $this->assertSame(['ok' => true, 'problem' => '', 'detail' => ''], $result);
+        $this->assertTrue($this->posts[0][1]['blocking'], 'El guardado del panel espera la respuesta: es lo que el panel enseña.');
+        $this->assertLessThanOrEqual(5, $this->posts[0][1]['timeout'], 'Un frontend caído no debe colgar el guardado.');
+        $this->assertSame('site-config', json_decode($this->posts[0][1]['body'], true)['tag']);
+        $this->assertTrue($this->options['hwe_cc_web_sync']['ok']);
+        $this->assertSame([], $this->logged);
+    }
+
+    /** @return iterable<string, array{mixed, string, string}> */
+    public static function failedResponses(): iterable
+    {
+        yield 'firma rechazada' => [['response' => ['code' => 401]], 'signature', '401'];
+        yield 'error del frontend' => [['response' => ['code' => 500]], 'http', '500'];
+        yield 'limitado' => [['response' => ['code' => 429]], 'http', '429'];
+    }
+
+    #[DataProvider('failedResponses')]
+    public function testConfirmRecordsAndLogsWhatTheFrontendAnswered(array $response, string $problem, string $detail): void
+    {
+        $this->withSecretAndFrontend();
+        $this->response = $response;
+
+        $result = Revalidation::confirm();
+
+        $this->assertSame(['ok' => false, 'problem' => $problem, 'detail' => $detail], $result);
+        $this->assertFalse($this->options['hwe_cc_web_sync']['ok']);
+        $this->assertCount(1, $this->logged, 'Un fallo nunca es silencioso.');
+        $this->assertStringContainsString($problem, $this->logged[0]);
+    }
+
+    public function testConfirmRecordsAnUnreachableFrontend(): void
+    {
+        $this->withSecretAndFrontend();
+        $this->response = new \WP_Error('http_request_failed', 'cURL error 7: Failed to connect');
+
+        $result = Revalidation::confirm();
+
+        $this->assertSame(['ok' => false, 'problem' => 'unreachable', 'detail' => 'cURL error 7: Failed to connect'], $result);
+        $this->assertStringContainsString('cURL error 7', $this->logged[0]);
+    }
+
+    public function testConfirmWithoutASecretSendsNothingAndRecordsWhy(): void
+    {
+        $result = Revalidation::confirm();
+
+        $this->assertSame([], $this->posts);
+        $this->assertSame('no-secret', $result['problem']);
+        $this->assertSame('no-secret', $this->options['hwe_cc_web_sync']['problem']);
+        $this->assertCount(1, $this->logged, 'Un aviso, no dos.');
     }
 }

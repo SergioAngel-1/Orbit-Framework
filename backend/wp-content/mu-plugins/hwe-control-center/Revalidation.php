@@ -73,15 +73,71 @@ class Revalidation {
         return array_keys($tags);
     }
 
-    /** Pide al frontend que invalide `$tag` (por defecto la config del sitio). */
+    /**
+     * Pide al frontend que invalide `$tag` (por defecto la config del sitio) sin esperar la
+     * respuesta: lo usan los guardados de contenido (productos, menús, entradas…), que no deben
+     * frenar wp-admin por una llamada al frontend.
+     */
     public static function trigger(string $tag = 'site-config'): void {
+        self::send($tag, false);
+    }
+
+    /**
+     * Revalida la config del sitio ESPERANDO a que el frontend lo confirme. Lo usan el guardado
+     * del Control Center (`AdminSave::persist`) y «Comprobar ahora» de la cabecera del panel: el
+     * resultado se guarda en `WebSync`, que dice en el panel si la web tomó el cambio, y un fallo
+     * se registra en el log.
+     *
+     * @return array{ok:bool,problem:string,detail:string}
+     *         `problem`: '' (confirmado), `no-secret`, `unreachable`, `signature` o `http`;
+     *         `detail`: el error de red o el código HTTP.
+     */
+    public static function confirm(): array {
+        $response = self::send('site-config', true);
+
+        if ($response === null) {
+            $result = ['ok' => false, 'problem' => 'no-secret', 'detail' => ''];
+        } elseif (is_wp_error($response)) {
+            $result = ['ok' => false, 'problem' => 'unreachable', 'detail' => $response->get_error_message()];
+        } else {
+            $code   = (int) wp_remote_retrieve_response_code($response);
+            $result = match (true) {
+                $code >= 200 && $code < 300 => ['ok' => true, 'problem' => '', 'detail' => ''],
+                $code === 401               => ['ok' => false, 'problem' => 'signature', 'detail' => '401'],
+                default                     => ['ok' => false, 'problem' => 'http', 'detail' => (string) $code],
+            };
+        }
+
+        if (!$result['ok'] && $result['problem'] !== 'no-secret') {
+            // `no-secret` ya lo registró `send()`.
+            Log::once(
+                'revalidation:confirm',
+                sprintf(
+                    'el frontend no confirmó la revalidación de la config (%s%s): la web mostrará el cambio cuando caduque su caché (hasta 5 minutos).',
+                    $result['problem'],
+                    $result['detail'] !== '' ? ': ' . $result['detail'] : ''
+                )
+            );
+        }
+
+        WebSync::record($result);
+        return $result;
+    }
+
+    /**
+     * Envía la petición firmada a `/api/revalidate`.
+     *
+     * @return array<string,mixed>|\WP_Error|null La respuesta de `wp_remote_post`, o null si no se
+     *                                            envió nada (el motivo queda en el log).
+     */
+    private static function send(string $tag, bool $wait): array|\WP_Error|null {
         $secret = defined('HWE_REVALIDATION_SECRET') ? HWE_REVALIDATION_SECRET : '';
         if ($secret === '') {
             Log::once(
                 'revalidation:no-secret',
                 'HWE_REVALIDATION_SECRET no está definido: no se revalida el frontend, así que los cambios pueden tardar hasta 5 minutos en verse.'
             );
-            return;
+            return null;
         }
 
         if (!in_array($tag, self::allowedTags(), true)) {
@@ -89,22 +145,18 @@ class Revalidation {
                 'revalidation:tag:' . $tag,
                 sprintf('revalidación omitida: el tag «%s» no está registrado en el filtro hwe_revalidation_tags.', $tag)
             );
-            return;
+            return null;
         }
 
-        $frontendUrl = FrontendUrl::internal();
+        $body = json_encode(['tag' => $tag, 'source' => 'hwe-control-center'], JSON_THROW_ON_ERROR);
 
-        $endpoint = $frontendUrl . '/api/revalidate';
-        $body     = json_encode(['tag' => $tag, 'source' => 'hwe-control-center'], JSON_THROW_ON_ERROR);
-        $sig      = 'sha256=' . hash_hmac('sha256', $body, $secret);
-
-        // Petición no bloqueante (fire-and-forget); el resultado no se necesita aquí.
-        wp_remote_post($endpoint, [
-            'timeout'  => 8,
-            'blocking' => false,
+        return wp_remote_post(FrontendUrl::internal() . '/api/revalidate', [
+            // Esperando, el guardado del panel no debe colgarse si el frontend no responde.
+            'timeout'  => $wait ? 5 : 8,
+            'blocking' => $wait,
             'headers'  => [
-                'Content-Type'     => 'application/json',
-                'X-HWE-Signature'  => $sig,
+                'Content-Type'    => 'application/json',
+                'X-HWE-Signature' => 'sha256=' . hash_hmac('sha256', $body, $secret),
             ],
             'body'     => $body,
         ]);

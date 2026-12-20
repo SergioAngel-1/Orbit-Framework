@@ -30,7 +30,7 @@ use function Patchwork\redefine;
  * una edición legítima. Los tests envían por eso posts completos (ver `completePost()`).
  *
  * `BackupConfig::write()` escribe `wp-content/hwe-backup-config.json` (carpeta que los
- * contenedores montan) y `Revalidation::trigger()` hace una petición HTTP: se sustituyen con
+ * contenedores montan) y `Revalidation::confirm()` hace una petición HTTP: se sustituyen con
  * Patchwork para no tocar el entorno real y para registrar el ORDEN de las llamadas.
  */
 final class AdminPageSavedTest extends TestCase
@@ -39,6 +39,8 @@ final class AdminPageSavedTest extends TestCase
     private array $events = [];
     /** @var array<string, mixed> */
     private array $options = [];
+    /** Lo que responde `Revalidation::confirm()`: por defecto, la web lo confirma. */
+    private array $web = ['ok' => true, 'problem' => '', 'detail' => ''];
 
     protected function setUp(): void
     {
@@ -68,8 +70,9 @@ final class AdminPageSavedTest extends TestCase
         redefine(BackupConfig::class . '::write', function (array $cfg): void {
             $this->events[] = 'backup';
         });
-        redefine(Revalidation::class . '::trigger', function (): void {
+        redefine(Revalidation::class . '::confirm', function (): array {
             $this->events[] = 'revalidate';
+            return $this->web;
         });
     }
 
@@ -179,6 +182,24 @@ final class AdminPageSavedTest extends TestCase
 
         $this->assertSame('Hola x', $captured[0]['instance']['example']['greeting']);
         $this->assertSame('Hola <script>x</script>', $captured[1]['instance']['example']['greeting']);
+    }
+
+    public function testWhenTheWebDoesNotConfirmTheSaveSaysWhatToCheck(): void
+    {
+        $this->web = ['ok' => false, 'problem' => 'signature', 'detail' => '401'];
+
+        $notice = $this->save($this->completePost(['brand' => ['name' => 'Tienda']]));
+
+        $this->assertStringContainsString('Configuración guardada correctamente.', $notice, 'Guardado está guardado: lo que falla es avisar a la web.');
+        $this->assertStringContainsString('notice-warning', $notice);
+        $this->assertStringContainsString('HWE_REVALIDATION_SECRET no es igual en WordPress y en el frontend', $notice);
+    }
+
+    public function testWhenTheWebConfirmsThereIsNoWarning(): void
+    {
+        $notice = $this->save($this->completePost(['brand' => ['name' => 'Tienda']]));
+
+        $this->assertStringNotContainsString('notice-warning', $notice);
     }
 
     public function testItFiresAfterSavingAndBeforeRevalidating(): void

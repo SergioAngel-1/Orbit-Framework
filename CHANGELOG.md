@@ -6,6 +6,24 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **La cabecera del Control Center dice si la web tomó el último guardado.** Sustituye al
+  botón «Ver API», que abría el JSON de `/wp-json/hwe/v1/config`: enseñaba lo que tiene
+  WordPress y no lo que sirve la web, y por la caché de 5 minutos de esa respuesta podía enseñar
+  la config de antes justo después de guardar. Ahora el guardado del panel, `wp hwe setup` y la
+  importación de config esperan la respuesta de `/api/revalidate` (`Revalidation::confirm`,
+  5 s como máximo) y `WebSync` la guarda: «La web está al día» o qué falló y qué revisar (secreto
+  distinto, frontend inalcanzable, HTTP de error). Si falla, el guardado avisa además junto a
+  «Configuración guardada» y `wp hwe setup` lo da como *warning*. «Comprobar ahora» repite la
+  revalidación sin guardar. El JSON sigue a mano como «Config pública (JSON)», sin la caché del
+  navegador. Las demás revalidaciones (productos, menús, entradas…) siguen sin esperar.
+
+### Eliminado
+
+- La cabecera `X-HWE-Config-Version` de `/wp-json/hwe/v1/config`: era la hora de la respuesta,
+  no una versión, y nada la leía.
+
 ## [2.18.1] — 2026-12-20
 
 ### Corregido

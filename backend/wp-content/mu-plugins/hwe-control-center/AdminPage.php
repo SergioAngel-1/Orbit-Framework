@@ -204,9 +204,7 @@ class AdminPage {
         echo '<p class="hwe-header__sub">Control Center</p>';
         echo '</div>';
         echo '</div>';
-        echo '<a href="' . esc_url(rest_url('hwe/v1/config')) . '" target="_blank" rel="noopener" class="button hwe-header__api">'
-            . esc_html__('Ver API', 'hwe')
-            . '<span class="screen-reader-text"> ' . esc_html__('(se abre en una pestaña nueva)', 'hwe') . '</span></a>';
+        echo WebSync::render();
         echo '</header>';
     }
 

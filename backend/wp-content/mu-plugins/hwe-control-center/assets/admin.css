@@ -109,8 +109,63 @@
     font-size: 13px;
 }
 
-.hwe-header__api {
+/* Estado de la web (`WebSync`): colores de estado de wp-admin, nunca la marca. */
+.hwe-web {
+    flex: 0 1 360px;
+    min-width: 0;
+    padding: 8px 12px;
+    background: var(--hwe-paper);
+    border: 1px solid var(--hwe-line);
+    border-left: 4px solid var(--hwe-control);
+    border-radius: 4px;
+}
+
+.hwe-web[data-state="ok"] {
+    border-left-color: var(--hwe-ok);
+}
+
+.hwe-web[data-state="error"] {
+    border-left-color: var(--hwe-warn);
+    background: var(--hwe-warn-wash);
+}
+
+.hwe-web__title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-weight: 600;
+}
+
+.hwe-web__dot {
     flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--hwe-control);
+}
+
+.hwe-web[data-state="ok"] .hwe-web__dot {
+    background: var(--hwe-ok);
+}
+
+.hwe-web[data-state="error"] .hwe-web__dot {
+    background: var(--hwe-warn);
+}
+
+.hwe-web__detail {
+    margin: 2px 0 6px;
+    color: var(--hwe-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.hwe-web__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    font-size: 12px;
 }
 
 /* ==========================================================================
@@ -1365,7 +1420,12 @@ body.hwe-email-preview-open {
     }
 
     .hwe-header {
+        flex-wrap: wrap;
         padding-top: 0;
+    }
+
+    .hwe-web {
+        flex-basis: 100%;
     }
 
     .hwe-header__logo {

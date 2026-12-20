@@ -57,7 +57,7 @@ final class AdminSave {
         SaveNotices::pull(); // Avisos de un guardado anterior en la misma petición: fuera.
         [$publicData, $secretData] = self::sanitizeAndSplit($schema, $raw);
 
-        self::persist($publicData, $secretData, $raw);
+        $web = self::persist($publicData, $secretData, $raw);
 
         // Interruptores de «Módulos»: activan o desactivan el plugin de cada módulo (fuera de
         // `hwe_config`: no son config). Activar dispara la revalidación de `Modules`.
@@ -68,6 +68,9 @@ final class AdminSave {
         $warnings = '';
         foreach (SaveNotices::pull() as $message) {
             $warnings .= AdminNotices::notice('warning', $message);
+        }
+        if (!$web['ok']) {
+            $warnings .= AdminNotices::notice('warning', WebSync::message($web));
         }
 
         return AdminNotices::notice('success', __('Configuración guardada correctamente.', 'hwe')) . $modules . $warnings;
@@ -84,15 +87,18 @@ final class AdminSave {
      *  · `hwe_control_center_saved($publicData, $raw)`: contrato con la instancia y
      *    los módulos. Sustituye a las acciones con nombre de instancia, que obligaban
      *    a leer sus claves del POST. Va ANTES de revalidar: un handler que cambie
-     *    datos propios debe haber terminado cuando el frontend vuelva a leer.
+     *    datos propios debe haber terminado cuando el frontend vuelva a leer;
+     *  · la revalidación espera la respuesta del frontend (`Revalidation::confirm`) y su
+     *    resultado queda en la cabecera del panel (`WebSync`).
      *
      * Quien llama ya comprobó permisos (nonce y capacidad, o WP-CLI).
      *
      * @param array<string,mixed> $publicData Saneado por `sanitizeAndSplit`.
      * @param array<string,mixed> $secretData Saneado por `sanitizeAndSplit`.
      * @param array<string,mixed> $raw        Árbol `hwe_config` tal como llegó.
+     * @return array{ok:bool,problem:string,detail:string} Si la web confirmó el cambio.
      */
-    public static function persist(array $publicData, array $secretData, array $raw): void {
+    public static function persist(array $publicData, array $secretData, array $raw): array {
         Storage::merge($publicData);
         if ($secretData !== []) {
             SecretsStorage::mergeNonEmpty($secretData);
@@ -101,7 +107,7 @@ final class AdminSave {
 
         do_action('hwe_control_center_saved', $publicData, $raw);
 
-        Revalidation::trigger();
+        return Revalidation::confirm();
     }
 
     /**

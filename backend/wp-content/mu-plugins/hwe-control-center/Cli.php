@@ -140,7 +140,10 @@ class Cli {
         // efectivo), deja actuar a los módulos y revalida una sola vez, ya con los
         // módulos aplicados (`config.modules` sale de ahí). Los `external` que traiga
         // el JSON (p. ej. metas de producto) se guardan igual que desde el panel.
-        AdminSave::persist($publicData, $secretData, $data);
+        $web = AdminSave::persist($publicData, $secretData, $data);
+        if (!$web['ok']) {
+            \WP_CLI::warning(WebSync::message($web));
+        }
 
         \WP_CLI::success("Configuración de instancia aplicada desde {$path}.");
     }
