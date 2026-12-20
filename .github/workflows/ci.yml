@@ -431,6 +431,9 @@ jobs:
       - name: Validar docker-compose (dev)
         run: docker compose -f docker-compose.yml config --quiet
 
+      # La base del núcleo y, si la instancia declara capas propias, la combinación que
+      # usa el servidor. Se toma de la variable de repositorio `COMPOSE_FILE_PROD` o, sin
+      # ella, de `COMPOSE_FILE` en `.env.prod.example` (leído como datos, como en el CD).
       - name: Validar docker-compose (prod)
         env:
           PUBLIC_DOMAIN: example.com
@@ -443,12 +446,63 @@ jobs:
           HWE_SECRETS_KEY: dummy-validation-value
           HWE_2FA_KEY: dummy-validation-value
           WP_ADMIN_PASSWORD: dummy-validation-value
-        run: docker compose -f docker-compose.prod.yml config --quiet
+          COMPOSE_FILE_PROD: ${{ vars.COMPOSE_FILE_PROD }}
+        run: |
+          set -eu
+          docker compose -f docker-compose.prod.yml config --quiet
+          files="${COMPOSE_FILE_PROD:-}"
+          if [ -z "$files" ] && [ -f .env.prod.example ]; then
+            files="$(unset COMPOSE_FILE; . backend/scripts/lib/load-env.sh; hwe_load_env .env.prod.example; printf '%s' "${COMPOSE_FILE:-}")"
+          fi
+          files="${files:-docker-compose.prod.yml}"
+          printf 'PROD_COMPOSE_FILE=%s\n' "$files" >> "$GITHUB_ENV"
+          if [ "$files" != docker-compose.prod.yml ]; then
+            echo "Combinación de la instancia: COMPOSE_FILE=$files"
+            COMPOSE_FILE="$files" docker compose config --quiet
+          fi
 
       - name: Validar Caddyfile
         run: |
           docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11-alpine \
             caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+
+      # El Caddy que arrancaría el servidor: los montajes de Compose (caddy/conf.d,
+      # site.d y admin.d, con lo que haya copiado la instancia) y las variables que les
+      # pasan la base y sus capas. ADMIN_DOMAIN y BASIC_AUTH_* llevan valores de prueba
+      # porque los ejemplos que se copian (admin.caddy, basic-auth.caddy) los exigen; el
+      # paso anterior ya comprueba el Caddyfile sin ellos. Mismo `caddy validate` que
+      # hace el CD antes de tocar la pila (.github/scripts/deploy-remote.sh).
+      - name: Validar Caddy con las extensiones de la instancia
+        env:
+          COMPOSE_PROJECT_NAME: hwe-ci-config
+          PUBLIC_DOMAIN: example.com
+          ACME_EMAIL: admin@example.com
+          MYSQL_PASSWORD: dummy-validation-value
+          MYSQL_ROOT_PASSWORD: dummy-validation-value
+          GRAPHQL_JWT_AUTH_SECRET_KEY: dummy-validation-value
+          HWE_REVALIDATION_SECRET: dummy-validation-value
+          CSRF_SECRET: dummy-validation-value
+          HWE_SECRETS_KEY: dummy-validation-value
+          HWE_2FA_KEY: dummy-validation-value
+          WP_ADMIN_PASSWORD: dummy-validation-value
+          ADMIN_DOMAIN: admin.example.com
+          BASIC_AUTH_USER: ci
+          # Hash bcrypt de una clave de prueba (no protege nada).
+          BASIC_AUTH_HASH: $2a$14$P9c5eXZ1ATshkTpD6mAT8ufeifiREMiREYwgYCCeKFP5Xcih2ODhu
+        run: |
+          set -eu
+          export COMPOSE_FILE="$PROD_COMPOSE_FILE"
+          # `run` exige que exista el volumen externo de la base de datos.
+          docker volume create "${HWE_DB_VOLUME:-hwe_db_data}" >/dev/null
+          # Caddy monta wp-content encima del volumen del core (solo lectura): en un
+          # servidor ya arrancado ese volumen trae la carpeta; aquí está vacío y el
+          # montaje fallaría. Se crea con las etiquetas de Compose para que lo adopte.
+          core="${COMPOSE_PROJECT_NAME}_wordpress_core"
+          docker volume create --label "com.docker.compose.project=${COMPOSE_PROJECT_NAME}" \
+            --label com.docker.compose.volume=wordpress_core "$core" >/dev/null
+          docker run --rm -v "$core:/core" caddy:2.11-alpine mkdir -p /core/wp-content
+          docker compose run --rm --no-deps -T --entrypoint caddy caddy \
+            validate --adapter caddyfile --config /etc/caddy/Caddyfile
 
       # Cada módulo tiene su entrada, README y MANUAL, está montado en los tres servicios de
       # WordPress y los catálogos de PHP y TS coinciden (la sección que no necesita pila).
@@ -457,7 +511,8 @@ jobs:
 
       - name: Sintaxis de scripts de shell
         run: |
-          for f in backend/scripts/*.sh backend/scripts/lib/*.sh; do
+          for f in backend/scripts/*.sh backend/scripts/lib/*.sh \
+            .github/scripts/deploy-remote.sh .github/scripts/smoke-check.sh .github/scripts/validate-image-tag.sh; do
             echo "· $f"
             sh -n "$f"
           done
