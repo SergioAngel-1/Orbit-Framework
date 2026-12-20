@@ -6,6 +6,36 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+El grupo «Módulos» del Control Center se genera desde el catálogo de módulos y cada entrada
+activa o desactiva su plugin. El contrato no cambia (**2.9.0**): `config.modules` conserva su forma.
+Nota de actualización en `docs/UPGRADE.md` §3.22.
+
+### Añadido
+
+- **Una entrada por módulo instalado en *HWE Config → Módulos*.** La lista ya no está escrita a
+  mano en `PanelMap` (Fidelización, Membresías, Landings, Banners): la genera `ModulePanel` desde
+  `Modules::catalog()`, con una entrada por cada módulo cuyo plugin esté instalado, también los
+  que añade una instancia con `hwe_modules_catalog`. Un módulo sin plugin no aparece.
+- **Interruptor por módulo = activación del plugin.** Al guardar, activa o desactiva el plugin
+  (permiso `activate_plugins` además del del panel, mismo nonce). Si WordPress se niega (p. ej.
+  `Requires Plugins: woocommerce` sin cumplir) se avisa y el módulo queda como estaba; activar y
+  desactivar revalidan como desde *Plugins* (`site-config`, `products`, `memberships`).
+- **Accesos de cada módulo** a sus pantallas de wp-admin (Banners, tarifas y métodos de envío,
+  reseñas del sitio, cupones, consentimientos, fidelización, membresías). Sustituyen al caso
+  especial «Gestión de banners», que mostraba lo mismo solo para Banners.
+- **Filtro `hwe_modules_panel`**: una instancia declara para sus módulos la etiqueta, el dashicon,
+  la intro, los accesos y `locked` (no desactivable desde el panel). Basta para una entrada que
+  sea solo un acceso a un tipo de contenido propio, bloqueada y sin campos
+  (`docs/PLUGIN_DEVELOPMENT.md` §0).
+
+### Cambiado
+
+- **El guardado de *HWE Config* redirige a la página (POST → redirect → GET)**: activar un plugin
+  a mitad de petición dejaba el menú y el esquema de esa petición como estaban. Los avisos se
+  muestran tras la redirección y la pestaña abierta (`#pestaña`) se conserva.
+- Los ajustes de una pestaña de módulo van bajo la sección «Ajustes», tras «Estado del módulo».
+  La pestaña del módulo `shipping` es `#module-shipping` (`#shipping` sigue siendo «Envíos»).
+
 ## [2.17.0] — 2026-12-15
 
 Una instancia con Client Components propios declara sus namespaces de mensajes. El contrato no

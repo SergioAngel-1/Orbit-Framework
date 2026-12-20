@@ -44,6 +44,7 @@ de terceros del volumen `wordpress_content`. En producción el compose monta
 | `hwe_revalidation_tags` | filtro | Declarar tags ISR propios (el frontend debe declararlos también en `registry.ts`). |
 | `hwe_geo_packs` | filtro | Añadir o sustituir paquetes por país (divisiones, ciudades, documentos, prefijo); ver `docs/FRONTEND_CONNECT.md` «Paquetes por país». |
 | `hwe_modules_catalog` | filtro | Añadir módulos propios (id → slug de plugin) para que `wp hwe setup` pueda activarlos; receta más abajo. |
+| `hwe_modules_panel` | filtro | Declarar cómo sale un módulo en el grupo «Módulos» del Control Center (`id => ['label', 'icon', 'intro', 'locked', 'links']`); receta más abajo. |
 | `hwe_landings_static_entries` | filtro | Declarar las landings con **diseño propio** de la instancia (`id => ['label', 'jsonld', 'base']`): su contenido se edita en el panel del módulo `landings`. Deben coincidir con `instanceRegistry.landings.staticEntries`. |
 | `hwe_product_fields` | filtro | Declarar campos de producto (`clave => ['label', 'type', 'translatable', 'box', 'description', 'options', 'max']`): el núcleo pinta la caja en la ficha, sanea y expone `Product.hweFields(locale)`. El frontend los declara en `instanceRegistry.productFields`. |
 | `hwe_order_item_details` | filtro | Declarar detalles de línea de pedido (`clave => ['label', 'validate', 'applies_to', 'required', 'meta_key']`): el núcleo los toma de `extensions` en `cart/add-item`, los valida en el servidor, impide pagar una línea sin ellos y los guarda como meta **visible** de la línea (correos, wp-admin, API). El validador devuelve el valor, `['value', 'data']` o un `WP_Error`. |
@@ -86,6 +87,48 @@ quitar); una entrada mal formada se descarta y queda en el log. **Si el JSON tra
 del framework que no repitas: enumera siempre los que quieras conservar. Un id desconocido se
 ignora con su evento. El plugin tiene que estar instalado y visible para WordPress antes de
 ejecutar el setup (en desarrollo, el override del compose: `docs/CREATE_INSTANCE.md` §7).
+
+**El módulo en el Control Center (`hwe_modules_panel`).** El grupo «Módulos» de «HWE Config» no
+se escribe a mano: sale una entrada por cada módulo del catálogo cuyo plugin esté **instalado**
+(un módulo sin plugin no aparece). Cada entrada lleva el estado del módulo y un interruptor que
+**activa o desactiva su plugin** al guardar (exige el permiso de activar plugins; si WordPress se
+niega —p. ej. un `Requires Plugins` sin cumplir— se avisa y el módulo queda como estaba), sus
+ajustes del esquema y, con el módulo activo, los **accesos** a sus pantallas de wp-admin. Activar
+o desactivar desde el panel revalida lo mismo que hacerlo desde *Plugins*. Por defecto un módulo de
+instancia sale con su id como etiqueta y sin accesos; para darle forma, declara su descriptor:
+
+```php
+<?php
+// backend/wp-content/mu-plugins/instance/20-modulos.php (junto a hwe_modules_catalog)
+add_filter( 'hwe_modules_panel', static function ( array $modules ): array {
+    $modules['example'] = [
+        'label'  => 'Biblioteca de audios',              // etiqueta en la navegación
+        'icon'   => 'dashicons-format-audio',            // un dashicon
+        'intro'  => 'Los audios se gestionan desde su propio menú.',
+        'locked' => true,                                // no desactivable desde el panel
+        'links'  => [                                    // accesos: ruta de wp-admin o URL
+            [ 'label' => 'Administrar audios', 'url' => 'edit.php?post_type=example_audio' ],
+        ],
+    ];
+    return $modules;
+} );
+```
+
+Sin campos propios, esa entrada es solo el estado y el acceso. Reglas:
+
+- Todas las claves son opcionales; la que falte o venga con otro tipo conserva su valor por defecto
+  (un icono que no sea `dashicons-…`, una etiqueta vacía). Un acceso sin `label` o `url` de texto
+  se descarta con su evento; `capability` (opcional) lo oculta a quien no la tenga.
+- Un id que no esté en `hwe_modules_catalog` se ignora y queda en el log: declara antes el módulo
+  en el catálogo.
+- `locked` es para el plugin del que depende el modelo de contenido de la instancia: con el plugin
+  activo sale como activo y sin interruptor operable, y el guardado se niega a desactivarlo aunque
+  el POST lo pida. Si estuviera inactivo, el interruptor permite activarlo. `wp hwe setup` y
+  *Plugins* no lo consultan.
+- Los ajustes de un módulo de instancia van en el grupo `instance` del esquema; para que salgan
+  en la pestaña del módulo, dales `'panel' => ['tab' => '<id>', 'section' => 'Título']`. La clave de
+  la pestaña es el id (o `module-<id>` si coincide con una del núcleo; `panel.tab` acepta el id).
+- El filtro también puede retocar un módulo del núcleo (etiqueta, accesos), pero no quitarlo.
 
 ### Correos: reserva de la fuente de titulares
 

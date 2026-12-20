@@ -141,6 +141,75 @@ final class Modules {
         return in_array(self::pluginFile($catalog[$id]), $active, true);
     }
 
+    /**
+     * ¿Está instalado el plugin del módulo (su archivo principal existe en `plugins/`)? Un plugin
+     * activo cuenta como instalado. Un id desconocido nunca lo está.
+     */
+    public static function isInstalled(string $id): bool {
+        $catalog = self::catalog();
+        if (!isset($catalog[$id])) {
+            return false;
+        }
+        if (self::isActive($id)) {
+            return true;
+        }
+        return is_file(self::pluginsDir() . '/' . self::pluginFile($catalog[$id]));
+    }
+
+    /** Carpeta de plugins de WordPress (`WP_PLUGIN_DIR`, o `wp-content/plugins`). */
+    private static function pluginsDir(): string {
+        if (defined('WP_PLUGIN_DIR')) {
+            return rtrim((string) WP_PLUGIN_DIR, '/');
+        }
+        return defined('WP_CONTENT_DIR') ? rtrim((string) WP_CONTENT_DIR, '/') . '/plugins' : '';
+    }
+
+    /**
+     * Activa o desactiva el plugin de un módulo desde el panel. Activar y desactivar disparan
+     * `activated_plugin`/`deactivated_plugin`, así que la revalidación de `onPluginToggled()` se
+     * aplica sola. Quien llama ya comprobó nonce y permisos.
+     *
+     * @return string Vacío si quedó como se pidió; si no, el motivo (para un aviso).
+     */
+    public static function setActive(string $id, bool $active): string {
+        $catalog = self::catalog();
+        if (!isset($catalog[$id])) {
+            return __('el módulo no está en el catálogo.', 'hwe');
+        }
+        if (self::isActive($id) === $active) {
+            return '';
+        }
+        if (!function_exists('activate_plugin') && defined('ABSPATH') && is_file(ABSPATH . 'wp-admin/includes/plugin.php')) {
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        }
+        if (!function_exists('activate_plugin') || !function_exists('deactivate_plugins')) {
+            return __('faltan las APIs de plugins de wp-admin.', 'hwe');
+        }
+
+        $file = self::pluginFile($catalog[$id]);
+        if ($active) {
+            $result = activate_plugin($file);
+            if (is_wp_error($result)) {
+                // Algunos mensajes de WordPress traen enlaces: el aviso del panel es texto plano.
+                $message = trim(strip_tags((string) $result->get_error_message()));
+                Log::once(
+                    'modules:panel-activate-failed:' . $id,
+                    sprintf('no se pudo activar el módulo «%s» (%s) desde el panel: %s', $id, $file, $message)
+                );
+                return $message;
+            }
+        } else {
+            deactivate_plugins($file);
+        }
+
+        if (self::isActive($id) !== $active) {
+            return $active
+                ? __('WordPress no lo dejó activo.', 'hwe')
+                : __('WordPress no lo dejó desactivado.', 'hwe');
+        }
+        return '';
+    }
+
     /** Mapa id → activo, para la config pública. */
     public static function activeMap(): array {
         $map = [];

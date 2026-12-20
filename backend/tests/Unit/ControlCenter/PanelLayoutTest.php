@@ -195,9 +195,10 @@ final class PanelLayoutTest extends TestCase
         $this->assertSame(['Envío gratis', 'Tarifas y distancia'], $this->sectionTitles($shipping));
         $this->assertStringContainsString('hwe_config[shipping][reserve_cost]', $shipping['sections'][1]['html']);
 
-        // Un módulo cuya pestaña es solo suya no necesita título para lo suyo, y su subgrupo conserva el suyo.
+        // Los ajustes de un módulo van en su pestaña bajo «Ajustes» (tras el estado, que añade
+        // `AdminPage`), y su subgrupo conserva su título.
         $loyalty = $result['tabs']['loyalty'];
-        $this->assertSame([''], $this->sectionTitles($loyalty));
+        $this->assertSame(['Ajustes'], $this->sectionTitles($loyalty));
         $this->assertStringContainsString('Niveles', $loyalty['sections'][0]['html']);
         $this->assertStringContainsString('hwe_config[loyalty][levels][gold]', $loyalty['sections'][0]['html']);
 

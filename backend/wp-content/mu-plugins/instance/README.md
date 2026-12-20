@@ -29,6 +29,7 @@ framework y se anuncia en `docs/UPGRADE.md`).
 | `hwe_revalidation_tags` | filtro | Declarar tags ISR propios para poder revalidarlos desde WordPress. |
 | `hwe_geo_packs` | filtro | Añadir o sustituir paquetes por país del mu-plugin `hwe-geo`. |
 | `hwe_modules_catalog` | filtro | Registrar un plugin propio para que `wp hwe setup` pueda activarlo (receta más abajo). |
+| `hwe_modules_panel` | filtro | Etiqueta, icono, intro, accesos y bloqueo de tu módulo en el grupo «Módulos» del Control Center (`docs/PLUGIN_DEVELOPMENT.md` §0). |
 
 (F3 añade `hwe_control_center_field_types`; los módulos y F5 añaden más. Todos se documentan en
 `docs/PLUGIN_DEVELOPMENT.md`.)

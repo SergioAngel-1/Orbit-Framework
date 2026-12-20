@@ -13,7 +13,8 @@ use HWE\ControlCenter\FieldTypes\Registry;
  *  · sanear y separar públicos/secretos (`sanitizeAndSplit()`, que también usa `Cli`);
  *  · persistir con `merge` (nunca `setAll`: una sección que sanee a vacío conservaría el
  *    valor anterior en vez de borrarlo) y fusionar secretos sin pisar con vacíos;
- *  · disparar `hwe_control_center_saved` y revalidar el frontend.
+ *  · disparar `hwe_control_center_saved` y revalidar el frontend;
+ *  · aplicar los interruptores de los módulos (`ModulePanel::applyFromPost()`).
  */
 final class AdminSave {
 
@@ -58,6 +59,10 @@ final class AdminSave {
 
         self::persist($publicData, $secretData, $raw);
 
+        // Interruptores de «Módulos»: activan o desactivan el plugin de cada módulo (fuera de
+        // `hwe_config`: no son config). Activar dispara la revalidación de `Modules`.
+        $modules = ModulePanel::notices(ModulePanel::applyFromPost((array) wp_unslash($_POST)));
+
         // Un campo que descartó lo recibido (p. ej. un DSN mal pegado) conserva su valor
         // anterior y explica por qué aquí, junto al aviso de guardado.
         $warnings = '';
@@ -65,7 +70,7 @@ final class AdminSave {
             $warnings .= AdminNotices::notice('warning', $message);
         }
 
-        return AdminNotices::notice('success', __('Configuración guardada correctamente.', 'hwe')) . $warnings;
+        return AdminNotices::notice('success', __('Configuración guardada correctamente.', 'hwe')) . $modules . $warnings;
     }
 
     /**

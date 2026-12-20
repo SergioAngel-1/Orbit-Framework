@@ -20,8 +20,9 @@ final class PanelLayout {
     /**
      * @param array<string,array>                                          $schema    Esquema efectivo (`Schema::get()`).
      * @param array<string,array{html:string,bare:string,group:bool}>      $fragments `AdminFormWalker::fragments()`.
-     * @param array<string,list<array{title:string,intro:string,html:string,class?:string}>> $extras Secciones ya pintadas
-     *        que `AdminPage` añade al final de una pestaña (prueba de correo, copias…), por clave de pestaña.
+     * @param array<string,list<array{title:string,intro:string,html:string,class?:string,position?:string}>> $extras Secciones ya
+     *        pintadas que `AdminPage` añade al final de una pestaña (prueba de correo, copias…), por clave de pestaña;
+     *        con `position => 'start'` van al principio (el estado de un módulo).
      * @param array<string,array<string,mixed>>|null                       $map       Mapa de pestañas (por defecto `PanelMap::tabs()`).
      * @return array{tabs:array<string,array<string,mixed>>,placed:list<string>}
      *         `tabs`: solo las pestañas con contenido (o `always`), con sus `sections` y el resto de
@@ -96,7 +97,7 @@ final class PanelLayout {
                 $panel = is_array($node) ? ($node['panel'] ?? null) : null;
                 if (is_array($panel) && (string) ($panel['tab'] ?? '') !== '') {
                     $wanted = (string) $panel['tab'];
-                    $dest   = isset($map[$wanted]) ? $wanted : ($rootTabs[$wanted] ?? null);
+                    $dest   = isset($map[$wanted]) ? $wanted : ($rootTabs[$wanted] ?? (isset($map[ModulePanel::TAB_PREFIX . $wanted]) ? ModulePanel::TAB_PREFIX . $wanted : null));
                     if ($dest !== null && isset($map[$dest])) {
                         $tab     = $dest;
                         $section = (string) ($panel['section'] ?? '');
@@ -108,7 +109,9 @@ final class PanelLayout {
                     }
                 }
                 if (!isset($map[$tab])) {
-                    $tab = 'instance';
+                    // La pestaña de su raíz es la de un módulo sin instalar: a su reserva, o a «Instancia».
+                    $fallback = PanelMap::fallbackTabs()[$root] ?? 'instance';
+                    $tab      = isset($map[$fallback]) ? $fallback : 'instance';
                 }
 
                 $units = array_merge([$path], self::variantsOf($path, $nodes, $children));
@@ -133,6 +136,12 @@ final class PanelLayout {
         $tabs = [];
         foreach ($map as $tabKey => $tab) {
             $sections = [];
+            foreach ($extras[$tabKey] ?? [] as $extra) {
+                if (($extra['position'] ?? '') === 'start') {
+                    unset($extra['position']);
+                    $sections[] = $extra + ['class' => ''];
+                }
+            }
             foreach (($tab['sections'] ?? []) as $sectionIndex => $section) {
                 if (empty($mapped[$tabKey][$sectionIndex])) {
                     continue;
@@ -156,7 +165,10 @@ final class PanelLayout {
                 ];
             }
             foreach ($extras[$tabKey] ?? [] as $extra) {
-                $sections[] = $extra + ['class' => ''];
+                if (($extra['position'] ?? '') !== 'start') {
+                    unset($extra['position']);
+                    $sections[] = $extra + ['class' => ''];
+                }
             }
             if ($sections === [] && empty($tab['always'])) {
                 continue;

@@ -803,6 +803,38 @@ Aditivo: sin el campo nuevo, nada cambia.
 - `lib/i18n/client-messages.test.ts` acepta la unión y comprueba que cada namespace declarado existe
   en el catálogo de todos tus idiomas (`docs/FRONTEND_CONNECT.md` §A.4).
 
+## 3.22 v2.17.0 → próxima: grupo «Módulos» generado (nota de actualización)
+
+Contrato sin cambios (**2.9.0**); todo es núcleo y llega con el merge. Una instancia que no haga
+nada sigue funcionando: `wp hwe setup` y `modules` de `instance.config.json` hacen lo mismo y
+`config.modules` no cambia de forma.
+
+- **Lo que verás.** Bajo «Módulos» sale una entrada por cada módulo del catálogo con su plugin
+  instalado (antes, solo Fidelización, Membresías, Landings y Banners). Un módulo de tu instancia
+  registrado con `hwe_modules_catalog` sale también, con su id como etiqueta.
+- **Dale forma con `hwe_modules_panel`** (opcional) desde `mu-plugins/instance/`, junto a
+  `hwe_modules_catalog`. Ejemplo de una entrada que es solo un acceso, bloqueada y sin campos:
+
+  ```php
+  add_filter( 'hwe_modules_panel', static function ( array $modules ): array {
+      $modules['example'] = [
+          'label'  => 'Biblioteca de audios',
+          'icon'   => 'dashicons-format-audio',
+          'locked' => true,
+          'links'  => [ [ 'label' => 'Administrar audios', 'url' => 'edit.php?post_type=example_audio' ] ],
+      ];
+      return $modules;
+  } );
+  ```
+
+- **Si editaste `PanelMap.php`** para añadir una pestaña de módulo, quítala (el merge lo pisa) y
+  declara el módulo en el catálogo y en `hwe_modules_panel`. Sus campos, en el grupo `instance`
+  con `panel => ['tab' => '<id>']`.
+- **Enlaces guardados a `#shipping`** siguen abriendo «Envíos»; la entrada del módulo es
+  `#module-shipping`.
+- **Permisos.** El interruptor exige `activate_plugins` además de `manage_options`; sin él se ve
+  deshabilitado.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.
