@@ -3,6 +3,14 @@
 # Cópialo a `caddy/conf.d/admin.caddy` y define `ADMIN_DOMAIN` en `.env.prod`
 # (p. ej. ADMIN_DOMAIN=admin.tienda.com). Pasos completos en caddy/README.md.
 #
+# ⚠ `ADMIN_DOMAIN` es OBLIGATORIA con este fichero copiado. Vacía, el bloque de abajo se
+# queda sin dirección, Caddy no arranca y cae TODO el sitio, no solo el panel. No lleva
+# valor por defecto a propósito: Compose la pasa siempre (vacía si no está), y Caddy solo
+# aplica `{$VAR:defecto}` a una variable SIN definir; y un host de relleno dejaría un
+# segundo host del panel al que se llega fijando la cabecera Host. Por eso el fallo se
+# adelanta: el CD (.github/scripts/deploy-remote.sh) lo detecta y no toca la pila, y a
+# mano se comprueba con `caddy validate` antes de `up -d` (caddy/README.md).
+#
 # El panel se sirve en su propio host para que el dominio público quede
 # íntegramente en manos del frontend. `siteurl` apunta aquí; `home` NO (sigue
 # siendo el dominio público), así que WordPress construye las URLs de admin y de

@@ -750,7 +750,7 @@ services:
         condition: service_healthy
     volumes:
       # La CARPETA de scripts, no un archivo suelto cada uno: un bind mount de un archivo
-      # fija su inodo, y `git reset --hard` (el CD) lo sustituye por otro nuevo, así que el
+      # fija su inodo, y el `git checkout` del CD lo sustituye por otro nuevo, así que el
       # contenedor seguía ejecutando la versión VIEJA hasta recrearse. El de una carpeta ve
       # siempre los archivos actuales.
       - ./backend/scripts:/opt/hwe/scripts:ro

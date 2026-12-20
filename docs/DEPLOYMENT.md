@@ -188,6 +188,35 @@ curl -s https://tienda.mi-dominio.com/api/health | jq .
 # Esperado: { "status": "ok", ... }
 ```
 
+### 8. Despliegue continuo (opcional, `.github/workflows/cd.yml`)
+
+Con un tag `v*`, el CD construye la imagen del frontend, la publica en GHCR y despliega por SSH
+(variables y secretos, en la cabecera de `cd.yml`). Lo que espera del servidor:
+
+- **El clon de este paso 2 en `DEPLOY_PATH`, con la pila ya arrancada una vez** (pasos 3 bis a 6) y
+  capaz de hacer `git fetch` (en un repositorio privado, una deploy key de solo lectura). El CD
+  hace `git fetch --tags` y deja el checkout en el commit desplegado (`git checkout --detach`;
+  `git status` dirá *HEAD detached*). **Falla si hay cambios locales en ficheros versionados**:
+  lo que se cambie en el servidor va al repositorio. Los ignorados (`.env.prod`, `backups/`) y
+  los módulos retirados con `tools/modules.mjs` no cuentan.
+- **Los ficheros de Compose salen de `COMPOSE_FILE` en `.env.prod`**, nunca de un `-f`. Una
+  instancia con capa propia pone ahí `COMPOSE_FILE=docker-compose.prod.yml:docker-compose.<capa>.yml`;
+  sin la variable, `docker-compose.prod.yml`. Para que el job `config` de CI valide esa
+  combinación, ponla también en el `.env.prod.example` del repositorio o en la variable de
+  repositorio `COMPOSE_FILE_PROD`.
+- **Antes de tocar la pila** comprueba `docker compose config`, que `ADMIN_DOMAIN` no esté vacía si
+  hay un `caddy/conf.d/*.caddy` que la usa, y `caddy validate` con los montajes y variables del
+  contenedor. Si algo falla, vuelve el checkout a donde estaba y la pila no cambia.
+- **Smoke check:** `/api/health?ready=1` es obligatorio. `/`, `/robots.txt` y `/sitemap.xml`
+  deben responder por debajo de 400; tras la basic auth de un entorno de pruebas (401), se saltan
+  con un aviso salvo que el entorno de GitHub tenga el secreto `SMOKE_BASIC_AUTH`
+  (`usuario:clave`), y entonces un 401 es un fallo.
+- **Volver atrás:** Actions → CD → «Run workflow» con «Use workflow from» = el tag anterior e
+  `image_tag` = ese tag (checkout e imagen de la misma versión, sin build).
+
+A mano, lo equivalente es `git fetch --tags && git checkout --detach vX.Y.Z` y los comandos
+del paso 6 sin `-f` (`docker compose --env-file .env.prod up -d --remove-orphans`).
+
 ---
 
 ## Opción B — Frontend en Vercel + WordPress gestionado

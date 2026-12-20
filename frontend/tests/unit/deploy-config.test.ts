@@ -621,23 +621,31 @@ describe("CD", () => {
     expect(cd).toContain("actions/workflows/ci.yml/runs?head_sha=");
   });
 
+  // Desde v2.19.1 la comprobación y la copia viven en scripts que el CD invoca
+  // (.github/scripts/smoke-check.sh y deploy-remote.sh; detalle en deploy-remote.test.ts).
+  const smoke = root(".github/scripts/smoke-check.sh");
+  const deployRemote = root(".github/scripts/deploy-remote.sh");
+
   it("calienta la caché tras desplegar a producción y comprueba rutas reales", () => {
     expect(cd).toContain("backend/scripts/warm-cache.sh");
-    expect(cd).toContain("/api/health?ready=1");
-    expect(cd).toContain("/sitemap.xml");
+    expect(cd).toContain("sh .github/scripts/smoke-check.sh");
+    expect(smoke).toContain("/api/health?ready=1");
+    expect(smoke).toContain("/sitemap.xml");
   });
 
   it("hace una copia de la base de datos ANTES de desplegar a producción y aborta si no hay", () => {
-    const backup = cd.indexOf("Copia de seguridad previa");
-    const deploy = cd.indexOf("Desplegar (SSH → pull + up -d)\n");
+    const production = cd.slice(cd.indexOf("\n  deploy-production:"));
+    const backup = production.indexOf("Copia de seguridad previa");
+    const deploy = production.indexOf('sh "$DEPLOY_SCRIPT" deploy');
     expect(backup, "paso de copia previa").toBeGreaterThan(-1);
+    expect(production.indexOf('sh "$DEPLOY_SCRIPT" backup')).toBeGreaterThan(backup);
     expect(backup).toBeLessThan(deploy);
-    expect(cd).toContain("/opt/hwe/scripts/backup-cron.sh manual");
+    expect(deployRemote).toContain("/opt/hwe/scripts/backup-cron.sh manual");
     // Una corrida omitida por lock sale con éxito: se exige un volcado reciente y con contenido.
-    expect(cd).toMatch(
+    expect(deployRemote).toMatch(
       /find backups[^\n]*db-\*\.sql\.gz[^\n]*-size \+0[^\n]*-mmin -15/,
     );
-    expect(cd).toContain("se aborta el despliegue");
+    expect(deployRemote).toContain("se aborta el despliegue");
   });
 
   it("permite volver atrás sin construir", () => {
