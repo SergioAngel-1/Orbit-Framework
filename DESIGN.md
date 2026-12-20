@@ -145,8 +145,9 @@ solo aparece si la tienda no tiene marca propia, como ya hace el login (`hwe-adm
   vez). La capa se lee en la propia nav; no hay modos ni permisos distintos.
 - Cada pestaña se divide en **secciones con título** y una frase de para qué sirve; los
   campos van en una columna de lectura (etiqueta encima, ayuda debajo), no en tablas anchas.
-- Cabecera sobria: logo y nombre de la tienda, «Control Center» como subtítulo y la acción
-  «Ver API». Sin degradado, sin brillo, sin icono decorativo en cuadro de cristal.
+- Cabecera sobria: logo y nombre de la tienda, «Control Center» como subtítulo y el estado
+  de la web (si tomó el último guardado, con «Comprobar ahora»), en los colores de estado de
+  wp-admin. Sin degradado, sin brillo, sin icono decorativo en cuadro de cristal.
 - Barra de guardado fija al pie: indica si hay cambios sin guardar (y en qué pestañas) y es
   el único sitio con botón primario.
 - Los estados (SMTP activo, módulo inactivo, secreto guardado) usan los avisos y colores de

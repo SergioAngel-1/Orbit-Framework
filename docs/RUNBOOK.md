@@ -271,6 +271,7 @@ intentos por IP cada 5 minutos.
 | Síntoma | Primer diagnóstico | Acción |
 |---------|--------------------|--------|
 | Picos de 401/403 en `/api/*` | Logs `*.idor`, `csrf`, `origin` | Revisar `ALLOWED_ORIGIN`/CSRF; posible ataque → revisar IPs. |
+| La cabecera del Control Center dice «La web no confirmó el último cambio» | El motivo sale en la propia cabecera (y `[hwe] control-center:` en el log de PHP) | Secreto distinto → igualar `HWE_REVALIDATION_SECRET` (§3); sin conexión → `HEADLESS_FRONTEND_INTERNAL_URL`. Después, «Comprobar ahora». Mientras tanto la web se pone al día sola en ≤5 min. |
 | Todo responde 404 desde el BFF a WordPress | `[hwe] bff-only:` en el log de PHP | `HWE_REVALIDATION_SECRET` distinto o ausente en un lado (ver §3). |
 | 500 intermitentes y el contenedor de WordPress se reinicia | `docker inspect hwe_wordpress` → `OOMKilled`, `docker stats` | Presupuesto de memoria (§5): revisar OPcache, `MaxRequestWorkers` y `memory_limit`. |
 | `payments.webhook.mismatch` | Importe/moneda no casan | NO marcar pagado a mano; investigar pedido y evento de la pasarela. |

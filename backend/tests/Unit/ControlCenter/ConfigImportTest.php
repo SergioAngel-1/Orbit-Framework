@@ -36,6 +36,8 @@ final class ConfigImportTest extends TestCase
     private array $options = [];
     /** @var list<string> */
     private array $events = [];
+    /** Lo que responde `Revalidation::confirm()`: por defecto, la web lo confirma. */
+    private array $web = ['ok' => true, 'problem' => '', 'detail' => ''];
     /** @var list<array{0:array,1:array}> */
     private array $saved = [];
 
@@ -68,8 +70,9 @@ final class ConfigImportTest extends TestCase
         redefine(BackupConfig::class . '::write', function (): void {
             $this->events[] = 'backup';
         });
-        redefine(Revalidation::class . '::trigger', function (): void {
+        redefine(Revalidation::class . '::confirm', function (): array {
             $this->events[] = 'revalidate';
+            return $this->web;
         });
     }
 

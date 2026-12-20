@@ -82,7 +82,6 @@ class RestApi {
 
         // Cabeceras de caché: ISR + CDN puede cachear 5 min; el tag invalidará.
         $response->header('Cache-Control', 'public, max-age=300, s-maxage=300, stale-while-revalidate=600');
-        $response->header('X-HWE-Config-Version', (string) time());
 
         return $response;
     }
