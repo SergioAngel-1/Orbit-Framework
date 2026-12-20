@@ -192,3 +192,49 @@ describe("CD: el calentado revalida con el secreto del servidor", () => {
     );
   });
 });
+
+describe("CD: permisos mínimos", () => {
+  const workflowPermissions = CD.slice(
+    CD.indexOf("\npermissions:"),
+    CD.indexOf("\nenv:"),
+  );
+  const buildJob = CD.slice(
+    CD.indexOf("\n  build-push:"),
+    CD.indexOf("\n  sin-configurar:"),
+  );
+
+  it("packages: write solo en el job que publica la imagen", () => {
+    expect(workflowPermissions).not.toContain("packages:");
+    expect(CD.match(/^\s+packages: write$/gm)).toHaveLength(1);
+    expect(buildJob).toMatch(
+      /permissions:\n\s+contents: read\n[\s\S]*packages: write[\s\S]*actions: read/,
+    );
+  });
+});
+
+// Una acción de terceros con acceso a secretos (SSH, GITHUB_TOKEN, credenciales de GHCR)
+// se fija por SHA: una etiqueta se puede mover a otro código. El comentario dice la versión.
+describe.each([
+  [".github/workflows/cd.yml", CD],
+  [
+    ".github/workflows/ci.yml",
+    readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+  ],
+])("%s: acciones de terceros fijadas por SHA", (_file, source) => {
+  const uses = [...source.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)(.*)$/gm)].map((m) => ({
+    ref: m[1]!,
+    comment: m[2]!.trim(),
+  }));
+  const thirdParty = uses.filter(
+    ({ ref }) => !ref.startsWith("actions/") && !ref.startsWith("./"),
+  );
+
+  it("hay acciones de terceros que comprobar", () => {
+    expect(thirdParty.length).toBeGreaterThan(0);
+  });
+
+  it.each(thirdParty.map((u) => [u.ref, u.comment]))("%s %s", (ref, comment) => {
+    expect(ref).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+    expect(comment).toMatch(/^# v?\d+\.\d+\.\d+$/);
+  });
+});

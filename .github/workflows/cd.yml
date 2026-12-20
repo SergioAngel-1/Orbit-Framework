@@ -71,11 +71,10 @@ concurrency:
   group: cd-${{ github.ref }}
   cancel-in-progress: false
 
+# Mínimos para todo el workflow; `packages: write` solo lo tiene el job que publica la
+# imagen (los de despliegue no lo necesitan).
 permissions:
   contents: read
-  packages: write
-  # Necesario para consultar por API el resultado de la CI del commit destino.
-  actions: read
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}/frontend
@@ -91,6 +90,12 @@ jobs:
     # propio framework, omite el CD con un aviso en vez de dar una ejecución en rojo.
     if: ${{ vars.WORDPRESS_PUBLIC_URL != '' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Publicar la imagen en GHCR.
+      packages: write
+      # Consultar por API el resultado de la CI del commit destino.
+      actions: read
     outputs:
       image_ref: ${{ steps.meta.outputs.image_ref }}
     steps:
@@ -151,18 +156,18 @@ jobs:
 
       - name: Login en GHCR
         if: steps.meta.outputs.build == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         if: steps.meta.outputs.build == 'true'
 
       - name: Build & push
         if: steps.meta.outputs.build == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ./frontend
           target: prod
@@ -223,7 +228,7 @@ jobs:
       # reglas nuevas, un parámetro de MariaDB) y deja los demás como están.
       - name: Desplegar (SSH → pull + up -d + calentar)
         if: steps.guard.outputs.skip != 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           FRONTEND_IMAGE: ${{ needs.build-push.outputs.image_ref }}
         with:
@@ -289,7 +294,7 @@ jobs:
       # un despliegue parado que uno sin red de seguridad.
       - name: Copia de seguridad previa (SSH)
         if: steps.guard.outputs.skip != 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.DEPLOY_SSH_HOST }}
           username: ${{ secrets.DEPLOY_SSH_USER }}
@@ -309,7 +314,7 @@ jobs:
 
       - name: Desplegar (SSH → pull + up -d)
         if: steps.guard.outputs.skip != 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           FRONTEND_IMAGE: ${{ needs.build-push.outputs.image_ref }}
         with:
@@ -337,7 +342,7 @@ jobs:
       # `.env.prod` del servidor (`WARM_ENV_FILE`): no es secreto de GitHub ni sale en el log.
       - name: Calentar la caché ISR (servidor)
         if: steps.guard.outputs.skip != 'true' && vars.PRODUCTION_URL != ''
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           WARM_ROUTES: ${{ vars.WARM_ROUTES }}
         with:
