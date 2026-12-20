@@ -12,8 +12,6 @@ use TestMembershipsServiceWpdb;
 
 require_once HWE_BACKEND_DIR . '/tests/Stubs/wp-memberships-service-wpdb.php';
 require_once HWE_BACKEND_DIR . '/tests/Stubs/wc-order.php';
-require_once HWE_WP_CONTENT_DIR . '/plugins/hwe-loyalty/includes/EntryTypes.php';
-require_once HWE_WP_CONTENT_DIR . '/plugins/hwe-loyalty/includes/Earnings.php';
 
 /**
  * Plugin `hwe-memberships` (módulo `memberships`), beneficios que dependen de `loyalty`
@@ -78,6 +76,9 @@ final class LoyaltyBenefitsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Se carga aquí y no al nivel del fichero: sin `loyalty` en disco el test se salta.
+        $this->loadOwnFile('plugins/hwe-loyalty/includes/EntryTypes.php');
+        $this->loadOwnFile('plugins/hwe-loyalty/includes/Earnings.php');
 
         $this->now           = 1_800_000_000;
         $this->config        = [

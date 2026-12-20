@@ -11,6 +11,7 @@ use HWE\ControlCenter\AdminSave;
 use HWE\ControlCenter\BackupConfig;
 use HWE\ControlCenter\Revalidation;
 use HWE\ControlCenter\Schema;
+use HWE\Tests\RequiresModules;
 use HWE\Tests\TestCase;
 
 use function Patchwork\redefine;
@@ -109,6 +110,7 @@ final class AdminPageSavedTest extends TestCase
         return $this->postWithNonce($full, $extra);
     }
 
+    #[RequiresModules('loyalty')]
     public function testTheModuleTogglesAreAppliedAfterSavingAndAFailureBecomesAWarning(): void
     {
         Functions\when('current_user_can')->justReturn(true);

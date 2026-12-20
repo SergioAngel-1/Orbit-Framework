@@ -6,6 +6,21 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- **La suite del núcleo pasa en una instancia con módulos retirados del disco.** Con
+  `tools/modules.mjs apply`, los tests que cargan o leen el código de un módulo ausente (no existe
+  `plugins/hwe-<id>/hwe-<id>.php`) fallaban: `composer test` (loyalty, memberships, banners,
+  landings…), `product-landing-parity` y una prueba de `modules-tool`. Ahora se **saltan** con el
+  motivo («módulo «<id>» fuera del disco»), nunca cuentan como pasados. Un mecanismo por lado: en
+  PHPUnit, el `TestCase` base (`backend/tests/Modules.php`): `loadOwnFile()` salta solo con
+  cualquier ruta de un módulo ausente, `requireModules()` lo pide de forma explícita y el atributo
+  `#[RequiresModules(...)]` lo declara en los tests del Control Center que usan los plugins en disco
+  como datos (sin argumentos, los once); en Vitest, `describeWithModule()`
+  (`frontend/tests/helpers/modules.ts`). Con todos los módulos en disco se ejecuta lo mismo que
+  antes. Las clases de prueba que heredaban de clases de `hwe-memberships` se cargan ahora en
+  `setUp()` desde ficheros aparte. Nota en `docs/UPGRADE.md` §3.23.
+
 ## [2.18.0] — 2026-12-20
 
 El grupo «Módulos» del Control Center se genera desde el catálogo de módulos y cada entrada

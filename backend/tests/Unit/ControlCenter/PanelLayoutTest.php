@@ -10,6 +10,7 @@ use HWE\ControlCenter\PanelLayout;
 use HWE\ControlCenter\PanelMap;
 use HWE\ControlCenter\Schema;
 use HWE\ControlCenter\Walkers\AdminFormWalker;
+use HWE\Tests\RequiresModules;
 use HWE\Tests\TestCase;
 
 /**
@@ -123,6 +124,7 @@ final class PanelLayoutTest extends TestCase
         }
     }
 
+    #[RequiresModules('banners', 'landings', 'loyalty', 'memberships')]
     public function testTheMapNamesOnlyRealPathsAndEachOneOnce(): void
     {
         $core = Schema::core();
@@ -159,6 +161,7 @@ final class PanelLayoutTest extends TestCase
         }
     }
 
+    #[RequiresModules()]
     public function testTheCoreSchemaIsFullyMappedSoNothingFallsIntoOtherSettings(): void
     {
         $result = $this->compose(Schema::get());
@@ -168,6 +171,7 @@ final class PanelLayoutTest extends TestCase
         }
     }
 
+    #[RequiresModules('banners', 'shipping', 'loyalty')]
     public function testTabsFollowTheNavigationOrderOfTheBrief(): void
     {
         $result = $this->compose($this->effectiveSchema());
@@ -183,6 +187,7 @@ final class PanelLayoutTest extends TestCase
         );
     }
 
+    #[RequiresModules('shipping', 'loyalty')]
     public function testUnmappedFieldsFallIntoOtherSettingsOfTheirRootsDefaultTab(): void
     {
         $result = $this->compose($this->effectiveSchema());
@@ -308,6 +313,7 @@ final class PanelLayoutTest extends TestCase
         $this->assertContains('seo.knows', $result['placed']);
     }
 
+    #[RequiresModules('banners', 'shipping', 'landings', 'loyalty', 'memberships')]
     public function testEmptyTabsAreHiddenExceptShipping(): void
     {
         $schema = Schema::get();

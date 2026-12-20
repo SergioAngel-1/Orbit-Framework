@@ -26,7 +26,7 @@ final class OrderShippingMetaTest extends TestCase
             'esc_html__' => static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES),
             'esc_url'    => static fn (string $url): string => htmlspecialchars($url, ENT_QUOTES),
         ]);
-        require_once dirname(__DIR__, 3) . '/wp-content/plugins/hwe-shipping/includes/Admin/OrderShippingMeta.php';
+        $this->loadOwnFile('plugins/hwe-shipping/includes/Admin/OrderShippingMeta.php');
     }
 
     private function render(array $meta): string
