@@ -525,8 +525,16 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   `consent-log`, `site-reviews`, `coupon-rules`, `customer-identity`, `external-integration`,
   `loyalty`, `memberships` (qué hace cada uno: `docs/CONFIGURATION.md`, «Módulos»).
 - Se encienden con la clave `modules` de `instance.config.json` (`wp hwe setup` activa los
-  listados y **desactiva los demás**) o desde `wp-admin → Plugins`. La config pública expone
-  `modules: { <id>: boolean }`, calculado según si el plugin está activo.
+  listados y **desactiva los demás**), desde el interruptor de su entrada en *HWE Config →
+  Módulos* o desde `wp-admin → Plugins`. La config pública expone `modules: { <id>: boolean }`,
+  calculado según si el plugin está activo.
+- `modules` es también la lista de módulos que la instancia **lleva**: `wp hwe setup` la guarda
+  (`Modules::selection()`, opción `hwe_modules_selected`) y los no elegidos desaparecen de Plugins,
+  del Control Center y no se pueden activar; `node tools/modules.mjs apply` los saca además del
+  disco con sparse-checkout (sobreviven los merges del framework). Sin la clave, nada se filtra.
+- El grupo «Módulos» del Control Center lo genera `ModulePanel` desde el catálogo (una entrada por
+  plugin instalado; nada escrito a mano en `PanelMap`). Etiqueta, icono, accesos y `locked` de un
+  módulo de instancia: filtro `hwe_modules_panel` (`docs/PLUGIN_DEVELOPMENT.md` §0).
 - **Envío por distancia (`shipping`):** cada ciudad es de tarifa fija o por distancia (nunca ambas).
   Las tarifas las calcula WooCommerce con el método `hwe_city_rate` (`ShippingStatus` es la única
   decisión; `Pricing`, el único precio). La distancia sale de proveedores intercambiables

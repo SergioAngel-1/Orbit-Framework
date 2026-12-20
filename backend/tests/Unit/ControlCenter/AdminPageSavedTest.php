@@ -109,6 +109,38 @@ final class AdminPageSavedTest extends TestCase
         return $this->postWithNonce($full, $extra);
     }
 
+    public function testTheModuleTogglesAreAppliedAfterSavingAndAFailureBecomesAWarning(): void
+    {
+        Functions\when('current_user_can')->justReturn(true);
+        Functions\when('activate_plugin')->alias(function (string $file): mixed {
+            $this->events[] = 'activate:' . $file;
+            return new \WP_Error('plugin_missing_dependencies', 'Requiere WooCommerce.');
+        });
+        Functions\when('deactivate_plugins')->justReturn(null);
+        Functions\when('is_wp_error')->alias(static fn (mixed $v): bool => $v instanceof \WP_Error);
+
+        $notice = $this->save($this->completePost([], [
+            'hwe_modules_shown' => ['loyalty'],
+            'hwe_modules' => ['loyalty' => '1'],
+        ]));
+
+        $this->assertStringContainsString('Configuración guardada correctamente.', $notice, 'La config se guarda aunque falle el módulo.');
+        $this->assertStringContainsString('El módulo «Fidelización» sigue como estaba: Requiere WooCommerce.', $notice);
+        $this->assertSame('revalidate', $this->events[array_search('activate:hwe-loyalty/hwe-loyalty.php', $this->events, true) - 1], 'Los módulos se tocan tras guardar y revalidar la config.');
+    }
+
+    public function testAnInvalidNonceTouchesNoModule(): void
+    {
+        Functions\when('activate_plugin')->alias(function (string $file): mixed {
+            $this->events[] = 'activate:' . $file;
+            return null;
+        });
+
+        $this->save(['hwe_nonce' => 'malo', 'hwe_modules_shown' => ['loyalty'], 'hwe_modules' => ['loyalty' => '1']]);
+
+        $this->assertSame([], $this->events);
+    }
+
     public function testItFiresTheSavedActionWithThePublicDataAndTheRawConfigTree(): void
     {
         $captured = null;

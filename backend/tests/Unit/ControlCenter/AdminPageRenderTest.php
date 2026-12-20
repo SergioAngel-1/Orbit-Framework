@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HWE\Tests\Unit\ControlCenter;
 
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use HWE\ControlCenter\AdminPage;
 use HWE\Tests\TestCase;
@@ -53,6 +54,8 @@ final class AdminPageRenderTest extends TestCase
             'wp_date' => static fn ($f, $t) => date((string) $f, (int) $t),
             'wp_get_current_user' => static fn () => (object) ['user_email' => 'dueno@tienda.example'],
             'is_plugin_active' => static fn () => true,
+            'get_current_user_id' => static fn () => 7,
+            'delete_transient' => static fn () => true,
             'selected' => static fn () => '',
             'checked' => static fn () => '',
         ]);
@@ -88,13 +91,51 @@ final class AdminPageRenderTest extends TestCase
         $this->assertSame(['Negocio', 'Marca y visibilidad', 'Puesta en marcha'], $layers[1]);
         $this->assertStringContainsString('<h3 class="hwe-nav__sub">Módulos</h3>', $html);
 
-        preg_match_all('/data-hwe-tab="([a-z]+)"/', $html, $tabs);
+        preg_match_all('/data-hwe-tab="([a-z-]+)"/', $html, $tabs);
         $this->assertSame(
-            ['store', 'payments', 'shipping', 'support', 'banners', 'brand', 'search', 'site', 'email', 'marketing', 'services', 'backups'],
+            [
+                'store', 'payments', 'shipping', 'support',
+                // «Módulos»: uno por plugin instalado (los once del núcleo están en el repo), generados.
+                'loyalty', 'memberships', 'landings', 'banners', 'module-shipping', 'site-reviews', 'coupon-rules',
+                'product-landing', 'customer-identity', 'consent-log', 'external-integration',
+                'brand', 'search', 'site', 'email', 'marketing', 'services', 'backups',
+            ],
             $tabs[1],
-            'Sin módulos con campos ni campos de instancia solo salen las pestañas del núcleo (y Banners, que lleva su interruptor).'
+            'Sin campos de instancia salen las pestañas del núcleo y una por módulo instalado, aunque no tenga campos.'
         );
         $this->assertSame(count($tabs[1]), preg_match_all('/<section class="hwe-panel"/', $html), 'Un panel por pestaña.');
+    }
+
+    public function testAnInstanceModuleIsAnEntryUnderModulesAndOneWithoutItsPluginIsNot(): void
+    {
+        Filters\expectApplied('hwe_modules_catalog')->andReturnUsing(static function (array $catalog): array {
+            $catalog['audios'] = 'hwe-instance-audios';
+            $catalog['fantasma'] = 'hwe-instance-fantasma';
+            return $catalog;
+        });
+        Filters\expectApplied('hwe_modules_panel')->andReturnUsing(static function (array $modules): array {
+            $modules['audios'] = [
+                'label' => 'Biblioteca de audios',
+                'icon' => 'dashicons-format-audio',
+                'locked' => true,
+                'links' => [['label' => 'Administrar audios', 'url' => 'edit.php?post_type=instance_audio']],
+            ];
+            return $modules;
+        });
+        Functions\when('get_option')->alias(static fn (string $key, mixed $default = false): mixed => $key === 'active_plugins'
+            ? ['hwe-instance-audios/hwe-instance-audios.php']
+            : $default);
+
+        $html = $this->page();
+
+        $this->assertMatchesRegularExpression('/data-hwe-tab="audios">\s*<span class="dashicons dashicons-format-audio" aria-hidden="true"><\/span><span class="hwe-nav__label">Biblioteca de audios<\/span>/', $html);
+        $this->assertStringNotContainsString('data-hwe-tab="fantasma"', $html);
+        $this->assertLessThan(strpos($html, '<h2 class="hwe-nav__layer">Marca y visibilidad</h2>'), strpos($html, 'data-hwe-tab="audios"'), 'Va bajo «Módulos», en «Negocio».');
+
+        $panel = $this->panel($html, 'audios');
+        $this->assertStringContainsString('id="hwe-module-audios" disabled checked>', $panel);
+        $this->assertStringContainsString('edit.php?post_type=instance_audio" class="button button-secondary">Administrar audios</a>', $panel);
+        $this->assertSame(2, preg_match_all('/<details class="hwe-section"/', $panel), 'Solo estado y accesos: sin campos.');
     }
 
     public function testOnlyTheOpenPanelIsVisibleAndTheNavMarksIt(): void
@@ -103,7 +144,7 @@ final class AdminPageRenderTest extends TestCase
 
         $this->assertSame(1, preg_match_all('/aria-current="true"/', $html));
         $this->assertStringContainsString('data-hwe-tab="store" aria-current="true"', $html);
-        $this->assertSame(11, preg_match_all('/<section class="hwe-panel"[^>]* hidden>/', $html));
+        $this->assertSame(21, preg_match_all('/<section class="hwe-panel"[^>]* hidden>/', $html));
     }
 
     public function testAnActionRedirectOpensItsOwnTab(): void
@@ -148,7 +189,7 @@ final class AdminPageRenderTest extends TestCase
         }
         $this->assertSame(
             count($sections),
-            preg_match_all('/<summary class="hwe-section__head"><h3 id="hwe-panel-[a-z]+-s\d+">/', $html),
+            preg_match_all('/<summary class="hwe-section__head"><h3 id="hwe-panel-[a-z-]+-s\d+">/', $html),
             'Su cabecera pulsable es el <summary> con el título.'
         );
 
@@ -249,7 +290,7 @@ final class AdminPageRenderTest extends TestCase
         $this->assertStringContainsString('Backup ahora', $backups);
         $this->assertStringContainsString('Exportar configuraci', $backups);
 
-        $this->assertStringContainsString('Gestión de banners', $this->panel($html, 'banners'));
+        $this->assertStringContainsString('Estado del módulo', $this->panel($html, 'banners'));
     }
 
     public function testPaymentCredentialsAreOneSectionWithAProviderBlockEach(): void

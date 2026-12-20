@@ -27,6 +27,10 @@ namespace HWE\ControlCenter;
  *   · `module` (pestaña de un módulo: la nav las agrupa bajo «Módulos») y `always` (existe
  *     aunque no tenga campos propios).
  *
+ * Las pestañas de los módulos NO se escriben aquí: las genera `ModulePanel` desde el catálogo de
+ * módulos (una por plugin instalado) y `tabs()` las coloca al final de «Negocio». Su clave es el
+ * id del módulo (`module-<id>` si choca con una pestaña del núcleo, como `shipping`).
+ *
  * Todo campo que el mapa no nombra cae en la pestaña por defecto de su clave raíz
  * (`rootTabs()`), en la sección `rest`. Un campo con el atributo `panel` del esquema
  * (`['tab' => <clave raíz o de pestaña>, 'section' => 'Título']`) se pinta en su pestaña destino,
@@ -76,11 +80,42 @@ final class PanelMap {
     }
 
     /**
-     * Pestañas del panel, en el orden de la navegación.
+     * Pestañas del panel, en el orden de la navegación: las del núcleo y, al final de «Negocio»,
+     * una por módulo instalado (`ModulePanel::tabs()`, generadas desde el catálogo).
      *
      * @return array<string,array<string,mixed>>
      */
     public static function tabs(): array {
+        $core    = self::coreTabs();
+        $modules = ModulePanel::tabs($core);
+
+        $tabs = [];
+        foreach ($core as $key => $tab) {
+            if ($modules !== [] && $tab['layer'] !== 'business') {
+                $tabs   += $modules;
+                $modules = [];
+            }
+            $tabs[$key] = $tab;
+        }
+        return $tabs + $modules;
+    }
+
+    /**
+     * Pestaña de reserva de una clave raíz cuya pestaña por defecto es la de un módulo que no está
+     * instalado: `banners.enabled` es del núcleo y existe aunque falte el plugin.
+     *
+     * @return array<string,string> clave raíz → clave de pestaña
+     */
+    public static function fallbackTabs(): array {
+        return ['banners' => 'store'];
+    }
+
+    /**
+     * Pestañas del núcleo (sin las de los módulos), en el orden de la navegación.
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    public static function coreTabs(): array {
         $others = __('Otros ajustes', 'hwe');
 
         return [
@@ -193,46 +228,6 @@ final class PanelMap {
                         'paths' => ['geo.faq', 'geo.faq_payments'],
                     ],
                 ],
-            ],
-
-            'loyalty' => [
-                'layer'    => 'business',
-                'module'   => true,
-                'label'    => __('Fidelización', 'hwe'),
-                'icon'     => 'dashicons-awards',
-                'intro'    => __('Ajustes del módulo Fidelización.', 'hwe'),
-                'rest'     => '',
-                'sections' => [],
-            ],
-
-            'memberships' => [
-                'layer'    => 'business',
-                'module'   => true,
-                'label'    => __('Membresías', 'hwe'),
-                'icon'     => 'dashicons-id-alt',
-                'intro'    => __('Ajustes del módulo Membresías.', 'hwe'),
-                'rest'     => '',
-                'sections' => [],
-            ],
-
-            'landings' => [
-                'layer'    => 'business',
-                'module'   => true,
-                'label'    => __('Landings', 'hwe'),
-                'icon'     => 'dashicons-layout',
-                'intro'    => __('Ajustes del módulo Landings.', 'hwe'),
-                'rest'     => '',
-                'sections' => [],
-            ],
-
-            'banners' => [
-                'layer'    => 'business',
-                'module'   => true,
-                'label'    => __('Banners', 'hwe'),
-                'icon'     => 'dashicons-images-alt2',
-                'intro'    => __('Activa los banners de la tienda y gestiona su contenido.', 'hwe'),
-                'rest'     => '',
-                'sections' => [],
             ],
 
             // ── Marca y visibilidad ─────────────────────────────────────────────

@@ -108,6 +108,7 @@ case "$*" in
   *"wp-json/hwe/v1/config"*)
     if active; then echo '{"modules":{"memberships":true}}'; else echo '{"modules":{"memberships":false}}'; fi
     ;;
+  *"Modules::isSelected"*) if [ "${FAKE_NOT_SELECTED:-}" = "1" ]; then echo no; else echo si; fi ;;
   *"SHOW TABLES"*) echo "todas" ;;
   *"HWE_Memberships_Levels"*) echo "7" ;;
   *"rest_get_server"*)
@@ -228,6 +229,20 @@ SH);
         $result = $this->sh('-n', [$this->script('verify-modules.sh')]);
 
         $this->assertSame(0, $result['code'], $result['stderr']);
+    }
+
+    public function testUnModuloQueLaInstanciaNoLlevaNoSeEnciende(): void
+    {
+        $state = $this->membershipsStack();
+        unlink($state . '/active');
+        $root = $this->membershipsRepo();
+
+        $result = $this->runIn($root, ['toggle'], ['FAKE_STATE' => $state, 'FAKE_NOT_SELECTED' => '1']);
+
+        $this->assertSame(0, $result['code'], $result['stdout'] . $result['stderr']);
+        $this->assertStringContainsString('memberships: la instancia no lo lleva', $result['stdout']);
+        $this->assertStringNotContainsString('plugin activate', $this->calls(), 'Ni siquiera lo intenta: la activación se rechazaría.');
+        $this->assertFileDoesNotExist($state . '/active');
     }
 
     public function testWpCliSeEjecutaDentroDeUnContenedorEnMarchaYNuncaConCompose(): void

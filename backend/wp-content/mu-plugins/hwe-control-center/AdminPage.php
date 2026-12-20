@@ -21,8 +21,12 @@ class AdminPage {
 
     private const MENU_SLUG  = 'hwe-config';
 
+    /** Transient (por usuario) con los avisos del último guardado, para pintarlos tras redirigir. */
+    private const NOTICE_TRANSIENT = 'hwe_cc_saved_notice_';
+
     public static function register(): void {
         add_action('admin_menu', [self::class, 'addMenuPage']);
+        add_action('load-toplevel_page_' . self::MENU_SLUG, [self::class, 'handlePost']);
         add_action('admin_enqueue_scripts', [self::class, 'enqueueAssets']);
     }
 
@@ -65,7 +69,7 @@ class AdminPage {
     }
 
     // -------------------------------------------------------------------------
-    // Página principal (render + save en el mismo callback)
+    // Página principal (el guardado va antes, en `handlePost()`)
     // -------------------------------------------------------------------------
 
     public static function renderPage(): void {
@@ -73,8 +77,9 @@ class AdminPage {
             wp_die(__('No tienes permiso para acceder a esta página.', 'hwe'));
         }
 
-        $notice = '';
+        $notice = self::pullSavedNotice();
 
+        // Respaldo: el guardado normal ocurre en `handlePost()`, antes de pintar nada.
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hwe_nonce'])) {
             $notice = AdminSave::handle();
         }
@@ -88,11 +93,11 @@ class AdminPage {
         $walker = new AdminFormWalker(self::buildSecretExistenceMap());
         $walker->walk($schema, $merged);
 
-        $layout = PanelLayout::compose($schema, $walker->fragments(), [
-            'email'   => [self::emailTestSection()],
-            'banners' => [self::bannerStatusSection()],
-            'backups' => BackupActions::sections(),
-        ]);
+        $map    = PanelMap::tabs();
+        $extras = ModulePanel::sections($map);
+        $extras['email'][]  = self::emailTestSection();
+        $extras['backups']  = array_merge($extras['backups'] ?? [], BackupActions::sections());
+        $layout = PanelLayout::compose($schema, $walker->fragments(), $extras, $map);
         $tabs = $layout['tabs'];
 
         $identity  = AdminSkin::identity();
@@ -137,6 +142,38 @@ class AdminPage {
         echo '<form id="hwe-config-import-form" method="post" enctype="multipart/form-data" action="' . $adminPostUrl . '" hidden></form>';
 
         echo '</div>';
+    }
+
+    /**
+     * Guarda el formulario ANTES de pintar la página y redirige a ella (POST → redirect → GET).
+     *
+     * Hace falta por los módulos: activar o desactivar un plugin en mitad de la petición deja el
+     * menú y el esquema de esa petición como estaban (los plugins ya cargaron), así que el panel
+     * que se pintara después mentiría. Tras la redirección todo se lee de nuevo. El fragmento
+     * `#pestaña` de la URL del formulario se conserva: el navegador lo hereda en la redirección.
+     */
+    public static function handlePost(): void {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !isset($_POST['hwe_nonce'])) {
+            return;
+        }
+        if (!current_user_can('manage_options')) {
+            wp_die(__('No tienes permiso para acceder a esta página.', 'hwe'));
+        }
+        $notice = AdminSave::handle();
+        set_transient(self::NOTICE_TRANSIENT . get_current_user_id(), $notice, 5 * MINUTE_IN_SECONDS);
+        wp_safe_redirect(admin_url('admin.php?page=' . self::MENU_SLUG));
+        exit;
+    }
+
+    /** Avisos del guardado que acaba de redirigir aquí (y se borran: salen una vez). */
+    private static function pullSavedNotice(): string {
+        $key    = self::NOTICE_TRANSIENT . get_current_user_id();
+        $notice = get_transient($key);
+        if (!is_string($notice) || $notice === '') {
+            return '';
+        }
+        delete_transient($key);
+        return $notice;
     }
 
     /**
@@ -505,41 +542,6 @@ class AdminPage {
         return [
             'title' => __('Probar entrega de email', 'hwe'),
             'intro' => __('Envía un correo de prueba con el diseño real de una plantilla, o mira cómo se verá antes de enviarlo.', 'hwe'),
-            'html'  => (string) ob_get_clean(),
-        ];
-    }
-
-    // -------------------------------------------------------------------------
-    // Estado del plugin HWE Banners (detección; la autoría vive en el plugin)
-    // -------------------------------------------------------------------------
-
-    /** @return array{title:string,intro:string,html:string} */
-    private static function bannerStatusSection(): array {
-        if (!function_exists('is_plugin_active')) {
-            require_once ABSPATH . 'wp-admin/includes/plugin.php';
-        }
-        $active    = is_plugin_active('hwe-banners/hwe-banners.php');
-        $manageUrl = esc_url(admin_url('edit.php?post_type=hwe_banner'));
-
-        $estado = $active
-            ? __('Plugin "HWE Banners" activo. Gestiona los banners desde su menú.', 'hwe')
-            : __('El plugin "HWE Banners" no está activo. Actívalo en Plugins para poder crear banners; el interruptor de arriba solo activa su renderizado en el frontend.', 'hwe');
-
-        ob_start();
-        ?>
-        <div class="hwe-status hwe-status--<?php echo $active ? 'ok' : 'warn'; ?>">
-            <span class="dashicons dashicons-<?php echo $active ? 'yes-alt' : 'warning'; ?>" aria-hidden="true"></span>
-            <p><?php echo esc_html($estado); ?></p>
-        </div>
-        <?php if ($active) : ?>
-            <div class="hwe-actions">
-                <a href="<?php echo $manageUrl; ?>" class="button button-secondary"><?php echo esc_html__('Administrar banners', 'hwe'); ?></a>
-            </div>
-        <?php endif; ?>
-        <?php
-        return [
-            'title' => __('Gestión de banners', 'hwe'),
-            'intro' => __('Los banners se crean y ordenan desde su propio menú.', 'hwe'),
             'html'  => (string) ob_get_clean(),
         ];
     }

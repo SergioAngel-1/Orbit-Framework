@@ -64,6 +64,12 @@ mkdir -p backend/wp-content/uploads
 sudo chown -R 33:33 backend/wp-content/uploads
 ```
 
+Si la instancia no lleva todos los módulos del framework, deja también en este clon solo los
+elegidos (la clave `modules` de `backend/scripts/instance.config.json`; ver
+`docs/CREATE_INSTANCE.md`, «Módulos»): `node tools/modules.mjs apply` (necesita Node ≥ 20 en el
+servidor; sin él, WordPress oculta igual los no elegidos tras `wp hwe setup`). Es una preferencia del
+clon: los `git pull` siguientes la respetan.
+
 Con otros permisos nada se rompe a la vista de inmediato, pero no hay copias ni subidas: por eso el
 contenedor `backup` no arranca si no puede escribir en `./backups` (`docker logs` dice el comando) y
 `setup.sh` aborta si www-data no puede escribir en `uploads/`. Con `2770`, el cron del host que sube las

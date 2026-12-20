@@ -82,7 +82,9 @@ Desde la raíz (`tools/`, Node ≥ 20 sin dependencias): `node tools/doctor.mjs 
 [--wordpress URL]` revisa la integración contra una pila levantada (orígenes de marca/correo,
 sitemap, JSON-LD, imágenes del BFF); `node tools/upgrade-check.mjs vX.Y.Z` comprueba el merge de
 una release sobre una instancia con la frontera de `boundaries.json`; `bash tools/create-instance.sh
-<slug> [--dry-run]` automatiza el alta de una instancia (`docs/CREATE_INSTANCE.md` §2–7).
+<slug> [--modules a,b] [--dry-run]` automatiza el alta de una instancia (`docs/CREATE_INSTANCE.md` §2–7);
+`node tools/modules.mjs status|apply` deja en disco solo los módulos de `modules`. Sus tests de shell:
+`bash tools/tests/create-instance.test.sh` y `bash tools/tests/modules.test.sh`.
 
 - **Los tests unitarios viven colocados** junto al código (`src/**/*.test.ts(x)`; los de
   componentes en `jsdom`) y en `frontend/tests/unit/` (infraestructura y despliegue). `server-only`

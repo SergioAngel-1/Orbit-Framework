@@ -207,7 +207,7 @@ La fuente única de los campos es `backend/wp-content/mu-plugins/hwe-control-cen
 por `GET /wp-json/hwe/v1/config`; los `secret` se cifran en reposo y no salen nunca.
 
 **Cómo se organiza el panel.** «HWE Config» agrupa las pestañas en tres capas: *Negocio* (Tienda,
-Pagos, Envíos, Atención al cliente y los módulos activos), *Marca y visibilidad* (Marca, Buscadores e
+Pagos, Envíos, Atención al cliente y, bajo «Módulos», uno por módulo instalado), *Marca y visibilidad* (Marca, Buscadores e
 IA) y *Puesta en marcha* (Sitio e idiomas, Correo, Analítica y marketing, Servicios y privacidad,
 Copias de seguridad e Instancia). Qué campo va en qué sección lo declara `PanelMap.php`; lo que no
 nombra cae en «Otros ajustes» de la pestaña de su clave raíz. Es solo presentación: la tabla de abajo
@@ -285,8 +285,20 @@ significa ahora «enviar también a las ciudades sin configurar» (ver `backend/
 Un módulo es un plugin regular `hwe-<id>` (con `README.md` y `MANUAL.md`) que aporta una
 funcionalidad que no toda instancia necesita. Se enciende con `modules` en `instance.config.json`
 (`wp hwe setup` activa los listados y **desactiva los demás** del catálogo; sin la clave no toca
-ningún plugin) o desde `wp-admin → Plugins`. Con el módulo apagado, su lector devuelve vacío o
-nulo, sus rutas del BFF responden 404 y su UI no se pinta.
+ningún plugin), desde el interruptor de su entrada en *HWE Config → Módulos* o desde
+`wp-admin → Plugins`. La misma clave dice qué módulos **lleva** la instancia: los que no están en
+ella no aparecen en WordPress y `tools/modules.mjs` los saca del disco (`docs/CREATE_INSTANCE.md`,
+«Módulos»). Con el módulo apagado, su lector devuelve vacío o nulo, sus rutas del BFF
+responden 404 y su UI no se pinta.
+
+**El grupo «Módulos» del panel** se genera desde el catálogo: una entrada por módulo cuyo plugin
+esté instalado (los de la instancia incluidos). Cada una muestra el estado y un interruptor que
+activa o desactiva el **plugin** al guardar (permiso de activar plugins; si WordPress se niega, se
+avisa y queda como estaba), sus ajustes y, con el módulo activo, accesos a sus pantallas
+(«Administrar banners», tarifas y métodos de envío, reseñas, cupones, consentimientos, resumen y
+movimientos de fidelización, niveles y socios de membresías). Una instancia declara la etiqueta,
+el icono, la intro, los accesos o que su módulo no se pueda desactivar con `hwe_modules_panel`
+(`docs/PLUGIN_DEVELOPMENT.md` §0).
 
 | Id | Qué aporta | Configuración propia |
 |----|------------|----------------------|

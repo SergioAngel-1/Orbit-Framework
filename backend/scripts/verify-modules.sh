@@ -275,6 +275,12 @@ bff() { # <json> — POST a /graphql como el BFF
 
 plugin_present() { docker exec "$(wp_container)" test -f "/var/www/html/wp-content/plugins/hwe-$1/hwe-$1.php"; }
 
+# ¿Lo lleva la instancia? (`modules` aplicado por `wp hwe setup`; sin elección, todos). Solo
+# un «no» explícito lo omite: un WordPress sin `Modules::isSelected` se sigue verificando.
+module_selected() {
+  [ "$(cli eval "echo \\HWE\\ControlCenter\\Modules::isSelected('$1') ? 'si' : 'no';" 2>/dev/null | tr -d '[:space:]' | tail -c 2)" != no ]
+}
+
 plugin_state() { # <id> → active | inactive
   if cli plugin is-active "hwe-$1" >/dev/null 2>&1; then echo active; else echo inactive; fi
 }
@@ -527,6 +533,12 @@ section_static() {
 
   for id in $PHP_IDS; do
     dir="$PLUGINS/hwe-$id"
+    # Módulo que la instancia no lleva: `tools/modules.mjs` lo deja fuera del árbol (solo
+    # README.md) pero sigue en el índice de git. No es un plugin roto: se omite.
+    if [ ! -f "$dir/hwe-$id.php" ] && git ls-files --error-unmatch "$dir/hwe-$id.php" >/dev/null 2>&1; then
+      skip "$id: no elegido en este clon (fuera del disco por tools/modules.mjs)"
+      continue
+    fi
     missing=""
     [ -f "$dir/hwe-$id.php" ] || missing="$missing hwe-$id.php"
     [ -f "$dir/README.md" ] || missing="$missing README.md"
@@ -559,6 +571,10 @@ section_toggle() {
     echo "  [$id]"
     if ! plugin_present "$id"; then
       skip "$id: el plugin no está montado en la pila (recrea con docker compose up -d --no-deps wordpress wp-cron)"
+      continue
+    fi
+    if ! module_selected "$id"; then
+      skip "$id: la instancia no lo lleva (clave modules); no se enciende"
       continue
     fi
     remember "$id"
@@ -718,6 +734,10 @@ section_integration() {
   require_stack
   if ! plugin_present external-integration; then
     skip "external-integration no está montado en la pila"
+    return 0
+  fi
+  if ! module_selected external-integration; then
+    skip "external-integration: la instancia no lo lleva (clave modules)"
     return 0
   fi
   # Sin una IP en la lista, la puerta no deja pasar a nadie y cada comprobación fallaría por la
