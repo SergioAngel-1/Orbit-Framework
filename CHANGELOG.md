@@ -6,6 +6,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.19.0] — 2026-12-20
+
+La cabecera del Control Center dice si la web tomó el último guardado, en lugar del botón
+«Ver API». El contrato no cambia (**2.9.0**).
+
 ### Cambiado
 
 - **La cabecera del Control Center dice si la web tomó el último guardado.** Sustituye al
