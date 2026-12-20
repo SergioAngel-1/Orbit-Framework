@@ -6,6 +6,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.19.1] — 2026-12-20
+
+El CD y el job `config` de CI respetan las capas de Compose y la basic auth de una instancia, y
+las acciones de terceros van fijadas por SHA. El contrato no cambia (**2.9.0**).
+
 ### Corregido
 
 - **El CD carga las capas de Compose de la instancia.** `cd.yml` llamaba
