@@ -6,6 +6,8 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.18.1] — 2026-12-20
+
 ### Corregido
 
 - **La suite del núcleo pasa en una instancia con módulos retirados del disco.** Con
