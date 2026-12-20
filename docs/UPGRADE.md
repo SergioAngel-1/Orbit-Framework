@@ -890,6 +890,33 @@ demás. Para añadir o quitar un módulo más tarde: `docs/CREATE_INSTANCE.md`, 
 módulos daría conflictos y los ficheros nuevos volverían solos. Si ya lo hiciste, recupéralas
 (`git checkout <commit-anterior> -- backend/wp-content/plugins/hwe-<id>`) y usa `tools/modules.mjs`.
 
+## 3.24 v2.19.0 → v2.19.1: el CD con capas de Compose y basic auth (nota de actualización)
+
+Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el merge.
+
+- **Si no usas el CD, nada.** Si lo usas, el clon del servidor (`DEPLOY_PATH`) tiene que poder
+  hacer `git fetch` (en un repositorio privado, una deploy key de solo lectura) y **no tener
+  cambios locales en ficheros versionados**: el CD ahora hace `git checkout --detach` del commit
+  desplegado y se niega a desplegar encima de ellos. Compruébalo antes del primer despliegue:
+  `git fetch --tags && git status --porcelain --untracked-files=no` (vacío). Lo que hayas
+  cambiado a mano en el servidor, llévalo al repositorio.
+- **Capa de Compose propia** (`COMPOSE_FILE=docker-compose.prod.yml:docker-compose.<capa>.yml` en
+  `.env.prod`): el CD ya la respeta, sin hacer nada. Para que el job `config` de CI valide esa
+  combinación, define la variable de repositorio `COMPOSE_FILE_PROD` con el mismo valor (o ponlo
+  en `COMPOSE_FILE` de tu `.env.prod.example`). Si tu capa usa variables obligatorias
+  (`${VAR:?}`) que el job no conoce, el paso falla: dales un valor por defecto en la capa.
+- **Basic auth de pruebas:** crea en el entorno de GitHub (`staging`/`production`) el secreto
+  `SMOKE_BASIC_AUTH` con `usuario:clave` para que el smoke check compruebe también `/`,
+  `/robots.txt` y `/sitemap.xml`. Sin él, esas rutas se saltan con un aviso si responden 401;
+  `/api/health?ready=1` sigue siendo obligatorio, así que tu basic auth tiene que dejar fuera
+  `/api/health` (lo hace `caddy/site.d/basic-auth.caddy.example`).
+- **`ADMIN_DOMAIN`:** con `caddy/conf.d/admin.caddy` copiado, tiene que tener valor. El CD lo
+  comprueba antes de tocar la pila; a mano, `caddy validate` antes de `up -d` (`caddy/README.md`).
+- **Volver atrás** con `image_tag`: lanza el workflow desde el tag anterior («Use workflow from»),
+  para que el checkout del servidor y la imagen sean de la misma versión.
+- Si tu instancia tiene un workflow de despliegue propio que llama
+  `docker compose -f docker-compose.prod.yml`, quita el `-f` (o pásale todas las capas).
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.
