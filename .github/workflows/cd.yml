@@ -32,9 +32,26 @@ name: CD
 #                                Integraciones, sin reconstruir; este manda si existe)
 #    Por entorno:
 #      secretos   DEPLOY_SSH_HOST, DEPLOY_SSH_USER, DEPLOY_SSH_KEY, DEPLOY_PATH
+#                 SMOKE_BASIC_AUTH (opcional, `usuario:clave`: la basic auth de un
+#                 entorno de pruebas, para que el smoke check pida también `/`,
+#                 `/robots.txt` y `/sitemap.xml`; sin él, una ruta que responde 401
+#                 se salta con un aviso)
 #      variables  STAGING_URL / PRODUCTION_URL
 #                 WARM_ROUTES (opcional: rutas clave a calentar, separadas por espacios)
 #  Si los secretos no están, el job avisa y omite el deploy real (no rompe).
+#
+#  ── En el servidor ──────────────────────────────────────────────────────────
+#  `DEPLOY_PATH` es un clon del repositorio que puede hacer `git fetch` (en un repo
+#  privado, con una deploy key de solo lectura). El despliegue (.github/scripts/
+#  deploy-remote.sh, en la versión del commit desplegado):
+#    1. `git fetch --tags` y `git checkout --detach <sha>` del commit desplegado (el
+#       del tag, o el de la rama en un dispatch). Falla si el checkout tiene cambios
+#       locales en ficheros versionados: no se despliega encima de ellos.
+#    2. Comprueba Compose y Caddy (`caddy validate` con los montajes y variables del
+#       contenedor) ANTES de tocar la pila; si fallan, vuelve el checkout atrás.
+#    3. `pull` + `up -d --remove-orphans`. Sin `-f`: los ficheros de Compose salen de
+#       `COMPOSE_FILE` en `.env.prod` (p. ej. `docker-compose.prod.yml:docker-compose.
+#       <capa>.yml` en una instancia con capa propia); sin ella, `docker-compose.prod.yml`.
 #
 #  ── El build NO alcanza WordPress ───────────────────────────────────────────
 #  El runner no ve la red interna de la pila: el prerender usa la config por
@@ -46,8 +63,9 @@ name: CD
 #
 #  ── Cómo volver atrás ───────────────────────────────────────────────────────
 #  Cada tag deja `ghcr.io/<repo>/frontend:<tag>`. Para volver a una versión:
-#  Actions → CD → «Run workflow» → entorno + `image_tag` = la etiqueta anterior.
-#  No hay build: se vuelve a desplegar la imagen ya publicada. La etiqueta se
+#  Actions → CD → «Run workflow» con «Use workflow from» = el tag anterior (así el
+#  checkout del servidor y la imagen son de la misma versión) + entorno + `image_tag` =
+#  esa etiqueta. No hay build: se vuelve a desplegar la imagen ya publicada. La etiqueta se
 #  valida contra la gramática de Docker (máx. 128; empieza por [A-Za-z0-9_];
 #  solo [A-Za-z0-9_.-]) y se trata como dato, nunca como código shell.
 # ============================================================================
@@ -71,11 +89,10 @@ concurrency:
   group: cd-${{ github.ref }}
   cancel-in-progress: false
 
+# Mínimos para todo el workflow; `packages: write` solo lo tiene el job que publica la
+# imagen (los de despliegue no lo necesitan).
 permissions:
   contents: read
-  packages: write
-  # Necesario para consultar por API el resultado de la CI del commit destino.
-  actions: read
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}/frontend
@@ -91,6 +108,12 @@ jobs:
     # propio framework, omite el CD con un aviso en vez de dar una ejecución en rojo.
     if: ${{ vars.WORDPRESS_PUBLIC_URL != '' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Publicar la imagen en GHCR.
+      packages: write
+      # Consultar por API el resultado de la CI del commit destino.
+      actions: read
     outputs:
       image_ref: ${{ steps.meta.outputs.image_ref }}
     steps:
@@ -151,18 +174,18 @@ jobs:
 
       - name: Login en GHCR
         if: steps.meta.outputs.build == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         if: steps.meta.outputs.build == 'true'
 
       - name: Build & push
         if: steps.meta.outputs.build == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ./frontend
           target: prod
@@ -221,42 +244,46 @@ jobs:
       # `up -d` de TODA la pila, no solo del frontend: recrea únicamente los
       # servicios cuya definición cambió (un servicio nuevo, un Caddyfile con
       # reglas nuevas, un parámetro de MariaDB) y deja los demás como están.
-      - name: Desplegar (SSH → pull + up -d + calentar)
+      # Checkout del commit, comprobaciones y Compose: .github/scripts/deploy-remote.sh.
+      - name: Desplegar (SSH → checkout + pull + up -d)
         if: steps.guard.outputs.skip != 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           FRONTEND_IMAGE: ${{ needs.build-push.outputs.image_ref }}
+          DEPLOY_SHA: ${{ github.sha }}
+          DEPLOY_REF: ${{ github.ref_name }}
         with:
           host: ${{ secrets.DEPLOY_SSH_HOST }}
           username: ${{ secrets.DEPLOY_SSH_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           command_timeout: 30m
-          # La referencia se entrega como variable de entorno, no interpolada en el
-          # script: el shell remoto nunca la re-parsea como código.
-          envs: FRONTEND_IMAGE
+          # Las referencias se entregan como variables de entorno, no interpoladas en
+          # el script: el shell remoto nunca las re-parsea como código.
+          envs: FRONTEND_IMAGE,DEPLOY_SHA,DEPLOY_REF
           script: |
             set -e
             cd "${{ secrets.DEPLOY_PATH }}"
-            docker compose -f docker-compose.prod.yml --env-file .env.prod pull frontend
-            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --remove-orphans
-            # Recarga el Caddyfile sin cortar conexiones (si cambió).
-            docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T caddy \
-              caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
-            # Quita las imágenes sin etiqueta; las etiquetadas (la versión anterior)
-            # se conservan para volver atrás sin descargar.
-            docker image prune -f >/dev/null
+            git fetch --quiet --tags --force origin
+            git cat-file -e "${DEPLOY_SHA}^{commit}" 2>/dev/null || git fetch --quiet origin "${DEPLOY_SHA}"
+            # El script del commit que se despliega, fuera del árbol que va a cambiar.
+            DEPLOY_SCRIPT="$(mktemp)"
+            trap 'rm -f "$DEPLOY_SCRIPT"' EXIT
+            git show "${DEPLOY_SHA}:.github/scripts/deploy-remote.sh" > "$DEPLOY_SCRIPT"
+            sh "$DEPLOY_SCRIPT" deploy
 
-      - name: Calentar la caché y comprobar rutas reales
+      # Solo para tener .github/scripts/smoke-check.sh en el runner.
+      - uses: actions/checkout@v4
         if: steps.guard.outputs.skip != 'true' && vars.STAGING_URL != ''
-        run: |
-          set -e
-          BASE="${{ vars.STAGING_URL }}"
-          # Espera a que el frontend nuevo esté listo (Caddy ya reintenta la conexión).
-          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors "${BASE}/api/health?ready=1" >/dev/null
-          for path in / /robots.txt /sitemap.xml; do
-            curl -fsS -o /dev/null -w "%{http_code} ${path}\n" "${BASE}${path}"
-          done
-          echo "staging OK"
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Smoke check (rutas reales)
+        if: steps.guard.outputs.skip != 'true' && vars.STAGING_URL != ''
+        env:
+          BASE_URL: ${{ vars.STAGING_URL }}
+          SMOKE_BASIC_AUTH: ${{ secrets.SMOKE_BASIC_AUTH }}
+        run: sh .github/scripts/smoke-check.sh "${BASE_URL}"
 
   # --------------------------------------------------------------------------
   #  Promote a PRODUCCIÓN: requiere aprobación manual (entorno `production`).
@@ -289,43 +316,49 @@ jobs:
       # un despliegue parado que uno sin red de seguridad.
       - name: Copia de seguridad previa (SSH)
         if: steps.guard.outputs.skip != 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
         with:
           host: ${{ secrets.DEPLOY_SSH_HOST }}
           username: ${{ secrets.DEPLOY_SSH_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           command_timeout: 30m
+          # Con la pila y el checkout que corren ahora; el script exige un volcado de los
+          # últimos 15 minutos con contenido.
+          envs: DEPLOY_SHA
           script: |
             set -e
             cd "${{ secrets.DEPLOY_PATH }}"
-            docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T backup \
-              /bin/sh /opt/hwe/scripts/backup-cron.sh manual
-            # Una corrida omitida (ya había otra en curso) también sale con éxito: se exige
-            # un volcado de los últimos 15 minutos y con contenido.
-            if [ -z "$(find backups -maxdepth 1 -name 'db-*.sql.gz' -size +0 -mmin -15 2>/dev/null)" ]; then
-              echo "::error::No hay un volcado de la base de datos de los últimos 15 minutos: se aborta el despliegue."
-              exit 1
-            fi
+            git fetch --quiet --tags --force origin
+            git cat-file -e "${DEPLOY_SHA}^{commit}" 2>/dev/null || git fetch --quiet origin "${DEPLOY_SHA}"
+            DEPLOY_SCRIPT="$(mktemp)"
+            trap 'rm -f "$DEPLOY_SCRIPT"' EXIT
+            git show "${DEPLOY_SHA}:.github/scripts/deploy-remote.sh" > "$DEPLOY_SCRIPT"
+            sh "$DEPLOY_SCRIPT" backup
 
-      - name: Desplegar (SSH → pull + up -d)
+      - name: Desplegar (SSH → checkout + pull + up -d)
         if: steps.guard.outputs.skip != 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           FRONTEND_IMAGE: ${{ needs.build-push.outputs.image_ref }}
+          DEPLOY_SHA: ${{ github.sha }}
+          DEPLOY_REF: ${{ github.ref_name }}
         with:
           host: ${{ secrets.DEPLOY_SSH_HOST }}
           username: ${{ secrets.DEPLOY_SSH_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           command_timeout: 30m
-          envs: FRONTEND_IMAGE
+          envs: FRONTEND_IMAGE,DEPLOY_SHA,DEPLOY_REF
           script: |
             set -e
             cd "${{ secrets.DEPLOY_PATH }}"
-            docker compose -f docker-compose.prod.yml --env-file .env.prod pull frontend
-            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --remove-orphans
-            docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T caddy \
-              caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
-            docker image prune -f >/dev/null
+            git fetch --quiet --tags --force origin
+            git cat-file -e "${DEPLOY_SHA}^{commit}" 2>/dev/null || git fetch --quiet origin "${DEPLOY_SHA}"
+            DEPLOY_SCRIPT="$(mktemp)"
+            trap 'rm -f "$DEPLOY_SCRIPT"' EXIT
+            git show "${DEPLOY_SHA}:.github/scripts/deploy-remote.sh" > "$DEPLOY_SCRIPT"
+            sh "$DEPLOY_SCRIPT" deploy
 
       # Calentar es best-effort (siempre sale 0): corre en el servidor, donde está
       # el repo y el sitemap se lee por el dominio público.
@@ -337,7 +370,7 @@ jobs:
       # `.env.prod` del servidor (`WARM_ENV_FILE`): no es secreto de GitHub ni sale en el log.
       - name: Calentar la caché ISR (servidor)
         if: steps.guard.outputs.skip != 'true' && vars.PRODUCTION_URL != ''
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           WARM_ROUTES: ${{ vars.WARM_ROUTES }}
         with:
@@ -356,13 +389,16 @@ jobs:
               nohup sh backend/scripts/warm-cache.sh "${{ vars.PRODUCTION_URL }}" \
               >/tmp/warm-cache.log 2>&1 &
 
+      # Solo para tener .github/scripts/smoke-check.sh en el runner.
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.skip != 'true' && vars.PRODUCTION_URL != ''
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - name: Smoke check (rutas reales)
         if: steps.guard.outputs.skip != 'true' && vars.PRODUCTION_URL != ''
-        run: |
-          set -e
-          BASE="${{ vars.PRODUCTION_URL }}"
-          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors "${BASE}/api/health?ready=1" >/dev/null
-          for path in / /robots.txt /sitemap.xml; do
-            curl -fsS -o /dev/null -w "%{http_code} ${path}\n" "${BASE}${path}"
-          done
-          echo "producción OK"
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_URL }}
+          SMOKE_BASIC_AUTH: ${{ secrets.SMOKE_BASIC_AUTH }}
+        run: sh .github/scripts/smoke-check.sh "${BASE_URL}"

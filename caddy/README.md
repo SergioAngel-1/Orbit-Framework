@@ -26,13 +26,21 @@ público (`WP_CONTENT_URL`), así que el frontend no se reconstruye.
 3. `cp caddy/admin.caddy.example caddy/conf.d/admin.caddy`.
 4. `siteurl` de WordPress al subdominio (y `home` NO se toca):
    `docker compose -f docker-compose.prod.yml run --rm --entrypoint wp wpcli --path=/var/www/html option update siteurl https://admin.tienda.com`
-5. `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d caddy`
-   (recarga el `Caddyfile`).
+5. Comprueba la configuración **antes** de recrear Caddy (el contenedor que sirve no se toca):
+   `docker compose --env-file .env.prod run --rm --no-deps -T --entrypoint caddy caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile`
+   y, si dice `Valid configuration`, `docker compose --env-file .env.prod up -d caddy`
+   (recarga el `Caddyfile`). Sin `-f`: los ficheros de Compose salen de `COMPOSE_FILE` en
+   `.env.prod`, también las capas de la instancia.
+
+> ⚠ **`ADMIN_DOMAIN` es obligatoria mientras exista `conf.d/admin.caddy`.** Vacía, Caddy no
+> arranca y cae todo el sitio, no solo el panel («server block without any key is global
+> configuration»). El CD lo detecta antes de tocar la pila y no despliega; a mano, el
+> `caddy validate` del paso 5 da el mismo error sin cortar nada.
 
 > ⚠ **El paso 4 y el redirect del `Caddyfile` van emparejados.** Con `siteurl`
 > todavía en el dominio público, WordPress devolvería al visitante a un dominio que
-> redirige al subdominio: bucle. Para **revertir**, quita `ADMIN_DOMAIN` y vuelve a
-> poner `siteurl` al dominio público, los dos a la vez.
+> redirige al subdominio: bucle. Para **revertir**, retira `caddy/conf.d/admin.caddy`, quita
+> `ADMIN_DOMAIN` y vuelve a poner `siteurl` al dominio público, todo a la vez.
 
 Añade el host a `HEADLESS_ALLOWED_ORIGINS` solo si algo del panel hace peticiones
 cross-origin al BFF (no es lo habitual).

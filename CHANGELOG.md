@@ -6,6 +6,42 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- **El CD carga las capas de Compose de la instancia.** `cd.yml` llamaba
+  `docker compose -f docker-compose.prod.yml`, y el `-f` anula `COMPOSE_FILE` de `.env.prod`:
+  una instancia con `COMPOSE_FILE=docker-compose.prod.yml:docker-compose.<capa>.yml` desplegaba
+  sin su capa (variables de Caddy, montajes de `wpcli`…) y `--remove-orphans` podía quitar sus
+  servicios. Ahora no se pasa `-f`: el despliegue lee `COMPOSE_FILE` del entorno o de
+  `.env.prod` (como `docker compose`, con `backend/scripts/lib/load-env.sh`), la exporta y, sin
+  ella, usa `docker-compose.prod.yml` como antes. Vive en `.github/scripts/deploy-remote.sh`,
+  que el CD extrae del commit desplegado con `git show`.
+- **El servidor despliega el commit del tag.** El CD no actualizaba el checkout antes del
+  `up -d` (el comentario de `docker-compose.prod.yml` lo daba por hecho): Compose, Caddyfile y
+  scripts eran los que hubiera en el servidor. Ahora hace `git fetch --tags` y
+  `git checkout --detach <sha>`, y **falla si el checkout tiene cambios locales** en ficheros
+  versionados.
+- **Una configuración rota no llega a recrear la pila.** Antes del `pull`/`up -d`, el despliegue
+  comprueba `docker compose config` y `caddy validate` con los montajes y variables del
+  contenedor (`caddy/conf.d`, `site.d`, `admin.d`); si falla, vuelve el checkout atrás y no toca
+  nada. En particular, `caddy/conf.d/admin.caddy` con `ADMIN_DOMAIN` vacía (Caddy no arrancaba
+  y caía todo el sitio) se detecta con un mensaje propio. El ejemplo sigue sin valor por
+  defecto, a propósito: Compose pasa la variable siempre (vacía si no está) y Caddy solo aplica
+  `{$VAR:defecto}` a una variable sin definir; lo explican `caddy/admin.caddy.example` y
+  `caddy/README.md`, que añade el `caddy validate` antes de `up -d`.
+- **El smoke check funciona tras una basic auth.** Solo `/api/health?ready=1` es obligatorio;
+  `/`, `/robots.txt` y `/sitemap.xml` usan el secreto opcional `SMOKE_BASIC_AUTH`
+  (`usuario:clave`) y, sin él, un 401 se salta con un aviso (con él, es un fallo).
+  `.github/scripts/smoke-check.sh`.
+- **El job `config` de CI valida lo que arranca el servidor:** la combinación de Compose de la
+  instancia (variable de repositorio `COMPOSE_FILE_PROD` o `COMPOSE_FILE` de `.env.prod.example`)
+  y el Caddy de Compose con `caddy/conf.d`, `site.d` y `admin.d` montados.
+- **Acciones de terceros fijadas por SHA** (`appleboy/ssh-action`, `docker/*`,
+  `gitleaks/gitleaks-action`, `shivammathur/setup-php`), con la versión en un comentario y sin
+  cambiar de versión. `packages: write` pasa del workflow de CD al job que publica la imagen.
+
+Nota de actualización en `docs/UPGRADE.md` §3.24.
+
 ## [2.19.0] — 2026-12-20
 
 La cabecera del Control Center dice si la web tomó el último guardado, en lugar del botón

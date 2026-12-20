@@ -62,6 +62,15 @@ function validate(tag: string) {
   };
 }
 
+/** Desde `start` hasta la siguiente aparición de `end` DESPUÉS de `start`. */
+function stepFrom(start: string, end: string): string {
+  const from = CD.indexOf(start);
+  expect(from, start).toBeGreaterThanOrEqual(0);
+  const to = CD.indexOf(end, from);
+  expect(to, end).toBeGreaterThan(from);
+  return CD.slice(from, to);
+}
+
 const META_STEP = CD.slice(
   CD.indexOf("Validar y resolver tag de imagen"),
   CD.indexOf("Login en GHCR"),
@@ -147,9 +156,9 @@ describe("validate-image-tag.sh: la etiqueta es dato", () => {
 // ============================================================================
 
 describe("CD: WARM_ROUTES llega al calentado", () => {
-  const warmStep = CD.slice(
-    CD.indexOf("- name: Calentar la caché ISR (servidor)"),
-    CD.indexOf("- name: Smoke check"),
+  const warmStep = stepFrom(
+    "- name: Calentar la caché ISR (servidor)",
+    "- name: Smoke check",
   );
 
   it("entra por env: desde la variable del repo y viaja por envs", () => {
@@ -169,9 +178,9 @@ describe("CD: WARM_ROUTES llega al calentado", () => {
 // ============================================================================
 
 describe("CD: el calentado revalida con el secreto del servidor", () => {
-  const warmStep = CD.slice(
-    CD.indexOf("- name: Calentar la caché ISR (servidor)"),
-    CD.indexOf("- name: Smoke check"),
+  const warmStep = stepFrom(
+    "- name: Calentar la caché ISR (servidor)",
+    "- name: Smoke check",
   );
 
   it("la pasada en primer plano lee el secreto de .env.prod", () => {
@@ -190,5 +199,126 @@ describe("CD: el calentado revalida con el secreto del servidor", () => {
     expect(warmStep).toMatch(
       /WARM_REVALIDATE=0[^\n]*\\\n\s*nohup sh backend\/scripts\/warm-cache\.sh/,
     );
+  });
+});
+
+// ============================================================================
+//  v2.19.1: el CD respeta las capas de Compose de la instancia.
+//
+//  `docker compose -f docker-compose.prod.yml` anulaba `COMPOSE_FILE` de `.env.prod`:
+//  la capa de la instancia (`docker-compose.<capa>.yml`) no se cargaba y
+//  `--remove-orphans` podía quitar sus servicios. Además el servidor no actualizaba su
+//  checkout antes del `up -d`. Ahora todo eso vive en `.github/scripts/deploy-remote.sh`
+//  (su comportamiento, en deploy-remote.test.ts); aquí, que el workflow lo use bien.
+// ============================================================================
+
+const SSH_SCRIPTS = shellBlocks(CD).filter(({ key }) => key === "script");
+
+describe("CD: Compose sin -f y checkout del commit desplegado", () => {
+  it("ningún paso pasa -f a docker compose", () => {
+    expect(CD).not.toMatch(/docker compose[^\n]*\s-f\s/);
+    expect(CD).not.toMatch(/docker compose -f/);
+  });
+
+  it("los despliegues y la copia previa delegan en deploy-remote.sh", () => {
+    const modes = SSH_SCRIPTS.map(
+      ({ body }) => /sh "\$DEPLOY_SCRIPT" (\w+)/.exec(body)?.[1],
+    ).filter(Boolean);
+    // staging (deploy) y producción (backup + deploy).
+    expect(modes).toEqual(["deploy", "backup", "deploy"]);
+  });
+
+  it("cada script SSH hace git fetch --tags y extrae el script del commit desplegado", () => {
+    const deployScripts = SSH_SCRIPTS.filter(({ body }) =>
+      body.includes("DEPLOY_SCRIPT"),
+    );
+    expect(deployScripts).toHaveLength(3);
+    for (const { body } of deployScripts) {
+      const fetchAt = body.indexOf("git fetch --quiet --tags --force origin");
+      const showAt = body.indexOf(
+        'git show "${DEPLOY_SHA}:.github/scripts/deploy-remote.sh" > "$DEPLOY_SCRIPT"',
+      );
+      expect(fetchAt).toBeGreaterThanOrEqual(0);
+      expect(showAt).toBeGreaterThan(fetchAt);
+      expect(body).toMatch(/^\s*set -e$/m);
+    }
+  });
+
+  it("el SHA y la ref llegan por env:/envs, no interpolados en el script", () => {
+    expect(CD.match(/DEPLOY_SHA: \$\{\{ github\.sha \}\}/g)).toHaveLength(3);
+    expect(CD.match(/envs: FRONTEND_IMAGE,DEPLOY_SHA,DEPLOY_REF/g)).toHaveLength(2);
+    expect(CD).toContain("envs: DEPLOY_SHA\n");
+    for (const { body } of SSH_SCRIPTS) {
+      expect(body).not.toMatch(/\$\{\{\s*github\./);
+    }
+  });
+});
+
+describe("CD: smoke check con basic auth opcional", () => {
+  it("staging y producción usan smoke-check.sh con SMOKE_BASIC_AUTH del entorno", () => {
+    const steps = CD.split("- name: Smoke check (rutas reales)").slice(1);
+    expect(steps).toHaveLength(2);
+    for (const step of steps) {
+      expect(step).toMatch(/SMOKE_BASIC_AUTH: \$\{\{ secrets\.SMOKE_BASIC_AUTH \}\}/);
+      expect(step).toMatch(
+        /run: sh \.github\/scripts\/smoke-check\.sh "\$\{BASE_URL\}"/,
+      );
+    }
+  });
+
+  it("el runner tiene el script: checkout previo sin credenciales persistidas", () => {
+    expect(
+      CD.match(/sparse-checkout: \.github\/scripts\n\s*persist-credentials: false/g),
+    ).toHaveLength(2);
+  });
+
+  it("ya no pide rutas sin credenciales a mano en el workflow", () => {
+    expect(CD).not.toMatch(/for path in \/ \/robots\.txt/);
+  });
+});
+
+describe("CD: permisos mínimos", () => {
+  const workflowPermissions = CD.slice(
+    CD.indexOf("\npermissions:"),
+    CD.indexOf("\nenv:"),
+  );
+  const buildJob = CD.slice(
+    CD.indexOf("\n  build-push:"),
+    CD.indexOf("\n  sin-configurar:"),
+  );
+
+  it("packages: write solo en el job que publica la imagen", () => {
+    expect(workflowPermissions).not.toContain("packages:");
+    expect(CD.match(/^\s+packages: write$/gm)).toHaveLength(1);
+    expect(buildJob).toMatch(
+      /permissions:\n\s+contents: read\n[\s\S]*packages: write[\s\S]*actions: read/,
+    );
+  });
+});
+
+// Una acción de terceros con acceso a secretos (SSH, GITHUB_TOKEN, credenciales de GHCR)
+// se fija por SHA: una etiqueta se puede mover a otro código. El comentario dice la versión.
+describe.each([
+  [".github/workflows/cd.yml", CD],
+  [
+    ".github/workflows/ci.yml",
+    readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+  ],
+])("%s: acciones de terceros fijadas por SHA", (_file, source) => {
+  const uses = [...source.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)(.*)$/gm)].map((m) => ({
+    ref: m[1]!,
+    comment: m[2]!.trim(),
+  }));
+  const thirdParty = uses.filter(
+    ({ ref }) => !ref.startsWith("actions/") && !ref.startsWith("./"),
+  );
+
+  it("hay acciones de terceros que comprobar", () => {
+    expect(thirdParty.length).toBeGreaterThan(0);
+  });
+
+  it.each(thirdParty.map((u) => [u.ref, u.comment]))("%s %s", (ref, comment) => {
+    expect(ref).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+    expect(comment).toMatch(/^# v?\d+\.\d+\.\d+$/);
   });
 });
