@@ -7,6 +7,7 @@ namespace HWE\Tests\Unit\ControlCenter;
 use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use HWE\ControlCenter\Modules;
+use HWE\Tests\RequiresModules;
 use HWE\Tests\TestCase;
 
 /**
@@ -212,6 +213,7 @@ final class ModulesTest extends TestCase
 
     // ── elección de la instancia (qué módulos lleva) ────────────────────────
 
+    #[RequiresModules('loyalty')]
     public function testWithoutASelectionEveryModuleIsSelectedAndNothingIsHidden(): void
     {
         $plugins = ['hwe-loyalty/hwe-loyalty.php' => ['Name' => 'HWE Loyalty'], 'woocommerce/woocommerce.php' => ['Name' => 'WooCommerce']];
@@ -243,6 +245,7 @@ final class ModulesTest extends TestCase
         $this->assertFalse(Modules::isSelected('banners'));
     }
 
+    #[RequiresModules('shipping')]
     public function testAnUnselectedModuleIsHiddenFromPluginsAndFromTheControlCenter(): void
     {
         $this->options['selection'] = ['shipping', 'consent-log'];

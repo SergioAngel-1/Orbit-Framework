@@ -10,6 +10,7 @@ use HWE\ControlCenter\ModulePanel;
 use HWE\ControlCenter\Modules;
 use HWE\ControlCenter\PanelLayout;
 use HWE\ControlCenter\PanelMap;
+use HWE\Tests\RequiresModules;
 use HWE\Tests\TestCase;
 
 /**
@@ -91,6 +92,7 @@ final class ModulePanelTest extends TestCase
 
     // ── la lista sale del catálogo ──────────────────────────────────────────
 
+    #[RequiresModules()]
     public function testTheListIsGeneratedFromTheCatalogWithOneEntryPerInstalledModule(): void
     {
         $this->withInstanceModules();
@@ -119,6 +121,7 @@ final class ModulePanelTest extends TestCase
         $this->assertFalse(Modules::isInstalled('no-esta-en-el-catalogo'));
     }
 
+    #[RequiresModules('shipping')]
     public function testAModuleWhoseIdIsACoreTabGetsAPrefixedKey(): void
     {
         $tabs = PanelMap::tabs();
@@ -128,6 +131,7 @@ final class ModulePanelTest extends TestCase
         $this->assertArrayNotHasKey('module', $tabs['shipping']);
     }
 
+    #[RequiresModules()]
     public function testModuleTabsCloseTheBusinessLayer(): void
     {
         $keys = array_keys(PanelMap::tabs());
@@ -170,6 +174,7 @@ final class ModulePanelTest extends TestCase
         $this->assertStringNotContainsString('hwe_modules_shown', $status, 'Sin interruptor operable no hay nada que guardar.');
     }
 
+    #[RequiresModules('banners')]
     public function testAnInactiveModuleHasAnOperableToggleAndNoLinks(): void
     {
         $tabs = PanelMap::tabs();
@@ -193,6 +198,7 @@ final class ModulePanelTest extends TestCase
         $this->assertStringContainsString('edit.php?post_type=hwe_banner" class="button button-secondary">Administrar banners</a>', $extras[1]['html']);
     }
 
+    #[RequiresModules('banners')]
     public function testWithoutPermissionToManagePluginsTheToggleIsDisabled(): void
     {
         Functions\when('current_user_can')->alias(static fn (string $cap): bool => $cap !== 'activate_plugins');
@@ -222,6 +228,7 @@ final class ModulePanelTest extends TestCase
 
     // ── el interruptor es la activación del plugin ──────────────────────────
 
+    #[RequiresModules('banners', 'shipping', 'loyalty')]
     public function testTheToggleActivatesAndDeactivatesThePlugin(): void
     {
         $this->activePlugins = ['hwe-loyalty/hwe-loyalty.php'];
@@ -239,6 +246,7 @@ final class ModulePanelTest extends TestCase
         $this->assertStringContainsString('Módulos desactivados: Fidelización.', ModulePanel::notices($result));
     }
 
+    #[RequiresModules('loyalty')]
     public function testAFailedActivationIsReportedAndLeavesTheStateAsItWas(): void
     {
         $error = new \WP_Error('plugin_missing_dependencies', 'El plugin <strong>HWE Loyalty</strong> requiere WooCommerce.');

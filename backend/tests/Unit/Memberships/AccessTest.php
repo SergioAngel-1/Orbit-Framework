@@ -198,7 +198,10 @@ final class AccessTest extends TestCase
     {
         $_POST = [];
         unset($GLOBALS['post']);
-        \HWE_Memberships_Access::flush();
+        // Sin el módulo en disco el test se saltó antes de cargar la clase: no hay nada que vaciar.
+        if (class_exists(\HWE_Memberships_Access::class, false)) {
+            \HWE_Memberships_Access::flush();
+        }
         parent::tearDown();
     }
 

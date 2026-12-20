@@ -870,6 +870,18 @@ disco los otros nueve. En el clon de desarrollo y después en el del servidor:
 5. En el servidor, `docker compose -f docker-compose.prod.yml --env-file .env.prod restart wordpress wp-cron`
    (OPcache no revalida ficheros) y comprueba la tienda (`node tools/doctor.mjs`, compra de prueba).
 
+**Los tests de los módulos retirados se saltan.** Desde la release que sigue a v2.18.0, la suite del
+núcleo (`npx vitest run` en `frontend/`, `composer test` en `backend/`) detecta que un módulo
+está fuera del disco (no existe `plugins/hwe-<id>/hwe-<id>.php`) y **salta** los tests que cargan
+o leen su código, con el motivo «módulo «<id>» fuera del disco». Cuentan como *skipped*, nunca como
+pasados: con `--display-skipped` (PHPUnit) o `--reporter=verbose` (Vitest) ves cuáles y por qué.
+Un fallo en un test que no es de un módulo retirado sigue siendo un fallo. En v2.18.0 esos tests
+fallaban en una instancia con módulos retirados: actualiza antes de usar `apply`, o da por buenos
+solo esos fallos hasta entonces. Un test nuevo que dependa del código de un módulo lo carga con
+`loadOwnFile()`, lo pide con `requireModules()` o el atributo `#[RequiresModules]`
+(`backend/tests/Modules.php`), o va en un bloque `describeWithModule()`
+(`frontend/tests/helpers/modules.ts`), para saltarse igual.
+
 Desde ahí, los `git merge vX.Y.Z` siguientes actualizan los módulos elegidos y no devuelven los
 demás. Para añadir o quitar un módulo más tarde: `docs/CREATE_INSTANCE.md`, «Módulos» (añadir:
 `apply` y luego `wp hwe setup`; quitar: al revés).

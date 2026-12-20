@@ -13,8 +13,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 use function Patchwork\redefine;
 
-require_once HWE_WP_CONTENT_DIR . '/plugins/hwe-memberships/includes/Benefits/Benefit.php';
-
 /**
  * Administración del módulo `memberships` (spec §11): menú «Membresías», niveles y beneficios por
  * nivel.
@@ -75,6 +73,8 @@ final class AdminLevelsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->loadOwnFile('plugins/hwe-memberships/includes/Benefits/Benefit.php');
+        require_once __DIR__ . '/AdminLevelsProbes.php';
 
         $_POST = array();
         $_GET  = array();
@@ -603,102 +603,6 @@ final class AdminLevelsTest extends TestCase
         $this->assertStringContainsString('Nivel 10', $html);
         $this->assertStringContainsString('Nivel 11', $html);
         $this->assertStringContainsString('25', $html);
-    }
-}
-
-/** Tipo de beneficio de prueba con todos los tipos de campo del contrato. */
-final class AdminProbeBenefit extends \HWE_Memberships_Benefit
-{
-    public function key(): string
-    {
-        return 'probe_type';
-    }
-
-    public function fields(): array
-    {
-        return array(
-            'percent' => array(
-                'type'    => self::FIELD_PERCENTAGE,
-                'label'   => 'Porcentaje',
-                'default' => 0,
-            ),
-            'flag'    => array(
-                'type'    => self::FIELD_BOOLEAN,
-                'label'   => 'Bandera',
-                'default' => false,
-            ),
-            'mode'    => array(
-                'type'    => self::FIELD_SELECT,
-                'label'   => 'Modo',
-                'options' => array('a' => 'A', 'b' => 'B'),
-                'default' => 'a',
-            ),
-            'level'   => array(
-                'type'    => self::FIELD_LEVEL,
-                'label'   => 'Nivel',
-                'default' => 0,
-            ),
-            'cats'    => array(
-                'type'    => self::FIELD_CATEGORIES,
-                'label'   => 'Categorías',
-                'default' => array(),
-            ),
-            'label'   => array(
-                'type'    => self::FIELD_TEXT,
-                'label'   => 'Etiqueta',
-                'default' => '',
-                'max'     => 40,
-            ),
-            'title'   => array(
-                'type'    => self::FIELD_TRANSLATABLE,
-                'label'   => 'Título',
-                'default' => array(),
-                'max'     => 80,
-            ),
-        );
-    }
-
-    public function publicData(int $levelId): array
-    {
-        return array('key' => $this->key());
-    }
-}
-
-/** Tipo de beneficio cuya dependencia está apagada en el escenario de prueba. */
-final class AdminUnavailableBenefit extends \HWE_Memberships_Benefit
-{
-    public function key(): string
-    {
-        return 'unavailable_type';
-    }
-
-    public function dependsOn(): ?string
-    {
-        return 'loyalty:points';
-    }
-
-    public function fields(): array
-    {
-        return array(
-            'title'  => array(
-                'type'    => self::FIELD_TRANSLATABLE,
-                'label'   => 'Título',
-                'default' => array(),
-                'max'     => 80,
-            ),
-            'points' => array(
-                'type'    => self::FIELD_NUMBER,
-                'label'   => 'Puntos',
-                'default' => 0,
-                'min'     => 0,
-                'max'     => 1000,
-            ),
-        );
-    }
-
-    public function publicData(int $levelId): array
-    {
-        return array('key' => $this->key());
     }
 }
 

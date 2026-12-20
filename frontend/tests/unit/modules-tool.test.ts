@@ -11,6 +11,7 @@ import {
   requiresPlugins,
   sparsePatterns,
 } from "../../../tools/modules/plan.mjs";
+import { absentModuleNote, isModulePresent } from "../helpers/modules";
 
 // ============================================================================
 //  tools/modules.mjs: qué plugins de módulo lleva una instancia en disco.
@@ -137,10 +138,19 @@ describe("dependencias (Requires Plugins)", () => {
     ).toEqual([{ plugin: "hwe-instance-tienda", module: "loyalty" }]);
   });
 
-  it("los módulos del framework solo exigen WooCommerce: ninguna elección rompe a otro", () => {
-    for (const d of readdirSync(PLUGINS).filter(
-      (x) => x.startsWith("hwe-") && !x.startsWith("hwe-instance-"),
-    )) {
+  it("los módulos del framework solo exigen WooCommerce: ninguna elección rompe a otro", async (ctx) => {
+    const modules = readdirSync(PLUGINS)
+      .filter((x) => x.startsWith("hwe-") && !x.startsWith("hwe-instance-"))
+      .map((d) => d.slice("hwe-".length));
+    // En una instancia, los módulos retirados (tools/modules.mjs) no tienen cabecera que leer:
+    // se comprueban los que están en disco, cada ausente queda anotado con el motivo, y el
+    // test se salta si no queda ninguno.
+    const present = modules.filter((id) => isModulePresent(id));
+    for (const id of modules.filter((m) => !present.includes(m))) {
+      await ctx.annotate(`sin comprobar: ${absentModuleNote(id)}`);
+    }
+    ctx.skip(present.length === 0, "ningún módulo del framework en disco");
+    for (const d of present.map((id) => `hwe-${id}`)) {
       const deps = requiresPlugins(
         readFileSync(path.join(PLUGINS, d, `${d}.php`), "utf8"),
       );

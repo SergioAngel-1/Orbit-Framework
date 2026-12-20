@@ -7,6 +7,7 @@ namespace HWE\Tests\Unit\ControlCenter;
 use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use HWE\ControlCenter\AdminPage;
+use HWE\Tests\RequiresModules;
 use HWE\Tests\TestCase;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -69,10 +70,13 @@ final class AdminPageRenderTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dir . '/*') ?: [] as $path) {
-            is_file($path) && unlink($path);
+        // Sin `$dir`, el test se saltó en el setUp base (#[RequiresModules]) antes de crearlo.
+        if (isset($this->dir)) {
+            foreach (glob($this->dir . '/*') ?: [] as $path) {
+                is_file($path) && unlink($path);
+            }
+            rmdir($this->dir);
         }
-        rmdir($this->dir);
         parent::tearDown();
     }
 
@@ -83,6 +87,7 @@ final class AdminPageRenderTest extends TestCase
         return (string) ob_get_clean();
     }
 
+    #[RequiresModules()]
     public function testTheNavigationHasTheThreeLayersAndTheModuleSubheading(): void
     {
         $html = $this->page();
@@ -138,6 +143,7 @@ final class AdminPageRenderTest extends TestCase
         $this->assertSame(2, preg_match_all('/<details class="hwe-section"/', $panel), 'Solo estado y accesos: sin campos.');
     }
 
+    #[RequiresModules()]
     public function testOnlyTheOpenPanelIsVisibleAndTheNavMarksIt(): void
     {
         $html = $this->page();
@@ -276,6 +282,7 @@ final class AdminPageRenderTest extends TestCase
         }
     }
 
+    #[RequiresModules('banners')]
     public function testTheSmtpTestAndTheBackupActionsLiveInTheirTabs(): void
     {
         $html = $this->page();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { withTranslations } from "@/lib/i18n/translation";
@@ -11,6 +11,7 @@ import {
   LANDING_TRANSLATABLE_SCALARS,
   PRODUCT_LANDING_QUERY,
 } from "@/lib/landings/queries";
+import { describeWithModule } from "../helpers/modules";
 
 // ============================================================================
 //  Paridad frontend ↔ plugin `hwe-product-landing` (backend).
@@ -23,20 +24,26 @@ import {
 //  lados cambie.
 // ============================================================================
 
-const FIELDS_PHP = readFileSync(
-  resolve(
-    process.cwd(),
-    "../backend/wp-content/plugins/hwe-product-landing/includes/Fields.php",
-  ),
-  "utf8",
-);
+// Se lee al primer uso, no al cargar el fichero: en una instancia sin el módulo
+// `product-landing` en disco el bloque se salta (`describeWithModule`) en vez de romper.
+let fieldsPhpSource: string | undefined;
+function fieldsPhp(): string {
+  fieldsPhpSource ??= readFileSync(
+    resolve(
+      process.cwd(),
+      "../backend/wp-content/plugins/hwe-product-landing/includes/Fields.php",
+    ),
+    "utf8",
+  );
+  return fieldsPhpSource;
+}
 
 const camel = (snake: string) =>
   snake.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
 /** Bloque `public const NAME = [ ... ];` de Fields.php. */
 function phpConstBlock(name: string): string {
-  const match = FIELDS_PHP.match(
+  const match = fieldsPhp().match(
     new RegExp(`const ${name}\\s*=\\s*\\[([\\s\\S]*?)\\n    \\];`),
   );
   if (!match) throw new Error(`No se encontró «const ${name} = [...]» en Fields.php`);
@@ -83,7 +90,7 @@ function phpRepeaters(): Record<string, PhpRepeater> {
   return out;
 }
 
-describe("hwe-product-landing ↔ frontend", () => {
+describeWithModule("product-landing", "hwe-product-landing ↔ frontend", () => {
   it("el parseo de Fields.php no quedó vacío (guarda contra falsos verdes)", () => {
     expect(phpScalars().length).toBeGreaterThan(25);
     expect(Object.keys(phpRepeaters())).toEqual(["components", "qualities", "advice"]);
@@ -158,7 +165,7 @@ describe("hwe-product-landing ↔ frontend", () => {
         QUALITY_ICON_KEYS: readonly string[];
       };
       const block =
-        FIELDS_PHP.match(/const DEFAULT_ICONS\s*=\s*\[([\s\S]*?)\];/)?.[1] ?? "";
+        fieldsPhp().match(/const DEFAULT_ICONS\s*=\s*\[([\s\S]*?)\];/)?.[1] ?? "";
       const keys = [...block.matchAll(/'([a-z][a-z0-9-]*)'\s*=>/g)].map((m) => m[1]);
 
       expect(keys.length).toBe(12);

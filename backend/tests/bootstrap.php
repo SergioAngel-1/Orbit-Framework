@@ -14,6 +14,8 @@
  *   funciones de WordPress ya simuladas por Brain Monkey. Un archivo con
  *   funciones globales solo puede cargarse una vez por proceso; si dos tests
  *   lo necesitan, márcalos con `#[RunInSeparateProcess]`.
+ *   Una ruta de un plugin de módulo ausente del disco (`plugins/hwe-<id>/` sin
+ *   `hwe-<id>.php`) SALTA el test en vez de fallar: ver tests/Modules.php.
  * - Las funciones de WordPress que el código llame se simulan por test con
  *   `Brain\Monkey\Functions\when()/expect()`. Las clases de WordPress se
  *   simulan en tests/Stubs/ (hoy `WP_REST_Request`, `WP_REST_Response`, `WP_Error`, `WP_Post` y `WP_Term`); si un

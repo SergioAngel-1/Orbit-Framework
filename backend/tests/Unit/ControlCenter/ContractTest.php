@@ -43,6 +43,9 @@ final class ContractTest extends TestCase
     /** Esquema efectivo con los grupos de los módulos, como en una pila con todos encendidos. */
     private function fullSchema(): array
     {
+        // El contrato versionado es el de una pila con todos los módulos: sin alguno en disco
+        // (instancia con módulos retirados) no se puede generar, y el test se salta.
+        $this->requireModules('loyalty', 'memberships', 'shipping');
         $plugins = dirname(__DIR__, 3) . '/wp-content/plugins/';
         // El esquema de envío usa clases de su plugin (ajustes de distancia, tipo de campo de
         // prueba): mismo mapeo PSR-4 que el autocargador de `hwe-shipping.php`.

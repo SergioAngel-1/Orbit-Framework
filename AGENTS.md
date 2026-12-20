@@ -645,6 +645,11 @@ npx next build         # ⭐ la verificación definitiva (prerender + tipos + mi
 ```
 Desde `backend/`: `composer test` (PHPUnit 12 + Brain Monkey; los dobles de WordPress viven en
 `tests/Stubs/`; Brain Monkey no ejecuta los callbacks de `add_filter`, usa `expectApplied`).
+Un test que dependa del código de un plugin de módulo debe **saltarse** si el módulo no está en
+disco (instancia con `tools/modules.mjs apply`): en PHP, cárgalo con `loadOwnFile()`, pide
+`requireModules()` o declara `#[RequiresModules(...)]` si usa los plugins en disco como datos (nunca `require_once` al nivel del fichero ni clases que hereden de las del
+módulo fuera de `setUp`); en Vitest, ponlo en un bloque `describeWithModule()`
+(`tests/helpers/modules.ts`) y lee el plugin dentro de los tests, no al cargar el fichero.
 
 **Pila completa — dos modos:**
 
