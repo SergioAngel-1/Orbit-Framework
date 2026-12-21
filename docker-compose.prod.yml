@@ -91,6 +91,9 @@ x-wordpress-config-extra: &wordpress-config-extra |
   // servir los medios restringidos desde el host de su tienda. Vacío = apagado.
   define( 'HWE_HOSTS', '${HWE_HOSTS:-}' );
   define( 'HWE_REVALIDATION_SECRET',  '${HWE_REVALIDATION_SECRET:?HWE_REVALIDATION_SECRET must be set}' );
+  // Transición de la firma interna (docs/UPGRADE.md §3.25): mientras no valga false/0/off/no,
+  // WordPress acepta todavía la cabecera antigua X-HWE-Internal-Secret. El frontend lee la misma.
+  define( 'HWE_INTERNAL_LEGACY_SECRET', '${HWE_INTERNAL_LEGACY_SECRET:-true}' );
   // Claves AES dedicadas (estables entre recreaciones del contenedor). NO se
   // depende del fallback a AUTH_KEY autogenerado: si el volumen del core se
   // recrea o el core se reinstala, AUTH_KEY cambiaría y los secretos del
@@ -576,6 +579,8 @@ services:
       WC_WEBHOOK_SECRET:                "${WC_WEBHOOK_SECRET}"
       REDIS_URL:                        "redis://redis:6379"
       HWE_REVALIDATION_SECRET:          "${HWE_REVALIDATION_SECRET}"
+      # Transición de la firma interna (docs/UPGRADE.md §3.25); el mismo valor llega a WordPress.
+      HWE_INTERNAL_LEGACY_SECRET:       "${HWE_INTERNAL_LEGACY_SECRET:-true}"
       # Sentry del servidor: opcional y en tiempo de ejecución. Vacío = se usa el DSN
       # del Control Center (Integraciones). Con valor, manda sobre el del panel.
       SENTRY_DSN:                       "${SENTRY_DSN:-}"

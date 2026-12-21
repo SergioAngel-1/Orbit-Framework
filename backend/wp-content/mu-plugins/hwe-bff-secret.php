@@ -87,8 +87,17 @@ function hwe_bff_only_log_throttled( string $key, string $message, int $window_s
 
 /** ¿Se acepta todavía la cabecera antigua con el secreto en claro? (transición, ver arriba) */
 function hwe_internal_legacy_secret_enabled(): bool {
-	return ! defined( 'HWE_INTERNAL_LEGACY_SECRET' )
-		|| filter_var( HWE_INTERNAL_LEGACY_SECRET, FILTER_VALIDATE_BOOLEAN );
+	if ( ! defined( 'HWE_INTERNAL_LEGACY_SECRET' ) ) {
+		return true;
+	}
+	$value = HWE_INTERNAL_LEGACY_SECRET;
+	if ( is_bool( $value ) ) {
+		return $value;
+	}
+	// La misma regla que el frontend (`internal-secret.ts`): solo false/0/off/no la apagan. Así
+	// el texto que Compose escribe en wp-config.php (`'${HWE_INTERNAL_LEGACY_SECRET:-true}'`)
+	// significa lo mismo a los dos lados.
+	return ! in_array( strtolower( trim( (string) $value ) ), array( 'false', '0', 'off', 'no' ), true );
 }
 
 /**

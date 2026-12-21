@@ -312,6 +312,30 @@ final class InternalSignatureTest extends TestCase
         $this->assertFalse(hwe_bff_only_has_valid_secret(''));
     }
 
+    /** @return iterable<string, array{string, bool}> */
+    public static function legacyTexts(): iterable
+    {
+        // Lo que escribe Compose en wp-config.php: `'${HWE_INTERNAL_LEGACY_SECRET:-true}'`.
+        yield 'true (por defecto)' => ['true', true];
+        yield 'false' => ['false', false];
+        yield 'FALSE con espacios' => [' FALSE ', false];
+        yield '0' => ['0', false];
+        yield 'off' => ['off', false];
+        yield 'no' => ['no', false];
+        yield 'yes' => ['yes', true];
+        // Igual que el frontend: solo false/0/off/no apagan; otro texto no la apaga en silencio.
+        yield 'otro texto' => ['quizá', true];
+    }
+
+    #[DataProvider('legacyTexts')]
+    public function testTheLegacySwitchReadsTheTextComposeWrites(string $value, bool $accepted): void
+    {
+        define('HWE_INTERNAL_LEGACY_SECRET', $value);
+        $_SERVER['HTTP_X_HWE_INTERNAL_SECRET'] = self::KEY;
+
+        $this->assertSame($accepted, hwe_bff_only_has_valid_secret(''));
+    }
+
     public function testASignatureDoesNotFallBackToTheLegacySecret(): void
     {
         // Una firma inválida no se rescata con la cabecera antigua en la misma petición.

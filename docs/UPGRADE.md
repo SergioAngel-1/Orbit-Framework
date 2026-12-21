@@ -949,7 +949,9 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
      `warm-cache.sh` del núcleo usan todavía la cabecera antigua y se migran antes de la
      v2.21.0.
   4. **Cuando todo firme**, apaga la cabecera antigua: `HWE_INTERNAL_LEGACY_SECRET=false` en el
-     entorno del frontend y `define( 'HWE_INTERNAL_LEGACY_SECRET', false );` en `wp-config.php`.
+     `.env` (desde la v2.20.1 Compose la pasa al frontend y la define en WordPress; sin Compose,
+     en el entorno del frontend y `define( 'HWE_INTERNAL_LEGACY_SECRET', false );` en
+     `wp-config.php`). Solo `false`, `0`, `off` o `no` la apagan, a los dos lados.
      La v2.21.0 (como tarde, el 2027-03-31) la retira.
   **Orden del despliegue:** WordPress antes que el frontend, o los dos a la vez (un
   `docker compose up -d` de la release los recrea juntos). Un WordPress nuevo acepta al BFF viejo
