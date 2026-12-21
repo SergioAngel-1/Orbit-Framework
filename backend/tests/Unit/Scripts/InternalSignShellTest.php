@@ -25,7 +25,7 @@ final class InternalSignShellTest extends ShellScriptTestCase
         $runner = $this->write('firmar.sh', <<<'SH'
 . "$HELPER"
 if hwe_sign "$1" "$2" "$3" "$4"; then
-  printf '%s|%s|%s' "$HWE_SIGN_TS" "$HWE_SIGN_SHA" "$HWE_SIGN_SIG"
+  printf '%s|%s|%s|%s' "$HWE_SIGN_TS" "$HWE_SIGN_SHA" "$HWE_SIGN_SIG" "$HWE_SIGN_NONCE"
 else
   echo "sin firma"; exit 1
 fi
@@ -39,12 +39,13 @@ SH);
             'HWE_SIGN_NOW' => '1767225600',
             'HWE_SIGN_ACCESS_USER' => '7',
             'HWE_SIGN_SCOPE' => 'tienda-b',
+            'HWE_SIGN_NONCE_FIXED' => '00112233445566778899aabbccddeeff',
         ]);
 
         $this->assertSame(0, $result['code'], $result['stdout'] . $result['stderr']);
         $this->assertSame(
             '1767225600|637eb1b4954871bd4ce503ac78cd49bb898e80275eaf922791da02aba5cbb121|'
-            . 'v1=b658019459b8038c4d9cf6e32cdec162ca9af64d1a42e68ca8ccf030699c004e',
+            . 'v1=d494e240e4eb52a15764ed45a25f6cad94a80b6f30560bb811b5563664f54d5c|00112233445566778899aabbccddeeff',
             $result['stdout']
         );
     }
@@ -55,7 +56,7 @@ SH);
 
         $this->assertSame(
             '|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855|'
-            . 'v1=7bc5f39c7e8f3d8dbdb58e2ad41966be946363087e7cf8c3c484479e0e83cbde',
+            . 'v1=7bc5f39c7e8f3d8dbdb58e2ad41966be946363087e7cf8c3c484479e0e83cbde|',
             $result['stdout']
         );
     }
@@ -64,12 +65,13 @@ SH);
     {
         $body   = '{"tag":"*"}';
         $result = $this->signWith('POST', 'https://t.example/api/revalidate', $body, self::KEY);
-        [$ts, $sha, $sig] = explode('|', $result['stdout']);
+        [$ts, $sha, $sig, $nonce] = explode('|', $result['stdout']);
 
         $this->assertLessThanOrEqual(5, abs(time() - (int) $ts), 'Firma con la hora actual por defecto.');
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $nonce, 'Con hora, un nonce aleatorio.');
         $canonical = implode("\n", [
             'HWE-HMAC-SHA256-V1', 'POST', '/api/revalidate', $ts, hash('sha256', $body),
-            'x-hwe-access-user:', 'x-hwe-scope:', 'x-hwe-scope-isolation:',
+            'x-hwe-access-user:', 'x-hwe-scope:', 'x-hwe-scope-isolation:', 'x-hwe-nonce:' . $nonce,
         ]);
         $this->assertSame($sha, hash('sha256', $body));
         $this->assertSame('v1=' . hash_hmac('sha256', $canonical, self::KEY), $sig);

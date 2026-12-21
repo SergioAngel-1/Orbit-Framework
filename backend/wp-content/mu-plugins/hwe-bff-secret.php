@@ -25,13 +25,19 @@
  *   x-hwe-access-user:<valor>
  *   x-hwe-scope:<valor>
  *   x-hwe-scope-isolation:<valor>
- * Las tres últimas son las cabeceras en las que WordPress solo confía si llama el BFF: van
- * firmadas para que nadie pueda reutilizar una firma capturada cambiándolas.
+ *   x-hwe-nonce:<valor>        (solo si viaja X-HWE-Nonce; desde la v2.20.1)
+ * Las tres de confianza son las cabeceras en las que WordPress solo confía si llama el BFF: van
+ * firmadas para que nadie pueda reutilizar una firma capturada cambiándolas. `X-HWE-Nonce`
+ * (16–64 caracteres hex, aleatorios) hace única cada firma con hora: el BFF lo pone siempre; si
+ * viaja, entra en el canónico (quitarlo o cambiarlo invalida la firma).
  *
  * Validez: ±HWE_INTERNAL_SIGNATURE_TOLERANCE segundos (300) entre la marca y el reloj de quien
- * comprueba. Dentro de la ventana, una petición capturada se puede repetir TAL CUAL (no hay
- * registro de nonces); fuera, no sirve. Los relojes del BFF y de WordPress tienen que estar en
- * hora (NTP): con más de 5 minutos de deriva, todo responde como si no hubiera firma.
+ * comprueba; fuera, no sirve. Dentro de la ventana, una ESCRITURA firmada con hora (todo lo que
+ * no es GET/HEAD ni una consulta GraphQL de solo lectura) se acepta una sola vez: la firma vista
+ * se guarda (caché de objetos o transient) hasta que caduca, y una repetida se rechaza. Un
+ * reintento legítimo lleva otro nonce y, por tanto, otra firma. Las lecturas no se registran.
+ * Los relojes del BFF y de WordPress tienen que estar en hora (NTP): con más de 5 minutos de
+ * deriva, todo responde como si no hubiera firma.
  *
  * Firma «sin hora» (sin X-HWE-Timestamp): la usa el BFF solo para las LECTURAS que guarda en la
  * caché de datos de Next, porque las cabeceras forman parte de su clave y una marca por petición
@@ -105,7 +111,7 @@ function hwe_internal_legacy_secret_enabled(): bool {
  *
  * @param array<string, string> $trust Cabeceras de confianza (nombre en minúsculas → valor).
  */
-function hwe_internal_canonical( string $method, string $path, string $timestamp, string $content_sha, array $trust ): string {
+function hwe_internal_canonical( string $method, string $path, string $timestamp, string $content_sha, array $trust, string $nonce = '' ): string {
 	$lines = array(
 		HWE_INTERNAL_SIGNATURE_SCHEME,
 		strtoupper( $method ),
@@ -115,6 +121,9 @@ function hwe_internal_canonical( string $method, string $path, string $timestamp
 	);
 	foreach ( HWE_INTERNAL_SIGNED_HEADERS as $name ) {
 		$lines[] = $name . ':' . trim( (string) ( $trust[ $name ] ?? '' ) );
+	}
+	if ( '' !== $nonce ) {
+		$lines[] = 'x-hwe-nonce:' . $nonce;
 	}
 	return implode( "\n", $lines );
 }
@@ -136,10 +145,12 @@ function hwe_internal_signature_headers( string $method, string $url, string $bo
 	}
 	$timestamp = (string) ( $now ?? time() );
 	$sha       = hash( 'sha256', $body );
+	$nonce     = bin2hex( random_bytes( 16 ) );
 	return array(
 		'X-HWE-Timestamp'          => $timestamp,
 		'X-HWE-Content-SHA256'     => $sha,
-		'X-HWE-Internal-Signature' => 'v1=' . hash_hmac( 'sha256', hwe_internal_canonical( $method, $path, $timestamp, $sha, array() ), $key ),
+		'X-HWE-Nonce'              => $nonce,
+		'X-HWE-Internal-Signature' => 'v1=' . hash_hmac( 'sha256', hwe_internal_canonical( $method, $path, $timestamp, $sha, array(), $nonce ), $key ),
 	);
 }
 
@@ -153,7 +164,8 @@ function hwe_internal_signature_headers( string $method, string $url, string $bo
  *   content_sha: ?string,
  *   signature: ?string,
  *   body: ?string,
- *   trust?: array<string, string>
+ *   trust?: array<string, string>,
+ *   nonce?: ?string
  * } $req `body` null = no se puede leer (multipart): falla cerrado.
  * @return string 'timed' | 'untimed' si es válida; '' si no (el motivo, en $reason).
  */
@@ -167,6 +179,11 @@ function hwe_internal_signature_check( array $req, ?int $now = null, ?string &$r
 	$signature = trim( (string) ( $req['signature'] ?? '' ) );
 	$sha       = strtolower( trim( (string) ( $req['content_sha'] ?? '' ) ) );
 	if ( ! preg_match( '/^v1=[0-9a-f]{64}$/', $signature ) || ! preg_match( '/^[0-9a-f]{64}$/', $sha ) ) {
+		$reason = 'malformed';
+		return '';
+	}
+	$nonce = trim( (string) ( $req['nonce'] ?? '' ) );
+	if ( '' !== $nonce && ! preg_match( '/^[0-9a-f]{16,64}$/', $nonce ) ) {
 		$reason = 'malformed';
 		return '';
 	}
@@ -193,7 +210,7 @@ function hwe_internal_signature_check( array $req, ?int $now = null, ?string &$r
 	}
 	$expected = 'v1=' . hash_hmac(
 		'sha256',
-		hwe_internal_canonical( $req['method'], $req['path'], $timed ? (string) $timestamp : '', $sha, $req['trust'] ?? array() ),
+		hwe_internal_canonical( $req['method'], $req['path'], $timed ? (string) $timestamp : '', $sha, $req['trust'] ?? array(), $nonce ),
 		$key
 	);
 	if ( ! hash_equals( $expected, $signature ) ) {
@@ -283,6 +300,7 @@ function hwe_internal_log_rejection( string $reason ): void {
 		'untimed-write'   => 'firma sin hora en una petición que no es de lectura: rechazada.',
 		'untimed-fresh'   => 'firma sin hora en una ruta que exige firma con hora: rechazada.',
 		'untimed-user'    => 'firma sin hora con la identidad de un cliente (X-HWE-Access-User o Authorization: Bearer): rechazada.',
+		'replay'          => 'escritura firmada repetida (misma firma ya usada dentro de su ventana): rechazada.',
 		'method-override' => 'petición firmada con un método y reescrita a otro (?_method= o X-HTTP-Method-Override): rechazada.',
 	);
 	if ( isset( $hints[ $reason ] ) ) {
@@ -360,6 +378,7 @@ function hwe_bff_only_has_valid_secret( ?string $raw_body = null ): bool {
 			'signature'   => $signature,
 			'body'        => $body,
 			'trust'       => $trust,
+			'nonce'       => hwe_internal_server_header( 'X-HWE-Nonce' ),
 		),
 		null,
 		$reason
@@ -376,6 +395,45 @@ function hwe_bff_only_has_valid_secret( ?string $raw_body = null ): bool {
 		hwe_internal_log_rejection( 'untimed-user' );
 		return false;
 	}
+	if ( 'timed' === $mode && ! hwe_internal_untimed_read( $method, (string) $body ) && ! hwe_internal_claim_signature( $signature ) ) {
+		hwe_internal_log_rejection( 'replay' );
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Anti-repetición de las escrituras firmadas con hora: registra la firma y dice si es la primera
+ * vez que se ve. Dentro de la misma petición PHP la misma firma vale siempre (la comprueban la
+ * puerta, el rate-limit, el ámbito y la ruta REST). Se guarda hasta que la firma caduca: el doble
+ * de la ventana (una marca puede llegar adelantada) y un margen. Con caché de objetos persistente
+ * (Redis) `wp_cache_add` es atómico; sin ella, un transient (en la base de datos; dos peticiones
+ * idénticas exactamente a la vez podrían pasar las dos, que es lo que ya hacía sin registro).
+ */
+function hwe_internal_claim_signature( string $signature ): bool {
+	// Las firmas ya aceptadas EN ESTA petición (un global, no un `static`, para que las pruebas
+	// puedan simular una petición nueva).
+	if ( ! isset( $GLOBALS['hwe_internal_claimed_signatures'] ) || ! is_array( $GLOBALS['hwe_internal_claimed_signatures'] ) ) {
+		$GLOBALS['hwe_internal_claimed_signatures'] = array();
+	}
+	$claimed = &$GLOBALS['hwe_internal_claimed_signatures'];
+	$id      = substr( hash( 'sha256', trim( $signature ) ), 0, 40 );
+	if ( isset( $claimed[ $id ] ) ) {
+		return true;
+	}
+	$ttl = 2 * HWE_INTERNAL_SIGNATURE_TOLERANCE + 60;
+	$key = 'hwe_sig_' . $id;
+	if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() && function_exists( 'wp_cache_add' ) ) {
+		if ( ! wp_cache_add( $key, 1, 'hwe_internal_signature', $ttl ) ) {
+			return false;
+		}
+	} elseif ( function_exists( 'get_transient' ) && function_exists( 'set_transient' ) ) {
+		if ( false !== get_transient( $key ) ) {
+			return false;
+		}
+		set_transient( $key, 1, $ttl );
+	}
+	$claimed[ $id ] = true;
 	return true;
 }
 
@@ -449,6 +507,7 @@ function hwe_has_internal_secret( WP_REST_Request $request, bool $require_fresh 
 			'signature'   => $signature,
 			'body'        => (string) $request->get_body(),
 			'trust'       => $trust,
+			'nonce'       => $request->get_header( 'x_hwe_nonce' ),
 		),
 		null,
 		$reason
@@ -470,6 +529,10 @@ function hwe_has_internal_secret( WP_REST_Request $request, bool $require_fresh 
 			hwe_internal_log_rejection( 'untimed-user' );
 			return false;
 		}
+	}
+	if ( 'timed' === $mode && ! in_array( strtoupper( $method ), array( 'GET', 'HEAD' ), true ) && ! hwe_internal_claim_signature( $signature ) ) {
+		hwe_internal_log_rejection( 'replay' );
+		return false;
 	}
 	return true;
 }

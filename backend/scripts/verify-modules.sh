@@ -266,7 +266,7 @@ bff_curl() {
   shift 3
   if hwe_sign "$_bm" "$_bp" "$_bb" "$SECRET"; then
     set -- -H "X-HWE-Timestamp: $HWE_SIGN_TS" -H "X-HWE-Content-SHA256: $HWE_SIGN_SHA" \
-      -H "X-HWE-Internal-Signature: $HWE_SIGN_SIG" "$@"
+      -H "X-HWE-Nonce: $HWE_SIGN_NONCE" -H "X-HWE-Internal-Signature: $HWE_SIGN_SIG" "$@"
   fi
   if [ -n "$_bb" ]; then set -- --data-binary "$_bb" "$@"; fi
   docker exec "$(wp_container)" curl -s -X "$_bm" "http://localhost$_bp" "$@"

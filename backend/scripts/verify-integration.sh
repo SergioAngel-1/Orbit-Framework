@@ -100,7 +100,8 @@ bff() {
   hwe_sign POST /graphql "$1" "$SECRET" || true
   docker exec "$(wp_container)" curl -s -X POST http://localhost/graphql \
     -H 'Content-Type: application/json' -H "X-HWE-Timestamp: $HWE_SIGN_TS" \
-    -H "X-HWE-Content-SHA256: $HWE_SIGN_SHA" -H "X-HWE-Internal-Signature: $HWE_SIGN_SIG" \
+    -H "X-HWE-Content-SHA256: $HWE_SIGN_SHA" -H "X-HWE-Nonce: $HWE_SIGN_NONCE" \
+    -H "X-HWE-Internal-Signature: $HWE_SIGN_SIG" \
     --data-binary "$1"
 }
 

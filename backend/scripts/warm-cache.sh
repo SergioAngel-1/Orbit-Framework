@@ -153,6 +153,7 @@ revalidar_todo() {
         -H 'content-type: application/json' \
         -H "X-HWE-Timestamp: ${HWE_SIGN_TS}" \
         -H "X-HWE-Content-SHA256: ${HWE_SIGN_SHA}" \
+        -H "X-HWE-Nonce: ${HWE_SIGN_NONCE}" \
         -H "X-HWE-Internal-Signature: ${HWE_SIGN_SIG}" \
         --data-binary "$cuerpo" \
         "${BASE}/api/revalidate" 2>/dev/null || echo 000)

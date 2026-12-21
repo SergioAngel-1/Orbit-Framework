@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   INTERNAL_SECRET_HEADER,
@@ -140,15 +141,32 @@ describe("la firma interna", () => {
       body: '{"query":"query { ok }"}',
       headers: { "X-HWE-Access-User": "7", "X-HWE-Scope": "tienda-b" },
       now: NOW + 999,
+      nonce: "00112233445566778899aabbccddeeff",
     });
 
     expect(signed).toEqual({
       "X-HWE-Timestamp": String(NOW_S),
       "X-HWE-Content-SHA256":
         "637eb1b4954871bd4ce503ac78cd49bb898e80275eaf922791da02aba5cbb121",
+      "X-HWE-Nonce": "00112233445566778899aabbccddeeff",
       "X-HWE-Internal-Signature":
-        "v1=b658019459b8038c4d9cf6e32cdec162ca9af64d1a42e68ca8ccf030699c004e",
+        "v1=d494e240e4eb52a15764ed45a25f6cad94a80b6f30560bb811b5563664f54d5c",
     });
+    // El mismo vector sin nonce (lo que firman los clientes de antes de la v2.20.1).
+    expect(
+      createHmac("sha256", KEY)
+        .update(
+          canonicalInternalRequest({
+            method: "post",
+            path: "/graphql?lang=es",
+            timestamp: String(NOW_S),
+            contentSha:
+              "637eb1b4954871bd4ce503ac78cd49bb898e80275eaf922791da02aba5cbb121",
+            headers: { "X-HWE-Access-User": "7", "X-HWE-Scope": "tienda-b" },
+          }),
+        )
+        .digest("hex"),
+    ).toBe("b658019459b8038c4d9cf6e32cdec162ca9af64d1a42e68ca8ccf030699c004e");
     expect(
       signInternalRequest({ url: "http://wp/wp-json/hwe/v1/config", timed: false })[
         "X-HWE-Internal-Signature"
@@ -268,6 +286,38 @@ describe("la firma interna", () => {
     });
 
     expect(verifyInternalSignature(request, "", NOW)).toBeNull();
+  });
+
+  it("cada firma con hora lleva su nonce: dos llamadas iguales en el mismo instante firman distinto", () => {
+    const request = { method: "POST", url: "http://wp/graphql", body: "{}", now: NOW };
+    const a = signInternalRequest(request);
+    const b = signInternalRequest(request);
+
+    expect(a["X-HWE-Nonce"]).toMatch(/^[0-9a-f]{32}$/);
+    expect(a["X-HWE-Internal-Signature"]).not.toBe(b["X-HWE-Internal-Signature"]);
+    expect(signInternalRequest({ ...request, timed: false })).not.toHaveProperty(
+      "X-HWE-Nonce",
+    );
+  });
+
+  it("el nonce no se puede quitar ni cambiar", () => {
+    const original = signedRequest("http://bff/api/revalidate", {
+      method: "POST",
+      body: "{}",
+    });
+    expect(verifyInternalSignature(original, "{}", NOW)).toBe("timed");
+
+    for (const nonce of [null, "ffeeddccbbaa99887766554433221100", "no-es-hex"]) {
+      const headers = new Headers(original.headers);
+      if (nonce === null) headers.delete("X-HWE-Nonce");
+      else headers.set("X-HWE-Nonce", nonce);
+      const request = new Request(original.url, {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      expect(verifyInternalSignature(request, "{}", NOW)).toBeNull();
+    }
   });
 
   it("la firma «sin hora» se reconoce como tal", () => {

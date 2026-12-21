@@ -203,17 +203,22 @@ SH);
      */
     private static function expectedSignature(array $args, string $body): string
     {
-        $ts = '';
+        $ts    = '';
+        $nonce = '';
         foreach ($args as $arg) {
             if (preg_match('/^X-HWE-Timestamp: (\d+)$/', $arg, $m)) {
                 $ts = $m[1];
             }
+            if (preg_match('/^X-HWE-Nonce: ([0-9a-f]{32})$/', $arg, $m)) {
+                $nonce = $m[1];
+            }
         }
+        self::assertNotSame('', $nonce, 'La revalidación lleva nonce.');
         self::assertNotSame('', $ts, 'La revalidación va firmada con hora.');
         self::assertLessThanOrEqual(300, abs(time() - (int) $ts));
         $canonical = implode("\n", [
             'HWE-HMAC-SHA256-V1', 'POST', '/api/revalidate', $ts, hash('sha256', $body),
-            'x-hwe-access-user:', 'x-hwe-scope:', 'x-hwe-scope-isolation:',
+            'x-hwe-access-user:', 'x-hwe-scope:', 'x-hwe-scope-isolation:', 'x-hwe-nonce:' . $nonce,
         ]);
         return 'X-HWE-Internal-Signature: v1=' . hash_hmac('sha256', $canonical, self::SECRET);
     }

@@ -35,6 +35,13 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   capturada, valía para siempre. `signInternalRequest()` la firma ya siempre con hora (lo
   heredan `wpFetch` y `fetchGraphQL`) y WordPress rechaza la combinación; las claves de Woo
   (`Basic`) no cuentan como identidad y las lecturas del catálogo siguen cacheándose.
+- **Anti-repetición de escrituras firmadas.** Dentro de su ventana de ±5 minutos, una escritura
+  firmada con hora capturada se podía repetir tal cual. WordPress registra ahora la firma de
+  cada escritura con hora (todo lo que no sea GET/HEAD ni una consulta GraphQL de solo lectura)
+  hasta que caduca —`wp_cache_add` atómico con Redis; transient sin caché de objetos— y rechaza
+  la repetida. Para que un reintento legítimo no choque, toda firma con hora lleva un nonce
+  aleatorio (`X-HWE-Nonce`), que entra en el canónico solo si viaja: los vectores sin nonce no
+  cambian y hay uno nuevo con nonce, compartido por PHP, TypeScript y shell. UPGRADE §3.26.
 
 ## [2.20.0] — 2026-12-21
 

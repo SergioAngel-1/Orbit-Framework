@@ -969,6 +969,23 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
   lo carga también el proxy. Si el proveedor falla, el sitemap sale sin sus entradas y el log
   dice `instance.sitemap.provider_failed`. Sin el campo, nada cambia.
 
+## 3.26 v2.20.0 → v2.20.1 (nota de actualización)
+
+- **Escrituras firmadas: una sola vez.** WordPress registra la firma de cada escritura firmada
+  con hora (todo lo que no es GET/HEAD ni una consulta GraphQL de solo lectura) durante su
+  ventana y rechaza una repetida (404, «escritura firmada repetida» en el log). El BFF, WordPress
+  y `backend/scripts/lib/internal-sign.sh` añaden a cada firma con hora un nonce aleatorio
+  (`X-HWE-Nonce`, una línea `x-hwe-nonce:<valor>` al final del canónico), así que un reintento
+  firma distinto. Un **script propio** que firme escrituras a mano sigue valiendo sin nonce, pero
+  dos escrituras idénticas en el mismo segundo darían la misma firma y la segunda se rechazaría:
+  añade el nonce (16–64 caracteres hex) como hace `signInternalRequest()`. Despliega WordPress y
+  el frontend juntos (un frontend nuevo contra un WordPress viejo firmaría con una línea que éste
+  no conoce). Con Redis como caché de objetos el registro es atómico; sin ella, va en transients.
+- **Lecturas con la identidad de un cliente, siempre con hora.** Una firma sin hora con
+  `X-HWE-Access-User` o `Authorization: Bearer` se rechaza; los clientes del núcleo ya no la envían.
+- **Método reescrito.** Una ruta REST firmada con un método y reescrita a otro (`?_method=`,
+  `X-HTTP-Method-Override`) se rechaza.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.
