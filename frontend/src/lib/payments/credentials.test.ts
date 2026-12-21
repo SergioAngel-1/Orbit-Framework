@@ -48,7 +48,7 @@ describe("resolvePaymentSettings (precedencia)", () => {
 });
 
 describe("getPaymentSettings", () => {
-  it("lee el panel con el secreto interno y lo cachea en memoria", async () => {
+  it("lee el panel con la firma interna (con hora) y lo cachea en memoria", async () => {
     vi.stubEnv("HWE_REVALIDATION_SECRET", "secreto-interno-de-pruebas-0123456789");
     const fetchMock = vi.fn(async () => Response.json({ provider: "wompi" }));
     vi.stubGlobal("fetch", fetchMock);
@@ -59,9 +59,13 @@ describe("getPaymentSettings", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toMatch(/\/wp-json\/hwe\/v1\/payments\/credentials$/);
+    // Entrega secretos: WordPress exige la firma con hora (no la de lecturas cacheables).
     expect(
-      (init.headers as Record<string, string>)["X-HWE-Internal-Secret"],
-    ).toBeTruthy();
+      (init.headers as Record<string, string>)["X-HWE-Internal-Signature"],
+    ).toMatch(/^v1=/);
+    expect((init.headers as Record<string, string>)["X-HWE-Timestamp"]).toMatch(
+      /^\d+$/,
+    );
     expect(init.cache).toBe("no-store");
   });
 

@@ -1,3 +1,9 @@
+import {
+  INTERNAL_SIGNATURE_HEADER,
+  internalLegacyAccepted,
+  verifyInternalSignature,
+  warnLegacy,
+} from "@/lib/security/internal-secret";
 import { NextResponse, after } from "next/server";
 import {
   BodyTooLarge,
@@ -94,10 +100,11 @@ export function resolveHweTags(raw: unknown): string[] | null {
 //  1. WooCommerce (x-wc-webhook-signature)
 //     → invalida el tag "products" (catálogo ISR)
 //
-//  2. HWE Control Center (x-hwe-signature)
+//  2. HWE Control Center (firma interna, `X-HWE-Internal-Signature`)
 //     → invalida el tag pedido (`{"tag":"…"}`; sin tag, "site-config"), o
 //       todas las conocidas con `{"tag":"*"}` (calentado tras un despliegue).
-//     Firmado con HMAC-SHA256 usando HWE_REVALIDATION_SECRET.
+//     Firma interna con hora (`lib/security/internal-secret.ts`); hasta la v2.21.0
+//     vale también la antigua `x-hwe-signature` (HMAC del cuerpo, sin hora).
 // ============================================================================
 
 function verifyHweSignature(rawBody: string, signature: string | null): boolean {
@@ -144,9 +151,16 @@ export async function POST(request: Request) {
   }
 
   // ── Rama 1: revalidación de configuración del plugin ─────────────────────
+  // La firma interna (con hora, sobre método, ruta y cuerpo) y, durante la transición
+  // (hasta la v2.21.0), la antigua `X-HWE-Signature` (solo el cuerpo: repetible siempre).
+  const internalSigned = request.headers.has(INTERNAL_SIGNATURE_HEADER);
   const hweSignature = request.headers.get("x-hwe-signature");
-  if (hweSignature !== null) {
-    if (!verifyHweSignature(rawBody, hweSignature)) {
+  if (internalSigned || hweSignature !== null) {
+    const valid = internalSigned
+      ? verifyInternalSignature(request, rawBody) === "timed"
+      : internalLegacyAccepted() && verifyHweSignature(rawBody, hweSignature);
+    if (valid && !internalSigned) warnLegacy();
+    if (!valid) {
       logger.warn(
         { event: "revalidate.invalid_hwe_signature" },
         "Firma HWE de webhook inválida",

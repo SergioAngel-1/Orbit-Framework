@@ -2,7 +2,7 @@ import "server-only";
 import { hasScopeContext, runWithScope, scopeHeaders } from "@/lib/hosts/scope-context";
 import { hostMapFromEnv, resolveHost } from "@/lib/hosts/map";
 import { currentRequestId } from "@/lib/observability/request-context";
-import { internalSecretHeaders } from "@/lib/security/internal-secret";
+import { signInternalRequest } from "@/lib/security/internal-secret";
 
 // ============================================================================
 //  Cliente de la WooCommerce REST API (wc/v3) — SOLO servidor.
@@ -190,18 +190,23 @@ async function wcRequest<T>(
 
     try {
       const rid = currentRequestId();
+      const headers: Record<string, string> = {
+        Authorization: authorizationHeader(),
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        ...(WC_FORWARD_HTTPS ? { "X-Forwarded-Proto": "https" } : {}),
+        ...(rid ? { "X-Request-Id": rid } : {}),
+        ...scoped,
+      };
+      const payload = body !== undefined ? JSON.stringify(body) : undefined;
       const response = await fetch(url, {
         method,
         headers: {
-          Authorization: authorizationHeader(),
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          ...(WC_FORWARD_HTTPS ? { "X-Forwarded-Proto": "https" } : {}),
-          ...(rid ? { "X-Request-Id": rid } : {}),
-          ...scoped,
-          ...internalSecretHeaders(),
+          ...headers,
+          // Con hora en cada intento: wc/v3 nunca va a la caché de datos de Next.
+          ...signInternalRequest({ method, url, body: payload, headers }),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: payload,
         signal: controller.signal,
         cache: "no-store",
       });

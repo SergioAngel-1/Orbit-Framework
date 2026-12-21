@@ -9,10 +9,12 @@
 //  los plugins activos (también los de la instancia), así que el framework no
 //  versiona una copia: cada pila genera la suya. Útil para dárselo a un agente
 //  o a un generador de tipos. Lee `HWE_REVALIDATION_SECRET` del entorno o de
-//  `.env` (WordPress solo atiende GraphQL con `X-HWE-Internal-Secret`); el
-//  secreto nunca se imprime.
+//  `.env` (WordPress solo atiende GraphQL con la firma interna
+//  `X-HWE-Internal-Signature`, un HMAC con ese secreto: el secreto no viaja); nunca
+//  se imprime.
 // ============================================================================
 
+import { createHash, createHmac } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,19 +62,47 @@ function secret() {
   return "";
 }
 
+// Firma interna de la petición (receta de docs/UPGRADE.md §3.25): HMAC-SHA256 con el
+// secreto como clave sobre método, ruta+consulta, hora, SHA-256 del cuerpo y las
+// cabeceras de confianza (vacías aquí).
+function signInternalRequest(method, url, body) {
+  const key = secret().trim();
+  if (!key) return {};
+  const target = new URL(url);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const contentSha = createHash("sha256").update(body).digest("hex");
+  const canonical = [
+    "HWE-HMAC-SHA256-V1",
+    method.toUpperCase(),
+    `${target.pathname}${target.search}`,
+    timestamp,
+    contentSha,
+    "x-hwe-access-user:",
+    "x-hwe-scope:",
+    "x-hwe-scope-isolation:",
+  ].join("\n");
+  return {
+    "X-HWE-Timestamp": timestamp,
+    "X-HWE-Content-SHA256": contentSha,
+    "X-HWE-Internal-Signature": `v1=${createHmac("sha256", key).update(canonical).digest("hex")}`,
+  };
+}
+
 const wordpress = arg(
   "--wordpress",
   process.env.WORDPRESS_URL ?? "http://localhost:8080",
 );
 let res;
 try {
-  res = await fetch(`${wordpress.replace(/\/$/, "")}/graphql`, {
+  const url = `${wordpress.replace(/\/$/, "")}/graphql`;
+  const body = JSON.stringify({ query: QUERY });
+  res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-HWE-Internal-Secret": secret(),
+      ...signInternalRequest("POST", url, body),
     },
-    body: JSON.stringify({ query: QUERY }),
+    body,
   });
 } catch (error) {
   console.error(

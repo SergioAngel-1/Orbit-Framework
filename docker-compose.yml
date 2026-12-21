@@ -414,7 +414,7 @@ services:
       # Secreto del webhook de WooCommerce (revalidación on-demand del catálogo).
       WC_WEBHOOK_SECRET: "${WC_WEBHOOK_SECRET:-changeme-super-secret-webhook-key}"
       # Secreto compartido con WordPress: firma la revalidación de site-config Y es el secreto
-      # interno (X-HWE-Internal-Secret) que el BFF presenta a `hwe-bff-only` en cada llamada.
+      # interno: con él el BFF firma (X-HWE-Internal-Signature) cada llamada a `hwe-bff-only`.
       HWE_REVALIDATION_SECRET: "${HWE_REVALIDATION_SECRET:-changeme-hwe-revalidation-secret}"
       # Conexión a Redis por la red interna de Docker.
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"

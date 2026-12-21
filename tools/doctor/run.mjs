@@ -6,9 +6,11 @@
 //  arrancar el doctor contra servidores falsos sin ejecutar el proceso.
 //
 //  El secreto interno (HWE_REVALIDATION_SECRET) se lee del entorno o de .env /
-//  frontend/.env.local, y NUNCA se imprime ni aparece en un mensaje.
+//  frontend/.env.local, y NUNCA se imprime ni aparece en un mensaje: tampoco viaja
+//  (las peticiones a WordPress llevan una firma HMAC; ver docs/UPGRADE.md §3.25).
 // ============================================================================
 
+import { createHash, createHmac } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +42,6 @@ import {
 } from "./checks.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const SECRET_HEADER = "X-HWE-Internal-Secret";
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_SITEMAP_CHILDREN = 20;
 const MAX_PRODUCT_IMAGES = 8;
@@ -97,8 +98,33 @@ async function probe(url, { headers = {}, method = "GET", body, readBody = false
   }
 }
 
-function secretHeaders(secret) {
-  return secret ? { [SECRET_HEADER]: secret } : {};
+/**
+ * Firma interna de una petición a WordPress (la misma receta que
+ * frontend/src/lib/security/internal-secret.ts y mu-plugins/hwe-bff-secret.php): HMAC-SHA256
+ * con el secreto (recortado) como clave sobre el método, la ruta con su consulta, la hora, el
+ * SHA-256 del cuerpo y las tres cabeceras de confianza (aquí vacías). Sin secreto, `{}`.
+ */
+function signInternalRequest(secret, method, url, body = "") {
+  const key = (secret ?? "").trim();
+  if (!key) return {};
+  const target = new URL(url);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const contentSha = createHash("sha256").update(body).digest("hex");
+  const canonical = [
+    "HWE-HMAC-SHA256-V1",
+    method.toUpperCase(),
+    `${target.pathname}${target.search}`,
+    timestamp,
+    contentSha,
+    "x-hwe-access-user:",
+    "x-hwe-scope:",
+    "x-hwe-scope-isolation:",
+  ].join("\n");
+  return {
+    "X-HWE-Timestamp": timestamp,
+    "X-HWE-Content-SHA256": contentSha,
+    "X-HWE-Internal-Signature": `v1=${createHmac("sha256", key).update(canonical).digest("hex")}`,
+  };
 }
 
 /**
@@ -122,12 +148,13 @@ export async function runDoctor({
 
   // 1. Config pública de WordPress y origen de la marca --------------------
   if (!secret) {
-    push(1, verdict(STATUS.WARN, "no hay HWE_REVALIDATION_SECRET en el entorno ni en .env: la petición sale sin la cabecera interna", "Genera el secreto con backend/scripts/generate-secrets.sh."));
+    push(1, verdict(STATUS.WARN, "no hay HWE_REVALIDATION_SECRET en el entorno ni en .env: la petición sale sin la firma interna", "Genera el secreto con backend/scripts/generate-secrets.sh."));
   } else if (secret.startsWith("changeme-")) {
     push(1, verdict(STATUS.WARN, "HWE_REVALIDATION_SECRET tiene el valor de ejemplo de .env.example", "Genera uno propio con backend/scripts/generate-secrets.sh."));
   }
-  const cfg = await probe(`${wp}/wp-json/hwe/v1/config`, {
-    headers: secretHeaders(secret),
+  const configUrl = `${wp}/wp-json/hwe/v1/config`;
+  const cfg = await probe(configUrl, {
+    headers: signInternalRequest(secret, "GET", configUrl),
     readBody: true,
     timeoutMs,
   });

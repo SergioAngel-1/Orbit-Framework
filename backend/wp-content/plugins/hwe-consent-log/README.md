@@ -20,7 +20,7 @@ cuándo y con qué texto. Va junto a la **medición anónima** de la respuesta a
 
 ## Reglas
 
-- **Solo escribe el BFF**, con `X-HWE-Internal-Secret` (`hwe_has_internal_secret`). Si el mu-plugin que
+- **Solo escribe el BFF**, con la firma interna `X-HWE-Internal-Signature` (`hwe_has_internal_secret`). Si el mu-plugin que
   lo valida no está, las rutas fallan cerradas.
 - La IP **la trunca el BFF** (/24 en IPv4, /48 en IPv6) antes de llegar aquí; la ruta llega sin query.
 - Un comprobante ligado a **otra** cuenta no se vincula (dispositivo compartido).

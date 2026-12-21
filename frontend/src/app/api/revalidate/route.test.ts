@@ -9,6 +9,7 @@ import {
   clearSentryDsnCache,
   refreshServerSentryDsn,
 } from "@/lib/observability/sentry-server-dsn";
+import { signInternalRequest } from "@/lib/security/internal-secret";
 import { POST } from "./route";
 
 // Registro del framework: el resultado no depende del de la instancia.
@@ -77,6 +78,85 @@ afterEach(() => {
   }
 });
 
+/** Como lo envía WordPress desde la v2.20.0 (`Revalidation::send`): firma interna con hora. */
+function signedByWordPress(
+  body: string,
+  now?: number,
+  extra: Record<string, string> = {},
+) {
+  const url = "https://tienda.example/api/revalidate";
+  return request(body, {
+    "content-type": "application/json",
+    ...signInternalRequest({ method: "POST", url, body, now }),
+    ...extra,
+  });
+}
+
+describe("firma interna (v2.20.0)", () => {
+  it("una petición firmada revalida el tag pedido", async () => {
+    const res = await POST(signedByWordPress('{"tag":"banners"}'));
+
+    expect(res.status).toBe(200);
+    expect(revalidateTag).toHaveBeenCalledWith("banners", "max");
+  });
+
+  it("una firma caducada (repetición de una petición vieja) es 401", async () => {
+    const res = await POST(
+      signedByWordPress('{"tag":"banners"}', Date.now() - 600_000),
+    );
+
+    expect(res.status).toBe(401);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("la firma «sin hora» (la de las lecturas cacheables) no vale para revalidar", async () => {
+    const url = "https://tienda.example/api/revalidate";
+    const body = '{"tag":"banners"}';
+    const res = await POST(
+      request(body, signInternalRequest({ method: "POST", url, body, timed: false })),
+    );
+
+    expect(res.status).toBe(401);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("otro cuerpo con la firma de uno válido es 401", async () => {
+    const signed = signedByWordPress('{"tag":"banners"}');
+    const forged = new Request(signed.url, {
+      method: "POST",
+      headers: signed.headers,
+      body: '{"tag":"*"}',
+    });
+
+    expect((await POST(forged)).status).toBe(401);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("una firma interna inválida no se rescata con la antigua x-hwe-signature", async () => {
+    const body = '{"tag":"banners"}';
+    const res = await POST(
+      signedByWordPress(body, Date.now() - 600_000, {
+        "x-hwe-signature": `sha256=${hmac(body, HWE_SECRET, "hex")}`,
+      }),
+    );
+
+    expect(res.status).toBe(401);
+  });
+
+  it("HWE_INTERNAL_LEGACY_SECRET=false rechaza la firma antigua (sin hora)", async () => {
+    vi.stubEnv("HWE_INTERNAL_LEGACY_SECRET", "false");
+    const body = '{"tag":"banners"}';
+    try {
+      const res = await POST(
+        request(body, { "x-hwe-signature": `sha256=${hmac(body, HWE_SECRET, "hex")}` }),
+      );
+      expect(res.status).toBe(401);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("firmas", () => {
   it("WooCommerce: una firma base64 válida revalida el catálogo", async () => {
     const body = '{"id":5}';
@@ -93,7 +173,7 @@ describe("firmas", () => {
     expect(notifyProductChange).toHaveBeenCalledWith(body);
   });
 
-  it("HWE: una firma hex con prefijo válida revalida el tag pedido", async () => {
+  it("HWE (antigua, hasta la v2.21.0): una firma hex con prefijo válida revalida el tag pedido", async () => {
     const body = '{"tag":"banners"}';
 
     const res = await POST(

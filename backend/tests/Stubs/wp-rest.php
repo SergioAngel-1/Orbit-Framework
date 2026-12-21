@@ -19,6 +19,10 @@ if (!class_exists('WP_REST_Request')) {
 
         private string $route;
 
+        private string $method = 'GET';
+
+        private string $body = '';
+
         /**
          * @param array<string, mixed>  $params  Parámetros (cuerpo, query y ruta).
          * @param array<string, string> $headers Cabeceras (cualquier capitalización).
@@ -36,6 +40,32 @@ if (!class_exists('WP_REST_Request')) {
         public function get_route(): string
         {
             return $this->route;
+        }
+
+        public function get_method(): string
+        {
+            return $this->method;
+        }
+
+        public function set_method(string $method): void
+        {
+            $this->method = strtoupper($method);
+        }
+
+        /** Cuerpo crudo (lo que firma el BFF). */
+        public function get_body(): string
+        {
+            return $this->body;
+        }
+
+        public function set_body(string $body): void
+        {
+            $this->body = $body;
+        }
+
+        public function set_header(string $key, string $value): void
+        {
+            $this->headers[self::normalizeHeader($key)] = $value;
         }
 
         public function get_param($key)

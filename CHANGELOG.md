@@ -36,6 +36,30 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ### Seguridad
 
+- **Firma de las llamadas internas BFF ↔ WordPress; el secreto ya no viaja.** Hasta ahora el BFF
+  enviaba `HWE_REVALIDATION_SECRET` en claro en `X-HWE-Internal-Secret`, y la revalidación de
+  WordPress firmaba solo el cuerpo (repetible para siempre): quien viera una cabecera una vez
+  (un log, un proxy, un volcado) entraba en GraphQL, la Store API, `hwe/v1/*` y las APIs que
+  entregan credenciales de pago. Ahora cada llamada lleva `X-HWE-Timestamp`,
+  `X-HWE-Content-SHA256` y `X-HWE-Internal-Signature: v1=<HMAC-SHA256>` con ese secreto como
+  clave, sobre un texto canónico (`HWE-HMAC-SHA256-V1`, método, ruta con consulta, hora, SHA-256
+  del cuerpo y las cabeceras de confianza `X-HWE-Access-User`, `X-HWE-Scope` y
+  `X-HWE-Scope-Isolation`). Ventana de **±300 s** (los relojes del BFF y de WordPress, en hora con
+  NTP); comparaciones en tiempo constante. Cubre las dos direcciones: BFF → WordPress (`wpFetch`,
+  GraphQL, wc/v3, Store API, refresco del JWT en el proxy, sonda de salud) y WordPress → BFF
+  (`/api/revalidate`, `/api/consent-stats`). **Firma «sin hora»:** las lecturas que Next guarda
+  en su caché de datos (GET/HEAD de `wpFetch` con `next.revalidate > 0`, etiquetas o
+  `force-cache`, y consultas GraphQL cacheadas sin mutaciones) se firman sin marca de tiempo,
+  porque las cabeceras son parte de la clave de esa caché y una marca por petición la anularía;
+  WordPress solo la acepta para lecturas y las APIs internas de pagos e integraciones exigen la
+  firma con hora (`hwe_has_internal_secret( $request, true )`). Transparente para quien use
+  `wpFetch`, los clientes del núcleo y `hwe_has_internal_secret()`; `wpFetch` rechaza ahora un
+  cuerpo que no se puede firmar (`FormData`, `Blob`, stream). **Transición:** WordPress y el BFF
+  siguen aceptando la cabecera antigua (y la revalidación con `X-HWE-Signature`), con aviso en el
+  log, hasta la **v2.21.0 (como tarde, 2027-03-31)**; se apaga antes con
+  `HWE_INTERNAL_LEGACY_SECRET=false` (frontend) y `define( 'HWE_INTERNAL_LEGACY_SECRET', false )`
+  (WordPress). Diseño en `mu-plugins/hwe-bff-secret.php` y `lib/security/internal-secret.ts`;
+  tests con un vector fijo compartido por PHPUnit (`InternalSignatureTest`) y Vitest.
 - **Dependencias con aviso, a la versión mínima que lo cierra** (solo el lockfile y el override
   ya existente de `@sentry/bundler-plugins`): `vite` 8.3.5 → 8.3.7 (GHSA-p4f5-76q4-ffq7,
   crítica, servidor de desarrollo; `npm run audit:gate` fallaba), `semver` 7.8.5 → 7.8.6 y

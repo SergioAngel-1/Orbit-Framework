@@ -9,6 +9,9 @@
 
 defined('ABSPATH') || exit;
 
+// La firma interna del BFF (`hwe_has_internal_secret()`).
+require_once dirname(__DIR__) . '/hwe-bff-secret.php';
+
 trait HWE_Auth_Access {
     /**
      * Permite la petición si trae el secreto interno del BFF (server-to-server)
@@ -46,15 +49,9 @@ trait HWE_Auth_Access {
         return is_string($value) && (bool) preg_match('/^\+[1-9]\d{7,14}$/', $value);
     }
 
+    /** ¿La firma el BFF? La regla común de `hwe_has_internal_secret()` (`hwe-bff-secret.php`). */
     private static function hasInternalSecret(WP_REST_Request $request): bool {
-        if (!defined('HWE_REVALIDATION_SECRET') || !HWE_REVALIDATION_SECRET) {
-            return false;
-        }
-        $provided = $request->get_header('x_hwe_internal_secret');
-        if (!is_string($provided) || $provided === '') {
-            return false;
-        }
-        return hash_equals((string) HWE_REVALIDATION_SECRET, $provided);
+        return hwe_has_internal_secret($request);
     }
 
     // ------------------------------------------------------------------------

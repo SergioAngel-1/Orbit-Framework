@@ -15,6 +15,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Acceso directo no permitido.
 }
 
+// La firma interna BFF ↔ WordPress, con `hwe_has_internal_secret()` para las rutas REST.
+require_once __DIR__ . '/hwe-bff-secret.php';
+
 /**
  * Devuelve la lista de orígenes autorizados para CORS.
  *
@@ -57,23 +60,6 @@ function hwe_match_origin( string $request_origin ): ?string {
 		return null;
 	}
 	return in_array( $request_origin, hwe_allowed_origins(), true ) ? $request_origin : null;
-}
-
-/**
- * ¿La petición trae el secreto interno del BFF (server-to-server, cabecera
- * X-HWE-Internal-Secret) con comparación en tiempo constante? Compartido por
- * las APIs internas del Control Center (`PaymentsInternalApi`,
- * `IntegrationsInternalApi`): sin él, responden 401 sin cuerpo útil.
- */
-function hwe_has_internal_secret( WP_REST_Request $request ): bool {
-	if ( ! defined( 'HWE_REVALIDATION_SECRET' ) || ! HWE_REVALIDATION_SECRET ) {
-		return false;
-	}
-	$provided = $request->get_header( 'x_hwe_internal_secret' );
-	if ( ! is_string( $provided ) || '' === $provided ) {
-		return false;
-	}
-	return hash_equals( (string) HWE_REVALIDATION_SECRET, $provided );
 }
 
 /**

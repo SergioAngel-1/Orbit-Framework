@@ -2,6 +2,9 @@
 
 namespace HWE\ControlCenter;
 
+// La firma interna (`hwe_internal_signature_headers()`): la carga también headless-config.php.
+require_once dirname(__DIR__) . '/hwe-bff-secret.php';
+
 /**
  * Dispara la revalidación ISR de un tag en el frontend Next.js.
  *
@@ -149,15 +152,21 @@ class Revalidation {
         }
 
         $body = json_encode(['tag' => $tag, 'source' => 'hwe-control-center'], JSON_THROW_ON_ERROR);
+        $url  = FrontendUrl::internal() . '/api/revalidate';
 
-        return wp_remote_post(FrontendUrl::internal() . '/api/revalidate', [
+        return wp_remote_post($url, [
             // Esperando, el guardado del panel no debe colgarse si el frontend no responde.
             'timeout'  => $wait ? 5 : 8,
             'blocking' => $wait,
-            'headers'  => [
-                'Content-Type'    => 'application/json',
-                'X-HWE-Signature' => 'sha256=' . hash_hmac('sha256', $body, $secret),
-            ],
+            // Firma interna con hora (`hwe-bff-secret.php`). Hasta la v2.21.0 viaja también la
+            // antigua `X-HWE-Signature` (HMAC del cuerpo), para un frontend aún sin actualizar.
+            'headers'  => array_merge(
+                ['Content-Type' => 'application/json'],
+                \hwe_internal_signature_headers('POST', $url, $body),
+                \hwe_internal_legacy_secret_enabled()
+                    ? ['X-HWE-Signature' => 'sha256=' . hash_hmac('sha256', $body, $secret)]
+                    : []
+            ),
             'body'     => $body,
         ]);
     }

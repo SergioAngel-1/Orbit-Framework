@@ -2,7 +2,7 @@
 /**
  * Rutas internas de lectura del monedero y de la red de referidos (`hwe/v1/loyalty/…`).
  *
- * Solo las consume el BFF, con `X-HWE-Internal-Secret`; el `user_id` lo pone el BFF desde la
+ * Solo las consume el BFF, con la firma interna `X-HWE-Internal-Signature`; el `user_id` lo pone el BFF desde la
  * sesión verificada y el navegador nunca las alcanza (`hwe-bff-only` cierra todo
  * `/hwe/v1/loyalty/`). Tres lecturas:
  *  · `GET loyalty/summary`       → saldo, ganado, usado, próximo a caducar y participación.

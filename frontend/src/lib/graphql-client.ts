@@ -1,6 +1,9 @@
 import "server-only";
 import { logger } from "@/lib/observability/logger";
-import { internalSecretHeaders } from "@/lib/security/internal-secret";
+import {
+  isReadOnlyGraphqlDocument,
+  signInternalRequest,
+} from "@/lib/security/internal-secret";
 import { wpGraphqlUrl } from "@/lib/wordpress/internal-fetch";
 
 // ============================================================================
@@ -286,10 +289,28 @@ export async function fetchGraphQL<TData>(
     }
   }
 
+  const endpoint = wpGraphqlUrl();
+  const body = JSON.stringify({ query, variables });
+  // Las lecturas que Next guarda en su caché de datos se firman sin hora: las cabeceras
+  // son parte de la clave de esa caché (ver `lib/security/internal-secret.ts`).
+  const cacheable =
+    !scopedUser &&
+    isReadOnlyGraphqlDocument(query) &&
+    ((typeof revalidate === "number" && revalidate > 0) ||
+      (Array.isArray(tags) && tags.length > 0));
   const init: RequestInit = {
     method: "POST",
-    headers: { ...headers, ...internalSecretHeaders() },
-    body: JSON.stringify({ query, variables }),
+    headers: {
+      ...headers,
+      ...signInternalRequest({
+        method: "POST",
+        url: endpoint,
+        body,
+        headers,
+        timed: !cacheable,
+      }),
+    },
+    body,
     // Integración con la caché de Next.js (ISR / revalidación on-demand).
     ...(scopedUser
       ? { cache: "no-store" as const }
@@ -306,7 +327,6 @@ export async function fetchGraphQL<TData>(
   // fallo cuando en realidad ya se aplicó). Solo las lecturas se reintentan.
   const isMutation = /^\s*mutation\b/i.test(query);
   const maxAttempts = isMutation ? 1 : MAX_ATTEMPTS;
-  const endpoint = wpGraphqlUrl();
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {

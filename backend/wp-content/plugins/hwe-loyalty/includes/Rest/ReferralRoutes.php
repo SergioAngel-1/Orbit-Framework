@@ -7,7 +7,7 @@
  *  · `GET  loyalty/validate-code` → `{ valid }` y nada más (puede comprobarlo el registro).
  *  · `GET  loyalty/referral-code` → código de un usuario (lo pide su enlace de referido).
  *
- * Todas exigen `X-HWE-Internal-Secret` y, además, que «Referidos» esté encendido: con el
+ * Todas exigen la firma interna (`X-HWE-Internal-Signature`) y, además, que «Referidos» esté encendido: con el
  * módulo o el interruptor apagados responden 404 como una ruta inexistente. La puerta se
  * refuerza en `hwe-bff-only` (defensa en profundidad, spec §9.2).
  *

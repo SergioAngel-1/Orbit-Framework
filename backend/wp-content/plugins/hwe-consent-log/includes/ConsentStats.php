@@ -126,9 +126,12 @@ final class HWE_Consent_Stats {
             self::frontendUrl() . '/api/consent-stats'
         );
 
+        // Firma interna con hora (`hwe-bff-secret.php`): el secreto no viaja.
         $response = wp_remote_get($endpoint, [
             'timeout' => 4,
-            'headers' => ['X-HWE-Internal-Secret' => $secret],
+            'headers' => function_exists('hwe_internal_signature_headers')
+                ? hwe_internal_signature_headers('GET', $endpoint)
+                : [],
         ]);
 
         if (is_wp_error($response)) {

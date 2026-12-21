@@ -45,15 +45,14 @@ beforeEach(() => {
 const sentBody = () => JSON.parse(String(fetchMock.mock.calls[0][1].body));
 
 describe("POST /api/contact", () => {
-  it("reenvía a WordPress con el secreto interno", async () => {
+  it("reenvía a WordPress con la firma interna", async () => {
     const res = await call(VALID);
 
     expect(res.status).toBe(200);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toMatch(/\/wp-json\/hwe\/v1\/contact$/);
-    expect(init.headers["X-HWE-Internal-Secret"]).toBe(
-      process.env.HWE_REVALIDATION_SECRET,
-    );
+    expect(init.headers["X-HWE-Internal-Signature"]).toMatch(/^v1=[0-9a-f]{64}$/);
+    expect(init.headers["X-HWE-Internal-Secret"]).toBeUndefined();
     expect(sentBody()).toEqual({
       name: "Visitante",
       email: "visitante@example.com",

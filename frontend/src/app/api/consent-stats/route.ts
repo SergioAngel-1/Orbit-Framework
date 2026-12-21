@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { BodyTooLarge, bodyTooLarge, readJsonBody } from "@/lib/api/body";
 import { guardMutation } from "@/lib/api/guard";
-import { hasValidInternalSecret } from "@/lib/security/internal-secret";
+import { verifyInternalRequest } from "@/lib/security/internal-secret";
 import { getSiteConfig } from "@/lib/config";
 import { requireModule } from "@/lib/api/modules";
 import {
@@ -31,7 +31,7 @@ export const dynamic = "force-dynamic";
 //    un script sigue siendo posible con cualquier tope: no es una prueba.
 //
 //  GET (WordPress, «Consentimientos de cookies»): `?days=14&tz=Europe/Madrid`
-//    con `X-HWE-Internal-Secret`. Devuelve el informe por día local.
+//    con la firma interna (`lib/security/internal-secret.ts`). Devuelve el informe por día local.
 // ============================================================================
 
 export async function POST(request: Request) {
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  if (!hasValidInternalSecret(request)) {
+  if (!(await verifyInternalRequest(request))) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
 

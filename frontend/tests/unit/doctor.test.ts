@@ -4,6 +4,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { createHash, createHmac } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -212,13 +213,43 @@ function frontendHandler(mode: Mode, origin: () => string) {
   };
 }
 
+/**
+ * Comprueba la firma interna (HMAC-SHA256 v1, ventana de ±300 s, cuerpo vacío) con la
+ * receta de docs/UPGRADE.md §3.25, reescrita aquí a propósito: así el test vigila que las
+ * herramientas firman bien y que el secreto en claro ya no viaja.
+ */
+function hasValidInternalSignature(req: IncomingMessage): boolean {
+  if (req.headers["x-hwe-internal-secret"] !== undefined) return false;
+  const signature = String(req.headers["x-hwe-internal-signature"] ?? "");
+  const timestamp = String(req.headers["x-hwe-timestamp"] ?? "");
+  const contentSha = String(req.headers["x-hwe-content-sha256"] ?? "");
+  if (!/^v1=[0-9a-f]{64}$/.test(signature) || !/^[0-9a-f]{64}$/.test(contentSha)) {
+    return false;
+  }
+  if (Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
+  if (contentSha !== createHash("sha256").update("").digest("hex")) return false;
+  const canonical = [
+    "HWE-HMAC-SHA256-V1",
+    (req.method ?? "GET").toUpperCase(),
+    req.url ?? "/",
+    timestamp,
+    contentSha,
+    "x-hwe-access-user:",
+    "x-hwe-scope:",
+    "x-hwe-scope-isolation:",
+  ].join("\n");
+  return (
+    signature === `v1=${createHmac("sha256", SECRET).update(canonical).digest("hex")}`
+  );
+}
+
 function configHandler(brandUrl: string) {
   return (req: IncomingMessage, res: ServerResponse) => {
     req.resume();
     const { pathname } = new URL(req.url ?? "/", "http://fake.invalid");
     if (req.method === "GET" && pathname === "/wp-json/hwe/v1/config") {
-      // WordPress solo atiende con el secreto interno, como el mu-plugin hwe-bff-only.
-      if (req.headers["x-hwe-internal-secret"] !== SECRET) return send(res, 404, "");
+      // WordPress solo atiende con la firma interna, como el mu-plugin hwe-bff-only.
+      if (!hasValidInternalSignature(req)) return send(res, 404, "");
       return sendJson(res, 200, { brand: { name: "Vela", url: brandUrl } });
     }
     return send(res, 404, "");

@@ -118,8 +118,8 @@ function hwe_rate_limit_init(): void {
  * hacía que unos pocos usuarios a la vez agotaran el límite y WordPress devolviera
  * 429 a toda la tienda (Store API, pedidos, fidelización).
  *
- * La exención es una CREDENCIAL (`X-HWE-Internal-Secret` con
- * `HWE_REVALIDATION_SECRET`), no una suposición sobre la red: la comprueba
+ * La exención es una CREDENCIAL (la firma interna `X-HWE-Internal-Signature`, HMAC con
+ * `HWE_REVALIDATION_SECRET`; ver `hwe-bff-secret.php`), no una suposición sobre la red: la comprueba
  * `hwe_bff_only_has_valid_secret()` con comparación en tiempo constante, y es la
  * misma regla que la puerta de `hwe-bff-only.php` (no una copia).
  *

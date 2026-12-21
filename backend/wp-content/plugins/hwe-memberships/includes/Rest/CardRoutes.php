@@ -2,7 +2,7 @@
 /**
  * Rutas internas del carné digital (`hwe/v1/memberships/card` y `…/verify`).
  *
- * Solo las consume el BFF, con `X-HWE-Internal-Secret`; `hwe-bff-only` cierra todo
+ * Solo las consume el BFF, con la firma interna `X-HWE-Internal-Signature`; `hwe-bff-only` cierra todo
  * `/hwe/v1/memberships/` al navegador. Dos lecturas:
  *  · `GET memberships/card?user_id`   → emite el carné del usuario y devuelve `token`,
  *                                       `expires_at` (ISO 8601 UTC) y `verify_path` (la ruta
