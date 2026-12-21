@@ -26,6 +26,10 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   llega el `.age`. Al empezar, cada corrida retira los restos de una anterior interrumpida.
   Las copias en claro anteriores al cifrado siguen hasta que la retención las alcance;
   `docs/RUNBOOK.md` §1 explica cómo borrarlas a mano.
+- **Una firma no se reescribe a otro método.** La firma cubre el método del transporte, pero
+  WordPress aplica `?_method=` y `X-HTTP-Method-Override` a la petición REST: un GET firmado
+  (incluso sin hora) podía ejecutarse como DELETE. `hwe_has_internal_secret()` rechaza ya
+  cualquier petición cuyo método REST difiera del del transporte.
 
 ## [2.20.0] — 2026-12-21
 

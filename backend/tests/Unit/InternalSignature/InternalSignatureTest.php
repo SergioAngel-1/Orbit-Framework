@@ -384,6 +384,39 @@ final class InternalSignatureTest extends TestCase
         $this->assertFalse(hwe_has_internal_secret($request));
     }
 
+    /**
+     * WordPress aplica `?_method=` y `X-HTTP-Method-Override` al `WP_REST_Request` después de
+     * leer el transporte: una lectura firmada (GET, incluso sin hora) no puede convertirse en un
+     * DELETE o un POST que la ruta ejecute como tal.
+     */
+    public function testRestRejectsAMethodOverrideOfASignedRead(): void
+    {
+        $uri     = '/wp-json/hwe/v1/loyalty/rules/3?_method=DELETE';
+        $request = $this->restRequest('GET', $uri, '', self::sign('GET', $uri, '', null));
+        $request->set_method('DELETE');
+
+        $this->assertFalse(hwe_has_internal_secret($request));
+        $this->assertStringContainsString('X-HTTP-Method-Override', implode("\n", $this->logged));
+    }
+
+    public function testRestRejectsAMethodOverrideHeaderOnATimedPost(): void
+    {
+        $uri     = '/wp-json/hwe/v1/loyalty/rules/3';
+        $request = $this->restRequest('POST', $uri, '{}', self::sign('POST', $uri, '{}', time()));
+        $request->set_method('DELETE'); // X-HTTP-Method-Override: DELETE
+
+        $this->assertFalse(hwe_has_internal_secret($request));
+    }
+
+    public function testRestAcceptsTheSameMethodWrittenInAnotherCase(): void
+    {
+        $uri     = '/wp-json/hwe/v1/access/check';
+        $request = $this->restRequest('POST', $uri, '{}', self::sign('POST', $uri, '{}', time()));
+        $request->set_method('post');
+
+        $this->assertTrue(hwe_has_internal_secret($request));
+    }
+
     public function testRestRejectsAMissingSignature(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';

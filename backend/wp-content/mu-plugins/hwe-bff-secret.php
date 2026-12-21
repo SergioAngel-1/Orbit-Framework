@@ -282,6 +282,7 @@ function hwe_internal_log_rejection( string $reason ): void {
 		'signature'       => 'firma interna inválida: comprueba que HWE_REVALIDATION_SECRET coincide en el frontend y en WordPress, y que WORDPRESS_INTERNAL_API_URL llega a WordPress sin reescribir la ruta.',
 		'untimed-write'   => 'firma sin hora en una petición que no es de lectura: rechazada.',
 		'untimed-fresh'   => 'firma sin hora en una ruta que exige firma con hora: rechazada.',
+		'method-override' => 'petición firmada con un método y reescrita a otro (?_method= o X-HTTP-Method-Override): rechazada.',
 	);
 	if ( isset( $hints[ $reason ] ) ) {
 		hwe_bff_only_log_throttled( 'signature-' . $reason, $hints[ $reason ] );
@@ -398,7 +399,9 @@ function hwe_internal_untimed_read( string $method, string $body ): bool {
  * `hwe-bff-secret.php`; aquí se aplican sobre el `WP_REST_Request` (sus cabeceras y su cuerpo).
  *
  * `$require_fresh`: la ruta entrega secretos y exige la firma CON hora (la «sin hora», que el
- * BFF usa para lecturas cacheables, no vale). Una firma sin hora solo vale para GET/HEAD.
+ * BFF usa para lecturas cacheables, no vale). Una firma sin hora solo vale para GET/HEAD. Si el
+ * método de la petición REST no es el del transporte (`?_method=`, `X-HTTP-Method-Override`),
+ * se rechaza: la firma no cubre el método con el que se ejecutaría la ruta.
  *
  * Durante la transición (hasta la v2.21.0) acepta también la cabecera antigua
  * `X-HWE-Internal-Secret`, con aviso en el log.
@@ -415,6 +418,13 @@ function hwe_has_internal_secret( WP_REST_Request $request, bool $require_fresh 
 		$trust[ $name ] = (string) $request->get_header( str_replace( '-', '_', $name ) );
 	}
 	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? (string) $_SERVER['REQUEST_METHOD'] : $request->get_method();
+	// La firma cubre el método del transporte, pero la ruta se ejecuta con el de la petición REST,
+	// al que WordPress ya aplicó `?_method=` y `X-HTTP-Method-Override`: si difieren, una lectura
+	// firmada se convertiría en otra operación sin que nadie la haya firmado.
+	if ( strtoupper( $method ) !== strtoupper( (string) $request->get_method() ) ) {
+		hwe_internal_log_rejection( 'method-override' );
+		return false;
+	}
 	$reason = '';
 	$mode   = hwe_internal_signature_check(
 		array(
