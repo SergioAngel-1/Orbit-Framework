@@ -917,6 +917,12 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
 - Si tu instancia tiene un workflow de despliegue propio que llama
   `docker compose -f docker-compose.prod.yml`, quita el `-f` (o pásale todas las capas).
 
+## 3.25 v2.19.1 → v2.20.0 (nota de actualización)
+
+- **CI:** se dispara también en `master`, y el modo instancia se deduce de
+  `tools/boundaries.local.json` si no tienes la variable `HWE_INSTANCE`. No hay que hacer nada; si
+  la tenías puesta, sigue mandando (`false` fuerza el modo framework).
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

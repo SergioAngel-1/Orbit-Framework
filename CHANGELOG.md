@@ -6,6 +6,17 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **El CI se dispara en `main` y en `master`**, y el modo instancia ya no depende solo de la
+  variable de repositorio. Un primer job, `mode`, decide: `HWE_INSTANCE` manda si vale `true` o
+  `false`; sin ella, el repo es una instancia si tiene `tools/boundaries.local.json` (la misma
+  regla que los tests, `tests/helpers/instance-mode.ts`). `anti-instance`, `contract` y
+  `mono-language` leen su salida, y `frontend` y `e2e` reciben `HWE_INSTANCE=true|false`. Antes,
+  una instancia con rama `master` no tenía CI y una sin la variable corría la puerta
+  anti-instancia contra su propio código. `tests/unit/ci-instance-mode.test.ts` ejecuta el script
+  del job con cada combinación.
+
 ## [2.19.1] — 2026-12-20
 
 El CD y el job `config` de CI respetan las capas de Compose y la basic auth de una instancia, y

@@ -1,10 +1,11 @@
 name: CI
 
+# `main` es la rama por defecto del framework; una instancia puede usar `master`.
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
-    branches: [main]
+    branches: [main, master]
 
 # Cancela ejecuciones antiguas del mismo ref para ahorrar minutos.
 concurrency:
@@ -19,6 +20,41 @@ permissions:
 
 jobs:
   # --------------------------------------------------------------------------
+  # ¿Framework o instancia? Un job de primer nivel no puede mirar ficheros en su
+  # `if:`, así que este lo decide una vez y los demás leen su salida:
+  #   · la variable de repositorio `HWE_INSTANCE` manda si vale `true` o `false`;
+  #   · sin ella, el repo es una instancia si tiene `tools/boundaries.local.json`
+  #     (sus reglas de frontera: el framework nunca lo tiene). Es la misma regla
+  #     que `frontend/tests/helpers/instance-mode.ts`.
+  # La salida vale siempre `true` o `false`.
+  # --------------------------------------------------------------------------
+  mode:
+    name: Modo (framework o instancia)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      instance: ${{ steps.mode.outputs.instance }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+
+      - name: Decidir el modo
+        id: mode
+        env:
+          HWE_INSTANCE_VAR: ${{ vars.HWE_INSTANCE }}
+        run: |
+          case "$HWE_INSTANCE_VAR" in
+            true) instance=true ;;
+            false) instance=false ;;
+            *)
+              if [ -f tools/boundaries.local.json ]; then instance=true; else instance=false; fi
+              ;;
+          esac
+          echo "Modo instancia: $instance"
+          echo "instance=$instance" >> "$GITHUB_OUTPUT"
+
+  # --------------------------------------------------------------------------
   # Calidad del frontend: tipos + lint + tests + build de producción.
   # --------------------------------------------------------------------------
   frontend:
@@ -26,6 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     # Un job colgado consume hasta 6 h de runner; con esto, como mucho 30 min.
     timeout-minutes: 30
+    needs: mode
     defaults:
       run:
         working-directory: frontend
@@ -34,7 +71,7 @@ jobs:
       # usan los jobs `anti-instance`/`contract` para saltarse: `gitignore.test.ts`
       # describe la política del framework (su carpeta de instancia ignorada, el
       # patrón de plugins comentado) y en una instancia es justo al revés.
-      HWE_INSTANCE: ${{ vars.HWE_INSTANCE }}
+      HWE_INSTANCE: ${{ needs.mode.outputs.instance }}
     steps:
       - uses: actions/checkout@v4
 
@@ -138,8 +175,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # En el repositorio de una instancia su propio código lleva los tokens del patrón:
-    # la puerta solo aplica al framework. Interruptor fail-closed (solo `true`).
-    if: ${{ vars.HWE_INSTANCE != 'true' }}
+    # la puerta solo aplica al framework. Lo decide el job `mode` (variable
+    # `HWE_INSTANCE` o, sin ella, `tools/boundaries.local.json`).
+    needs: mode
+    if: ${{ needs.mode.outputs.instance != 'true' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -157,8 +196,9 @@ jobs:
     timeout-minutes: 30
     # El job superpone `examples/instance-minimal/` al repo: en una instancia PISA su
     # `registry.ts` y sus `mu-plugins/instance/`, así que probaría otra cosa. Solo corre
-    # en el repositorio del framework (interruptor fail-closed, valor exacto `true`).
-    if: ${{ vars.HWE_INSTANCE != 'true' }}
+    # en el repositorio del framework (lo decide el job `mode`).
+    needs: mode
+    if: ${{ needs.mode.outputs.instance != 'true' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -223,8 +263,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # En una instancia este ya es su estado normal (y su `routing.ts` es suyo): el
-    # job solo aplica al framework, con el mismo interruptor fail-closed.
-    if: ${{ vars.HWE_INSTANCE != 'true' }}
+    # job solo aplica al framework, con el mismo interruptor (job `mode`).
+    needs: mode
+    if: ${{ needs.mode.outputs.instance != 'true' }}
     defaults:
       run:
         working-directory: frontend
@@ -300,6 +341,7 @@ jobs:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    needs: mode
     defaults:
       run:
         working-directory: frontend
@@ -328,9 +370,9 @@ jobs:
       # repo fallarían siempre y no puede editar `.github/**`. Con `true` las dos
       # pasadas apuntan solo a `tests/e2e/instance/` (su carpeta reservada, de la
       # que el framework no ejecuta nada: `playwright.config.ts` la ignora). Sin la
-      # variable el framework se comporta igual que siempre. Fail-closed: solo el
-      # literal `true` cambia algo.
-      HWE_INSTANCE: ${{ vars.HWE_INSTANCE }}
+      # variable ni `tools/boundaries.local.json` el framework se comporta igual que
+      # siempre (job `mode`: la salida es `true` o `false`).
+      HWE_INSTANCE: ${{ needs.mode.outputs.instance }}
       # Activa en el stub los tres medios de pago (por defecto solo el pago en
       # línea), la compra de invitado y los módulos que ejercitan los e2e (entre
       # ellos `loyalty`, con «Puntos» y «Referidos» encendidos), para que los
