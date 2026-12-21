@@ -944,12 +944,14 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
   3. **Scripts propios** que llamen a WordPress con `X-HWE-Internal-Secret` (o a
      `/api/revalidate` con `X-HWE-Signature`) siguen funcionando hasta la v2.21.0, con un aviso
      en el log; pásalos a la firma (en Node, `signInternalRequest()` de
-     `frontend/src/lib/security/internal-secret.ts` hace la cuenta; en otro lenguaje, la receta
-     está en la cabecera de `hwe-bff-secret.php`). Los `backend/scripts/verify-*.sh` y
-     `warm-cache.sh` del núcleo usan todavía la cabecera antigua y se migran antes de la
-     v2.21.0.
+     `frontend/src/lib/security/internal-secret.ts` hace la cuenta; en shell,
+     `backend/scripts/lib/internal-sign.sh`, que ya usan `warm-cache.sh` y los `verify-*.sh` del
+     núcleo desde la v2.20.1; en otro lenguaje, la receta está en la cabecera de
+     `hwe-bff-secret.php`).
   4. **Cuando todo firme**, apaga la cabecera antigua: `HWE_INTERNAL_LEGACY_SECRET=false` en el
-     entorno del frontend y `define( 'HWE_INTERNAL_LEGACY_SECRET', false );` en `wp-config.php`.
+     `.env` (desde la v2.20.1 Compose la pasa al frontend y la define en WordPress; sin Compose,
+     en el entorno del frontend y `define( 'HWE_INTERNAL_LEGACY_SECRET', false );` en
+     `wp-config.php`). Solo `false`, `0`, `off` o `no` la apagan, a los dos lados.
      La v2.21.0 (como tarde, el 2027-03-31) la retira.
   **Orden del despliegue:** WordPress antes que el frontend, o los dos a la vez (un
   `docker compose up -d` de la release los recrea juntos). Un WordPress nuevo acepta al BFF viejo
@@ -966,6 +968,26 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
   publica en `segment` (por defecto `catalogo`). Importa el lector de forma perezosa: el registro
   lo carga también el proxy. Si el proveedor falla, el sitemap sale sin sus entradas y el log
   dice `instance.sitemap.provider_failed`. Sin el campo, nada cambia.
+
+## 3.26 v2.20.0 → v2.20.1 (nota de actualización)
+
+- **Escrituras firmadas: una sola vez.** WordPress registra la firma de cada escritura firmada
+  con hora (todo lo que no es GET/HEAD ni una consulta GraphQL de solo lectura) durante su
+  ventana y rechaza una repetida (404, «escritura firmada repetida» en el log). El BFF, WordPress
+  y `backend/scripts/lib/internal-sign.sh` añaden a cada firma con hora un nonce aleatorio
+  (`X-HWE-Nonce`, una línea `x-hwe-nonce:<valor>` al final del canónico), así que un reintento
+  firma distinto. Un **script propio** que firme escrituras a mano sigue valiendo sin nonce, pero
+  dos escrituras idénticas en el mismo segundo darían la misma firma y la segunda se rechazaría:
+  añade el nonce (16–64 caracteres hex) como hace `signInternalRequest()`. Despliega WordPress y
+  el frontend juntos (un frontend nuevo contra un WordPress viejo firmaría con una línea que éste
+  no conoce). Con Redis como caché de objetos el registro es atómico; sin ella, va en transients.
+- **Lecturas con la identidad de un cliente, siempre con hora.** Una firma sin hora con
+  `X-HWE-Access-User` o `Authorization: Bearer` se rechaza; los clientes del núcleo ya no la envían.
+- **Método reescrito.** Una ruta REST firmada con un método y reescrita a otro (`?_method=`,
+  `X-HTTP-Method-Override`) se rechaza.
+- **CDN delante de Caddy.** `TRUSTED_PROXY_COUNT` llega ya al frontend en producción. Si tienes
+  un CDN en modo proxy, ponla a `2` y declara sus rangos en `trusted_proxies` de Caddy
+  (`docs/DEPLOYMENT.md`, «IP real detrás de un CDN»); sin CDN no hay nada que hacer.
 
 ## 4. Reglas para el framework (para que esto siga funcionando)
 

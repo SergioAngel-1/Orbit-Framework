@@ -25,7 +25,8 @@
  *   login-path  Apache sirve el formulario en `/wp-login.php/x` con el slug activo
  *             (PATH_INFO), como antes del arreglo de `hwe-login-slug`
  *
- * Otras variables: STACK_SECRET (secreto interno), STACK_WC_SECRET (webhooks de Woo),
+ * Otras variables: STACK_SECRET (secreto interno; la pila comprueba la firma con
+ * `hwe-bff-secret.php`), STACK_WC_SECRET (webhooks de Woo),
  * STACK_BROKEN=1 (WordPress rechaza TODO, incluso con el secreto: una pila rota),
  * STACK_LOGIN_SLUG (el login se sirve en /<slug> y /wp-login.php da 404, como `hwe-login-slug`).
  */
@@ -56,7 +57,20 @@ function reply(mixed $data, int $status = 200, array $headers = []): never
     exit;
 }
 
-$hasSecret = !$broken && $secret !== '' && hash_equals($secret, (string) $header('X-HWE-Internal-Secret'));
+// La comprobación de verdad (`mu-plugins/hwe-bff-secret.php`), sin WordPress: la pila acepta la
+// firma interna y, como en la transición, la cabecera antigua.
+define('ABSPATH', __DIR__ . '/');
+if (!function_exists('wp_unslash')) {
+    function wp_unslash(mixed $value): mixed
+    {
+        return $value;
+    }
+}
+if ($secret !== '') {
+    define('HWE_REVALIDATION_SECRET', $secret);
+}
+require __DIR__ . '/../../wp-content/mu-plugins/hwe-bff-secret.php';
+$hasSecret = !$broken && $secret !== '' && hwe_bff_only_has_valid_secret($body);
 /** WordPress con `hwe-bff-only`: 404 sin el secreto (salvo la fuga pedida). */
 $bffOnly = static function (string $leakName, mixed $okBody) use ($hasSecret, $leak, $broken): never {
     if ($broken) {

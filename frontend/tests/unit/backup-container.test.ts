@@ -95,6 +95,11 @@ describe("docker-compose.prod.yml: servicio backup", () => {
       expect(envProd).toMatch(new RegExp(`^${name}=`, "m"));
     }
   });
+
+  it("pasa el directorio de trabajo del cifrado (vacío: /tmp del contenedor, nunca ./backups)", () => {
+    expect(block).toContain('BACKUP_WORK_DIR: "${BACKUP_WORK_DIR:-}"');
+    expect(read(".env.prod.example")).toMatch(/^# BACKUP_WORK_DIR=$/m);
+  });
 });
 
 describe("docker-compose.backup-offsite.yml: la salida a Internet es opt-in y solo del backup", () => {

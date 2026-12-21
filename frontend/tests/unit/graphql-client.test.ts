@@ -274,3 +274,40 @@ describe("operationName", () => {
     expect(operationName("{ a }")).toBe("anonymous");
   });
 });
+
+describe("fetchGraphQL — firma con o sin hora", () => {
+  const saved = process.env.HWE_REVALIDATION_SECRET;
+  beforeEach(() => {
+    process.env.HWE_REVALIDATION_SECRET = "secreto-de-prueba";
+    mockFetchOnce({ jsonBody: { data: { __typename: "RootQuery" } } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    if (saved === undefined) delete process.env.HWE_REVALIDATION_SECRET;
+    else process.env.HWE_REVALIDATION_SECRET = saved;
+  });
+
+  function sentHeaders(): Record<string, string> {
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    return (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<
+      string,
+      string
+    >;
+  }
+
+  it("una lectura pública cacheable va sin hora (la caché de Next acierta)", async () => {
+    await fetchGraphQL(QUERY, { revalidate: 300, tags: ["products"] });
+
+    expect(sentHeaders()).not.toHaveProperty("X-HWE-Timestamp");
+  });
+
+  it("con el JWT de un cliente va con hora aunque sea cacheable", async () => {
+    await fetchGraphQL(QUERY, {
+      revalidate: 300,
+      tags: ["products"],
+      authToken: "jwt",
+    });
+
+    expect(sentHeaders()).toHaveProperty("X-HWE-Timestamp");
+  });
+});

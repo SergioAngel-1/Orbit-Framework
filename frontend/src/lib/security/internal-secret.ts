@@ -11,7 +11,9 @@
 //  siempre. Ahora viaja una firma HMAC-SHA256 con ese secreto como clave sobre el
 //  método, la ruta, una marca de tiempo, el SHA-256 del cuerpo y las cabeceras en las
 //  que WordPress solo confía si llama el BFF (usuario de acceso y ámbito). Una petición
-//  capturada no sirve fuera de ±5 minutos ni con otro cuerpo, otra ruta u otro ámbito.
+//  capturada no sirve fuera de ±5 minutos ni con otro cuerpo, otra ruta u otro ámbito;
+//  y, si es una escritura, WordPress la acepta una sola vez (cada firma con hora lleva
+//  un nonce aleatorio, `X-HWE-Nonce`, para que un reintento firme distinto).
 //  Formato y transición: `backend/wp-content/mu-plugins/hwe-bff-secret.php` (es el
 //  mismo, byte a byte) y docs/UPGRADE.md §3.25.
 //
@@ -20,6 +22,10 @@
 //  una marca por petición la anularía (cada render sería un fallo de caché y una
 //  entrada nueva en disco). WordPress solo la acepta para lecturas (GET/HEAD, o una
 //  consulta GraphQL sin mutaciones) y las rutas que entregan secretos la rechazan.
+//  Nunca para una petición que lleve la identidad de un cliente (`X-HWE-Access-User`
+//  o un `Authorization: Bearer`): capturada, se podría repetir para siempre y leer
+//  sus datos. `signInternalRequest()` la firma con hora aunque se pida sin ella, y
+//  WordPress rechaza la combinación.
 //
 //  Sin `server-only` a propósito: lo usa también el proxy, que no puede importar
 //  módulos de servidor. Es seguro: la variable no lleva `NEXT_PUBLIC_`, así que en un
@@ -27,11 +33,16 @@
 //  importarse desde un componente de cliente (lo vigila la guarda).
 // ============================================================================
 
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const INTERNAL_SIGNATURE_HEADER = "X-HWE-Internal-Signature";
 export const INTERNAL_TIMESTAMP_HEADER = "X-HWE-Timestamp";
 export const INTERNAL_CONTENT_HEADER = "X-HWE-Content-SHA256";
+/**
+ * Valor aleatorio que hace única cada firma con hora (desde la v2.20.1). WordPress acepta
+ * cada escritura firmada una sola vez: un reintento legítimo lleva otro nonce.
+ */
+export const INTERNAL_NONCE_HEADER = "X-HWE-Nonce";
 /** Cabecera ANTIGUA con el secreto en claro (transición hasta la v2.21.0). */
 export const INTERNAL_SECRET_HEADER = "X-HWE-Internal-Secret";
 
@@ -52,6 +63,7 @@ export const INTERNAL_AUTH_HEADERS = [
   INTERNAL_SIGNATURE_HEADER,
   INTERNAL_TIMESTAMP_HEADER,
   INTERNAL_CONTENT_HEADER,
+  INTERNAL_NONCE_HEADER,
   INTERNAL_SECRET_HEADER,
 ].map((name) => name.toLowerCase());
 
@@ -89,6 +101,16 @@ function headerValue(headers: HeaderBag, name: string): string {
   return found ? String(found[1] ?? "") : "";
 }
 
+/**
+ * ¿Lleva la petición la identidad de un cliente? (`X-HWE-Access-User`, o un
+ * `Authorization: Bearer` con su JWT; las claves de Woo van en `Basic` y no cuentan).
+ * Entonces nunca se firma sin hora: una firma sin hora no caduca.
+ */
+export function carriesUserIdentity(headers: HeaderBag): boolean {
+  if (headerValue(headers, "x-hwe-access-user").trim() !== "") return true;
+  return /^bearer\s+\S/i.test(headerValue(headers, "authorization").trim());
+}
+
 /** Ruta y consulta tal como se piden (lo que WordPress ve en `REQUEST_URI`). */
 function requestPath(url: string | URL): string {
   const parsed = typeof url === "string" ? new URL(url) : url;
@@ -101,6 +123,8 @@ export function canonicalInternalRequest(parts: {
   timestamp: string | null;
   contentSha: string;
   headers?: HeaderBag;
+  /** Solo si viaja `X-HWE-Nonce`: entonces es una línea más del canónico. */
+  nonce?: string | null;
 }): string {
   return [
     SCHEME,
@@ -111,6 +135,7 @@ export function canonicalInternalRequest(parts: {
     ...SIGNED_TRUST_HEADERS.map(
       (name) => `${name}:${headerValue(parts.headers, name).trim()}`,
     ),
+    ...(parts.nonce ? [`x-hwe-nonce:${parts.nonce}`] : []),
   ].join("\n");
 }
 
@@ -123,7 +148,8 @@ function hmac(key: string, canonical: string): string {
  * configurado (WordPress la rechazará: el guard de arranque ya exige el secreto en
  * producción). `headers` son las cabeceras FINALES de la petición: de ellas se firman
  * las de confianza (ámbito, usuario de acceso). `timed: false` solo para lecturas que
- * Next guarda en caché (ver la cabecera del archivo).
+ * Next guarda en caché (ver la cabecera del archivo); se ignora si la petición lleva la
+ * identidad de un cliente (`carriesUserIdentity`).
  */
 export function signInternalRequest(request: {
   method?: string;
@@ -132,14 +158,20 @@ export function signInternalRequest(request: {
   headers?: HeaderBag;
   timed?: boolean;
   now?: number;
+  /** Solo para pruebas (vector fijo); por defecto, 16 bytes aleatorios. */
+  nonce?: string;
 }): Record<string, string> {
   const key = secretKey();
   if (!key) return {};
   const contentSha = sha256Hex(request.body);
-  const timestamp =
-    request.timed === false
-      ? null
-      : String(Math.floor((request.now ?? Date.now()) / 1000));
+  // Con la identidad de un cliente, siempre con hora (ver la cabecera del archivo).
+  const untimed = request.timed === false && !carriesUserIdentity(request.headers);
+  const timestamp = untimed
+    ? null
+    : String(Math.floor((request.now ?? Date.now()) / 1000));
+  // Cada firma con hora es única: WordPress acepta cada escritura una sola vez.
+  const nonce =
+    timestamp === null ? null : (request.nonce ?? randomBytes(16).toString("hex"));
   const signature = hmac(
     key,
     canonicalInternalRequest({
@@ -148,11 +180,13 @@ export function signInternalRequest(request: {
       timestamp,
       contentSha,
       headers: request.headers,
+      nonce,
     }),
   );
   return {
     ...(timestamp !== null ? { [INTERNAL_TIMESTAMP_HEADER]: timestamp } : {}),
     [INTERNAL_CONTENT_HEADER]: contentSha,
+    ...(nonce !== null ? { [INTERNAL_NONCE_HEADER]: nonce } : {}),
     [INTERNAL_SIGNATURE_HEADER]: `v1=${signature}`,
   };
 }
@@ -239,10 +273,12 @@ export function verifyInternalSignature(
   const contentSha =
     request.headers.get(INTERNAL_CONTENT_HEADER)?.trim().toLowerCase() ?? "";
   const rawTimestamp = request.headers.get(INTERNAL_TIMESTAMP_HEADER)?.trim() ?? "";
+  const nonce = request.headers.get(INTERNAL_NONCE_HEADER)?.trim() ?? "";
   if (
     !key ||
     !/^v1=[0-9a-f]{64}$/.test(signature) ||
-    !/^[0-9a-f]{64}$/.test(contentSha)
+    !/^[0-9a-f]{64}$/.test(contentSha) ||
+    (nonce !== "" && !/^[0-9a-f]{16,64}$/.test(nonce))
   ) {
     return null;
   }
@@ -261,6 +297,7 @@ export function verifyInternalSignature(
       timestamp: timed ? rawTimestamp : null,
       contentSha,
       headers: request.headers,
+      nonce,
     }),
   )}`;
   if (!safeEqual(expected, signature)) return null;

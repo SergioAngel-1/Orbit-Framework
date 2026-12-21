@@ -70,7 +70,10 @@ function signableBody(
   );
 }
 
-/** ¿Next guardará esta respuesta en su caché de datos? (entonces se firma sin hora) */
+/**
+ * ¿Next guardará esta respuesta en su caché de datos? (entonces se firma sin hora, salvo
+ * que lleve la identidad de un cliente: `signInternalRequest` la firma con hora igual).
+ */
 function cacheableRead(method: string, init: WpFetchInit): boolean {
   if (method !== "GET" && method !== "HEAD") return false;
   if (init.cache === "no-store") return false;

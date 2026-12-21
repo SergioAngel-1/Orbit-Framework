@@ -58,9 +58,32 @@ El contenedor `backup` lo hace en cada corrida si se configura (`.env.prod`):
 - **Cifrado con `age`** (`BACKUP_AGE_RECIPIENTS`): cada artefacto sale como `<nombre>.age` y
   no queda ninguno en claro; si el cifrado falla, la corrida falla y no deja nada de ella.
   Solo viajan las claves **públicas**: la privada no está en el servidor, así que quien entre
-  en él no puede leer las copias.
+  en él no puede leer las copias. Desde la v2.20.1 la copia en claro no toca `./backups`: se
+  genera en un directorio de trabajo `0700` (`BACKUP_WORK_DIR`; vacío, el `/tmp` del
+  contenedor) que se borra al acabar, y a `./backups` solo llega el `.age`. Cada corrida
+  retira primero los restos de una anterior que murió a medias (directorios de trabajo,
+  `*.age.part`, el volcado intermedio `db-*.sql` y un artefacto en claro cuyo `.age` ya existe).
+- **Las copias en claro de antes de activar el cifrado se quedan** en `./backups` (y en el
+  remoto) hasta que la retención las alcance: el script no borra copias completas que no ha
+  hecho él. Para quitarlas ya, una vez comprobado que hay copias `.age` restaurables (§2):
+
+  ```bash
+  ls backups/ | grep -E '^(db-.*\.sql\.gz|uploads-.*\.tar\.gz|config-.*\.json)$'   # revisa la lista
+  find backups -maxdepth 1 -type f \( -name 'db-*.sql.gz' -o -name 'uploads-*.tar.gz' \
+       -o -name 'config-*.json' \) -print -delete
+  rclone delete "$BACKUP_RCLONE_REMOTE" --max-depth 1 --include 'db-*.sql.gz' \
+       --include 'uploads-*.tar.gz' --include 'config-*.json'   # si también se subieron
+  ```
+
+  Ojo con los dos patrones: `config-*.json` no casa con `hwe-backup-config.json` (la
+  configuración del panel) ni los `-name` con un `.age`.
 - **Subida con `rclone`** (`BACKUP_RCLONE_REMOTE`, con la capa
-  `docker-compose.backup-offsite.yml`): cada artefacto se sube al acabar. Si la subida falla,
+  `docker-compose.backup-offsite.yml`): cada artefacto se sube al acabar.
+  `BACKUP_RCLONE_REMOTE` es `nombre:bucket/carpeta`, con `nombre` definido en `rclone.conf`
+  (paso 3): las credenciales viven solo en ese fichero. Un remoto en línea
+  (`:s3,secret_access_key=…:bucket`) o con parámetros (`nombre,clave=…:bucket`) las pondría en
+  el entorno del contenedor (`docker inspect`), en `ps` y en el log: la corrida lo rechaza (falla
+  sin subir nada y conserva la copia local) y en el log aparece solo el nombre. Si la subida falla,
   la corrida falla (el panel y el correo de aviso lo dicen), la copia local se conserva y no se
   borra ninguna anterior. En el remoto se borran solo artefactos de copia más viejos que
   `BACKUP_REMOTE_RETAIN_DAYS` (90 en el ejemplo; `0` = nunca).

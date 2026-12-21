@@ -142,8 +142,10 @@ SH);
         $this->assertSame(0, $result['code'], $result['stdout']);
         $this->assertStringContainsString('TODO OK', $result['stdout']);
         $this->assertStringContainsString('IP no autorizada (desde el host): 404', $result['stdout']);
-        // El BFF se simula con el secreto interno, leído de la propia WordPress.
-        $this->assertStringContainsString('X-HWE-Internal-Secret: secreto-de-prueba', $this->calls());
+        // El BFF se simula con la firma interna (el secreto, leído de la propia WordPress, no
+        // viaja en ninguna cabecera).
+        $this->assertMatchesRegularExpression('/X-HWE-Internal-Signature: v1=[0-9a-f]{64}/', $this->calls());
+        $this->assertStringNotContainsString('secreto-de-prueba', $this->calls());
         $this->assertStringContainsString('X-Forwarded-For: 198.51.100.7', $this->calls());
     }
 

@@ -161,6 +161,77 @@ SH);
         $this->assertStringContainsString('cifr', $status['summary']);
     }
 
+    public function testWithEncryptionThePlaintextIsWrittenOutsideTheBackupDirInAPrivateWorkDir(): void
+    {
+        // mariadb-dump de pega que, a mitad del volcado, deja constancia de dónde escribe
+        // (el padre de su stdout) y de los permisos de ese directorio.
+        $this->fakeBinary('mariadb-dump', <<<'SH'
+out="$(readlink /proc/$$/fd/1)"
+dir="$(dirname "$out")"
+echo "DUMP_DIR=$dir MODE=$(stat -c %a "$dir")" >> "$CALLS_LOG"
+echo "-- MariaDB dump"
+SH);
+
+        $result = $this->runCron(['BACKUP_AGE_RECIPIENTS' => 'age1clave', 'BACKUP_WORK_DIR' => $this->dir . '/trabajo']);
+
+        $this->assertSame(0, $result['code'], $this->combined($result));
+        $this->assertMatchesRegularExpression(
+            '#DUMP_DIR=' . preg_quote($this->dir, '#') . '/trabajo/hwe-backup-work\.\w+ MODE=700#',
+            $this->calls(),
+            'El volcado en claro se escribe en un directorio 0700 fuera de BACKUP_DIR.'
+        );
+        foreach ($this->artifacts() as $file) {
+            $this->assertStringEndsWith('.age', $file);
+        }
+        $this->assertSame([], glob($this->dir . '/trabajo/hwe-backup-work.*') ?: [], 'El directorio de trabajo se borra al acabar.');
+    }
+
+    public function testAFailedEncryptionAlsoRemovesTheWorkDir(): void
+    {
+        $result = $this->runCron([
+            'BACKUP_AGE_RECIPIENTS' => 'age1clave',
+            'BACKUP_WORK_DIR' => $this->dir . '/trabajo',
+            'FAKE_AGE_FAIL' => '1',
+        ]);
+
+        $this->assertNotSame(0, $result['code']);
+        $this->assertSame([], $this->artifacts());
+        $this->assertSame([], glob($this->dir . '/trabajo/hwe-backup-work.*') ?: []);
+    }
+
+    public function testWithoutAWritableWorkDirTheEncryptedRunFailsWithoutPlaintext(): void
+    {
+        $this->write('no-es-dir', 'fichero');
+
+        $result = $this->runCron(['BACKUP_AGE_RECIPIENTS' => 'age1clave', 'BACKUP_WORK_DIR' => $this->dir . '/no-es-dir']);
+
+        $this->assertNotSame(0, $result['code']);
+        $this->assertSame([], $this->artifacts(), 'Ni en claro en BACKUP_DIR como plan B.');
+        $this->assertStringContainsString('directorio de trabajo', $this->backupStatus()['summary']);
+    }
+
+    public function testOrphansOfAnInterruptedRunAreRemovedButOldPlaintextCopiesStay(): void
+    {
+        $this->write('trabajo/hwe-backup-work.abc123/db-20261220-030000.sql.gz', 'volcado en claro');
+        $this->write('out/db-20261220-030000.sql', 'volcado intermedio');
+        $this->write('out/db-20261220-030000.sql.gz.age.part', 'medio cifrado');
+        $this->write('out/config-20261219-030000.json', '{"en claro":1}');
+        $this->write('out/config-20261219-030000.json.age', 'cifrado');
+        $this->write('out/db-20261101-030000.sql.gz', 'copia anterior al cifrado');
+
+        $result = $this->runCron(['BACKUP_AGE_RECIPIENTS' => 'age1clave', 'BACKUP_WORK_DIR' => $this->dir . '/trabajo']);
+
+        $this->assertSame(0, $result['code'], $this->combined($result));
+        $this->assertSame([], glob($this->dir . '/trabajo/hwe-backup-work.*') ?: []);
+        $files = $this->artifacts();
+        $this->assertNotContains('db-20261220-030000.sql', $files);
+        $this->assertNotContains('db-20261220-030000.sql.gz.age.part', $files);
+        $this->assertNotContains('config-20261219-030000.json', $files, 'En claro con su .age al lado: resto de un corte.');
+        $this->assertContains('config-20261219-030000.json.age', $files);
+        $this->assertContains('db-20261101-030000.sql.gz', $files, 'Las copias en claro de antes del cifrado las retira la retención.');
+        $this->assertStringContainsString('corrida interrumpida retirado', $result['stdout']);
+    }
+
     public function testWithoutRecipientsTheRunSaysTheCopyIsInPlaintext(): void
     {
         $result = $this->runCron();
@@ -205,6 +276,53 @@ SH);
         $status = $this->backupStatus();
         $this->assertSame('ok', $status['offsite']);
         $this->assertSame([], $status['warnings']);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function inlineRemotes(): iterable
+    {
+        yield 'en línea' => [':s3,access_key_id=AKIAEJEMPLO,secret_access_key=SECRETOEJEMPLO:bucket/copias', '(remoto en línea)'];
+        yield 'con parámetros' => ['offsite,secret_access_key=SECRETOEJEMPLO:bucket/copias', 'offsite'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('inlineRemotes')]
+    public function testAnInlineRemoteIsRefusedAndItsParametersNeverReachTheLog(string $remote, string $shown): void
+    {
+        $result = $this->runCron(['BACKUP_AGE_RECIPIENTS' => 'age1clave', 'BACKUP_RCLONE_REMOTE' => $remote]);
+
+        $this->assertNotSame(0, $result['code']);
+        $out = $this->combined($result) . json_encode($this->backupStatus());
+        $this->assertStringNotContainsString('SECRETOEJEMPLO', $out);
+        $this->assertStringNotContainsString('AKIAEJEMPLO', $out);
+        $this->assertStringContainsString($shown, $out);
+        $this->assertStringContainsString('rclone.conf', $this->backupStatus()['summary']);
+        $this->assertSame('failed', $this->backupStatus()['offsite']);
+        $this->assertStringNotContainsString('rclone copyto', $this->calls(), 'No se sube nada.');
+        $this->assertNotSame([], $this->artifacts(), 'La copia local se conserva.');
+    }
+
+    public function testTheEntrypointNeverPrintsTheParametersOfAnInlineRemote(): void
+    {
+        $this->fakeBinary('jq', 'exit 0');
+        $this->fakeBinary('crond', 'exit 0');
+
+        $result = $this->sh($this->script('backup-entrypoint.sh'), [], [
+            'BACKUP_DIR' => $this->dir . '/out',
+            'BACKUP_AGE_RECIPIENTS' => 'age1una',
+            'BACKUP_RCLONE_REMOTE' => ':s3,secret_access_key=SECRETOEJEMPLO:bucket',
+        ]);
+
+        $out = $this->combined($result);
+        $this->assertStringNotContainsString('SECRETOEJEMPLO', $out);
+        $this->assertStringContainsString('rclone.conf', $out);
+    }
+
+    public function testANamedRemoteWithACommaInItsPathIsStillANamedRemote(): void
+    {
+        $result = $this->runCron(['BACKUP_AGE_RECIPIENTS' => 'age1clave', 'BACKUP_RCLONE_REMOTE' => 'offsite:bucket/a,b']);
+
+        $this->assertSame(0, $result['code'], $this->combined($result));
+        $this->assertSame('ok', $this->backupStatus()['offsite']);
     }
 
     public function testAFailedUploadFailsTheRunButKeepsTheLocalCopyAndPrunesNothing(): void

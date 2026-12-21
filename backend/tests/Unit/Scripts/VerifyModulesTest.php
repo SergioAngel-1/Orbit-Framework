@@ -18,6 +18,7 @@ final class VerifyModulesTest extends ShellScriptTestCase
         $this->write('repo/backend/scripts/verify-modules.sh', (string) file_get_contents($this->script('verify-modules.sh')));
         $this->write('repo/backend/scripts/lib/load-env.sh', (string) file_get_contents($this->script('lib/load-env.sh')));
         $this->write('repo/backend/scripts/lib/compose-containers.sh', (string) file_get_contents($this->script('lib/compose-containers.sh')));
+        $this->write('repo/backend/scripts/lib/internal-sign.sh', (string) file_get_contents($this->script('lib/internal-sign.sh')));
         $this->write('repo/backend/wp-content/mu-plugins/hwe-control-center/Modules.php', <<<PHP
         <?php
             public const CORE_IDS = [
@@ -54,6 +55,7 @@ final class VerifyModulesTest extends ShellScriptTestCase
         $this->write('repo-memberships/backend/scripts/verify-modules.sh', (string) file_get_contents($this->script('verify-modules.sh')));
         $this->write('repo-memberships/backend/scripts/lib/load-env.sh', (string) file_get_contents($this->script('lib/load-env.sh')));
         $this->write('repo-memberships/backend/scripts/lib/compose-containers.sh', (string) file_get_contents($this->script('lib/compose-containers.sh')));
+        $this->write('repo-memberships/backend/scripts/lib/internal-sign.sh', (string) file_get_contents($this->script('lib/internal-sign.sh')));
         $this->write('repo-memberships/backend/wp-content/mu-plugins/hwe-control-center/Modules.php', <<<PHP
         <?php
             public const CORE_IDS = [
@@ -130,8 +132,8 @@ case "$*" in
   *"exec hwe_wordpress curl"*)
     if printf '%s' "$*" | grep -q -- "-o /dev/null"; then
       case "$*" in
-        *"X-HWE-Internal-Secret"*"/memberships/product"*) active && echo "400" || echo "404" ;;
-        *"X-HWE-Internal-Secret"*"/memberships/"*) active && echo "200" || echo "404" ;;
+        *"/memberships/product"*"X-HWE-Internal-Signature: v1="*) active && echo "400" || echo "404" ;;
+        *"/memberships/"*"X-HWE-Internal-Signature: v1="*) active && echo "200" || echo "404" ;;
         *) echo "404" ;;
       esac
     else

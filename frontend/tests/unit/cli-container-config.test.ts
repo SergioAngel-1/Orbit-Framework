@@ -57,6 +57,17 @@ describe.each(COMPOSES)(
       expect(anchor).toContain("WP_REDIS_HOST");
     });
 
+    it("lleva el interruptor de la transición de la firma interna a WordPress y al frontend", () => {
+      // Sin esto, `HWE_INTERNAL_LEGACY_SECRET=false` en `.env` no apagaba nada con la pila de
+      // serie (docs/UPGRADE.md §3.25): ni el frontend la recibía ni WordPress la definía.
+      expect(wordpressConfigAnchor(compose)).toMatch(
+        /define\(\s*'HWE_INTERNAL_LEGACY_SECRET',\s*'\$\{HWE_INTERNAL_LEGACY_SECRET:-true\}'\s*\);/,
+      );
+      expect(service(compose, "frontend")).toMatch(
+        /^\s+HWE_INTERNAL_LEGACY_SECRET:\s+"\$\{HWE_INTERNAL_LEGACY_SECRET:-true\}"$/m,
+      );
+    });
+
     it("define la URL interna del frontend para llamadas servidor a servidor", () => {
       // `HEADLESS_FRONTEND_URL` es la URL pública (navegador, CORS, correos). Desde dentro
       // de un contenedor `localhost` es el propio contenedor, así que la revalidación ISR y la
@@ -93,3 +104,18 @@ describe.each(COMPOSES)(
     });
   },
 );
+
+describe("docker-compose.prod.yml: proxies de confianza", () => {
+  const compose = read("docker-compose.prod.yml");
+
+  it("pasa TRUSTED_PROXY_COUNT al frontend y a WordPress con el mismo valor", () => {
+    // Antes solo llegaba a WordPress: con un CDN en modo proxy (2 saltos) el rate-limit del
+    // BFF seguía contando 1 y veía la IP del borde del CDN.
+    expect(service(compose, "frontend")).toMatch(
+      /^\s+TRUSTED_PROXY_COUNT:\s+"\$\{TRUSTED_PROXY_COUNT:-1\}"$/m,
+    );
+    expect(wordpressConfigAnchor(compose)).toMatch(
+      /define\(\s*'HWE_TRUSTED_PROXY_COUNT',\s*\$\{TRUSTED_PROXY_COUNT:-1\}\s*\);/,
+    );
+  });
+});

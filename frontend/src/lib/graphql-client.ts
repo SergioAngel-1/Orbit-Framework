@@ -1,6 +1,7 @@
 import "server-only";
 import { logger } from "@/lib/observability/logger";
 import {
+  carriesUserIdentity,
   isReadOnlyGraphqlDocument,
   signInternalRequest,
 } from "@/lib/security/internal-secret";
@@ -292,9 +293,11 @@ export async function fetchGraphQL<TData>(
   const endpoint = wpGraphqlUrl();
   const body = JSON.stringify({ query, variables });
   // Las lecturas que Next guarda en su caché de datos se firman sin hora: las cabeceras
-  // son parte de la clave de esa caché (ver `lib/security/internal-secret.ts`).
+  // son parte de la clave de esa caché (ver `lib/security/internal-secret.ts`). Nunca con
+  // la identidad de un cliente (JWT o usuario de acceso): ésas van siempre con hora.
   const cacheable =
     !scopedUser &&
+    !carriesUserIdentity(headers) &&
     isReadOnlyGraphqlDocument(query) &&
     ((typeof revalidate === "number" && revalidate > 0) ||
       (Array.isArray(tags) && tags.length > 0));

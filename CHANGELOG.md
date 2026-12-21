@@ -6,6 +6,75 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.20.1] — 2026-12-21
+
+Correcciones de la revisión de la v2.20.0: la firma interna no se puede reescribir de método ni
+repetir en una escritura, nunca va sin hora con la identidad de un cliente, y los scripts del
+núcleo ya firman; las copias cifradas no pasan en claro por `./backups`, el remoto de rclone no
+admite credenciales en línea, y `HWE_INTERNAL_LEGACY_SECRET` y `TRUSTED_PROXY_COUNT` llegan a
+los dos lados con la pila de serie. Contrato sin cambios (**2.10.0**). Nota de actualización en
+`docs/UPGRADE.md` §3.26.
+
+### Seguridad
+
+- **El interruptor de la transición de la firma interna llega a los dos lados.** Con la pila de
+  serie, `HWE_INTERNAL_LEGACY_SECRET=false` no apagaba nada: el frontend no recibía la variable y
+  WordPress no definía la constante. Ahora `docker-compose.yml` y `docker-compose.prod.yml` la
+  pasan al servicio `frontend` y la definen en los bloques de `wp-config` desde
+  `${HWE_INTERNAL_LEGACY_SECRET:-true}`, y WordPress lee el texto igual que el BFF (solo
+  `false`/`0`/`off`/`no` la apagan). Comentada en `.env.example` y `.env.prod.example`.
+- **Los scripts de shell del núcleo firman.** `warm-cache.sh`, `verify-security.sh`,
+  `verify-modules.sh` y `verify-integration.sh` ya no envían el secreto en claro: firman con
+  `backend/scripts/lib/internal-sign.sh` (`openssl dgst -sha256 -hmac`, el mismo canónico que
+  Node y PHP; los dos vectores fijos se comprueban en `InternalSignShellTest`). La pila de pega
+  de `verify-security.sh` comprueba la firma con el `hwe-bff-secret.php` real.
+- **Copias cifradas sin paso en claro por `./backups`.** Con `BACKUP_AGE_RECIPIENTS`, el
+  volcado, los uploads y la configuración se generan en un directorio de trabajo `0700` fuera
+  de `$DEST` (`BACKUP_WORK_DIR`; vacío, el `/tmp` del contenedor: el `/dev/shm` de Docker mide
+  64 MB y un tmpfs cuenta contra el límite de memoria del contenedor) y a `./backups` solo
+  llega el `.age`. Al empezar, cada corrida retira los restos de una anterior interrumpida.
+  Las copias en claro anteriores al cifrado siguen hasta que la retención las alcance;
+  `docs/RUNBOOK.md` §1 explica cómo borrarlas a mano.
+- **Una firma no se reescribe a otro método.** La firma cubre el método del transporte, pero
+  WordPress aplica `?_method=` y `X-HTTP-Method-Override` a la petición REST: un GET firmado
+  (incluso sin hora) podía ejecutarse como DELETE. `hwe_has_internal_secret()` rechaza ya
+  cualquier petición cuyo método REST difiera del del transporte.
+- **Sin firma «sin hora» con la identidad de un cliente.** Una lectura cacheable que llevara
+  `X-HWE-Access-User` o el JWT del cliente (`Authorization: Bearer`) salía sin hora y,
+  capturada, valía para siempre. `signInternalRequest()` la firma ya siempre con hora (lo
+  heredan `wpFetch` y `fetchGraphQL`) y WordPress rechaza la combinación; las claves de Woo
+  (`Basic`) no cuentan como identidad y las lecturas del catálogo siguen cacheándose.
+- **Anti-repetición de escrituras firmadas.** Dentro de su ventana de ±5 minutos, una escritura
+  firmada con hora capturada se podía repetir tal cual. WordPress registra ahora la firma de
+  cada escritura con hora (todo lo que no sea GET/HEAD ni una consulta GraphQL de solo lectura)
+  hasta que caduca —`wp_cache_add` atómico con Redis; transient sin caché de objetos— y rechaza
+  la repetida. Para que un reintento legítimo no choque, toda firma con hora lleva un nonce
+  aleatorio (`X-HWE-Nonce`), que entra en el canónico solo si viaja: los vectores sin nonce no
+  cambian y hay uno nuevo con nonce, compartido por PHP, TypeScript y shell. UPGRADE §3.26.
+- **`BACKUP_RCLONE_REMOTE` es el nombre de un remoto de `rclone.conf`.** Un remoto en línea
+  (`:s3,secret_access_key=…:`) o con parámetros (`nombre,clave=…:`) llevaría credenciales al
+  entorno, a `ps` y al log: la corrida lo rechaza (sin subir nada, con la copia local) y el
+  log y el panel muestran solo el nombre. Documentado en RUNBOOK §1 y `.env.prod.example`.
+- **`TRUSTED_PROXY_COUNT` llega también al frontend en producción.** `docker-compose.prod.yml`
+  solo la usaba para la constante de WordPress: con un CDN en modo proxy delante de Caddy, el
+  rate-limit del BFF seguía contando un salto y veía la IP del borde. DEPLOYMENT («IP real
+  detrás de un CDN») y GO-LIVE explican que con un CDN va a `2` junto con sus rangos en
+  `trusted_proxies` de Caddy, y que el núcleo solo lee `X-Forwarded-For`.
+
+### Pruebas
+
+- **Pasada de mutantes de la firma interna (v2.20.0, la que pedía el plan).** Se mutó a mano la
+  implementación y se ejecutaron `InternalSignatureTest` (PHPUnit) y los tests de Vitest de la
+  firma; murieron todos. En PHP: sin ventana de tiempo, sin cuerpo en el canónico, sin cabeceras
+  de confianza, sin la hora en el canónico, sin la restricción de lectura de la firma «sin hora»
+  en la puerta, sin `require_fresh`, la comparación de la firma ignorada y la cabecera antigua
+  sin interruptor. En TypeScript: sin ventana, sin cuerpo, sin cabeceras de confianza, el proxy
+  aceptando la firma sin hora, el handler aceptándola, la cabecera antigua sin interruptor, todo
+  con hora, todo sin hora, el llamador imponiendo sus cabeceras de firma, una mutación GraphQL
+  sin hora y `/api/revalidate` aceptando la firma sin hora (este último sobrevivió en la primera
+  pasada y murió con un test añadido antes de publicar la v2.20.0). En la v2.20.1, cada
+  corrección se comprobó en rojo contra el código anterior antes de pasar a verde.
+
 ## [2.20.0] — 2026-12-21
 
 Las llamadas internas BFF ↔ WordPress van firmadas con HMAC y el secreto ya no viaja (la cabecera

@@ -194,6 +194,31 @@ describe("wpFetch", () => {
     expect(verify()).toBe("timed");
   });
 
+  it.each([
+    ["usuario de acceso", { "X-HWE-Access-User": "7" }],
+    ["JWT del cliente", { authorization: "Bearer abc.def.ghi" }],
+  ])(
+    "una lectura cacheable con la identidad de un cliente va con hora (%s)",
+    async (_label, headers) => {
+      await wpFetch("/wp-json/wc/v3/products", {
+        headers,
+        next: { revalidate: 300, tags: ["products"] },
+      });
+
+      expect(sent()).toHaveProperty("X-HWE-Timestamp");
+      expect(verify()).toBe("timed");
+    },
+  );
+
+  it("las claves de Woo (Basic) no son la identidad de un cliente: la lectura sigue sin hora", async () => {
+    await wpFetch("/wp-json/wc/v3/products", {
+      headers: { Authorization: "Basic Y2s6Y3M=" },
+      next: { revalidate: 300, tags: ["products"] },
+    });
+
+    expect(verify()).toBe("untimed");
+  });
+
   it("reenvía el resto de opciones (método, cuerpo, caché de Next, señal)", async () => {
     const signal = new AbortController().signal;
 

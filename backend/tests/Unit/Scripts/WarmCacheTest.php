@@ -195,6 +195,34 @@ exit 0
 SH);
     }
 
+    /**
+     * La firma interna esperada para el POST de revalidación, recalculada aquí (con la hora
+     * que llevó la petición) con la receta de `hwe-bff-secret.php`.
+     *
+     * @param list<string> $args
+     */
+    private static function expectedSignature(array $args, string $body): string
+    {
+        $ts    = '';
+        $nonce = '';
+        foreach ($args as $arg) {
+            if (preg_match('/^X-HWE-Timestamp: (\d+)$/', $arg, $m)) {
+                $ts = $m[1];
+            }
+            if (preg_match('/^X-HWE-Nonce: ([0-9a-f]{32})$/', $arg, $m)) {
+                $nonce = $m[1];
+            }
+        }
+        self::assertNotSame('', $nonce, 'La revalidación lleva nonce.');
+        self::assertNotSame('', $ts, 'La revalidación va firmada con hora.');
+        self::assertLessThanOrEqual(300, abs(time() - (int) $ts));
+        $canonical = implode("\n", [
+            'HWE-HMAC-SHA256-V1', 'POST', '/api/revalidate', $ts, hash('sha256', $body),
+            'x-hwe-access-user:', 'x-hwe-scope:', 'x-hwe-scope-isolation:', 'x-hwe-nonce:' . $nonce,
+        ]);
+        return 'X-HWE-Internal-Signature: v1=' . hash_hmac('sha256', $canonical, self::SECRET);
+    }
+
     /** @return list<string> */
     private function args(): array
     {
@@ -221,7 +249,8 @@ SH);
         $body = '{"tag":"*"}';
         $args = $this->args();
         $this->assertContains($body, $args);
-        $this->assertContains('x-hwe-signature: sha256=' . hash_hmac('sha256', $body, self::SECRET), $args);
+        $this->assertContains(self::expectedSignature($args, $body), $args);
+        $this->assertContains('X-HWE-Content-SHA256: ' . hash('sha256', $body), $args);
 
         $this->assertStringNotContainsString(self::SECRET, $result['stdout'] . $result['stderr']);
         $this->assertStringNotContainsString(self::SECRET, implode("\n", $args), 'El secreto no viaja a curl.');
@@ -265,7 +294,7 @@ SH);
         ]);
 
         $this->assertContains(
-            'x-hwe-signature: sha256=' . hash_hmac('sha256', '{"tag":"*"}', self::SECRET),
+            self::expectedSignature($this->args(), '{"tag":"*"}'),
             $this->args(),
             'Las comillas del .env se quitan antes de firmar.',
         );

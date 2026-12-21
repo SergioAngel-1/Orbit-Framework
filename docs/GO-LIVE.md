@@ -33,7 +33,10 @@
 - [ ] `ALLOWED_ORIGIN`, `NEXT_PUBLIC_SITE_URL`, `HEADLESS_ALLOWED_ORIGINS` → tu dominio real.
 - [ ] `HWE_REVALIDATION_SECRET` es el mismo en el frontend y en WordPress (secreto interno BFF ↔ WP): sin él, GraphQL y la Store API responden 404.
 - [ ] `WORDPRESS_PUBLIC_URL` (origen público de WordPress, para sus imágenes) está en el build de la imagen del frontend; no existe URL pública de GraphQL.
-- [ ] `TRUSTED_PROXY_COUNT=1` (Caddy delante) y, en WP, `HWE_TRUSTED_PROXY_COUNT=1`.
+- [ ] `TRUSTED_PROXY_COUNT=1` (Caddy delante); Compose la pasa al frontend y a WordPress
+      (`HWE_TRUSTED_PROXY_COUNT`). Con un CDN en modo proxy delante de Caddy, `2` y los rangos del
+      CDN en `trusted_proxies` de Caddy: el núcleo solo lee `X-Forwarded-For`, no la cabecera
+      propia del CDN (`DEPLOYMENT.md`, «IP real detrás de un CDN»).
 - [ ] DNS `A`/`AAAA` del dominio (y `www`) apuntando al servidor.
 
 ## 3. Despliegue

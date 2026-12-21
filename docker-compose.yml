@@ -37,6 +37,9 @@ x-wordpress-config-extra: &wordpress-config-extra |
   define( 'HEADLESS_FRONTEND_INTERNAL_URL', '${HEADLESS_FRONTEND_INTERNAL_URL:-http://frontend:3000}' );
   define( 'HEADLESS_ALLOWED_ORIGINS', '${HEADLESS_ALLOWED_ORIGINS:-http://localhost:${FRONTEND_PORT:-3000}}' );
   define( 'HWE_REVALIDATION_SECRET', '${HWE_REVALIDATION_SECRET:-changeme-hwe-revalidation-secret}' );
+  // Transición de la firma interna (docs/UPGRADE.md §3.25): mientras no valga false/0/off/no,
+  // WordPress acepta todavía la cabecera antigua X-HWE-Internal-Secret. El frontend lee la misma.
+  define( 'HWE_INTERNAL_LEGACY_SECRET', '${HWE_INTERNAL_LEGACY_SECRET:-true}' );
   define( 'HWE_BACKUPS_DIR', '/var/www/hwe-backups' );
   define( 'WP_REDIS_HOST', 'redis' );
   define( 'WP_REDIS_PORT', 6379 );
@@ -416,6 +419,9 @@ services:
       # Secreto compartido con WordPress: firma la revalidación de site-config Y es el secreto
       # interno: con él el BFF firma (X-HWE-Internal-Signature) cada llamada a `hwe-bff-only`.
       HWE_REVALIDATION_SECRET: "${HWE_REVALIDATION_SECRET:-changeme-hwe-revalidation-secret}"
+      # Transición de la firma interna (docs/UPGRADE.md §3.25): `false` deja de aceptar la
+      # cabecera antigua; el mismo valor llega a WordPress (`HWE_INTERNAL_LEGACY_SECRET`).
+      HWE_INTERNAL_LEGACY_SECRET: "${HWE_INTERNAL_LEGACY_SECRET:-true}"
       # Conexión a Redis por la red interna de Docker.
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
       # Permiso de medición opt-out por defecto: `true` honra la base `opt_out_default`
