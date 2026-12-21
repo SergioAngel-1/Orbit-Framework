@@ -6,6 +6,15 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.20.2] — 2026-12-21
+
+Los proveedores dinámicos del sitemap (contrato 2.10.0) rompían `next build` en cuanto leían
+WordPress: el registro de la instancia va al bundle del cliente y Turbopack sigue los `import()`
+perezosos. Pasan a un registro solo de servidor, `src/instance/registry.server.ts`, con su
+frontera en ESLint, una guarda que recorre el grafo del registro y un build real en el job
+«contrato». Contrato **2.10.0** con esta forma (la v2.20.x no se publicó). Nota de actualización
+en `docs/UPGRADE.md` §3.27.
+
 ### Corregido
 
 - **Los proveedores dinámicos del sitemap rompían `next build`.** `InstanceRegistry` está en el
