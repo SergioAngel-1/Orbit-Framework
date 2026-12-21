@@ -22,6 +22,20 @@
 #
 #  Nada se borra si la corrida falla: un backup roto no puede llevarse por
 #  delante las copias buenas que quedan.
+#
+#  Variables de entorno (las pasa docker-compose.prod.yml desde .env.prod):
+#    BACKUP_AGE_RECIPIENTS   → claves públicas de `age` (`age1…` o `ssh-ed25519 …`),
+#                              separadas por comas o saltos de línea. Con ellas cada
+#                              artefacto sale cifrado (`<nombre>.age`) y no queda
+#                              ninguno en claro. La clave privada NO vive en el
+#                              servidor: solo se necesita para restaurar.
+#    BACKUP_RCLONE_REMOTE    → destino de `rclone` (`remoto:bucket/carpeta`). Con él
+#                              cada artefacto se sube al acabar; su configuración la
+#                              lee rclone de RCLONE_CONFIG (capa
+#                              docker-compose.backup-offsite.yml).
+#    BACKUP_REMOTE_RETAIN_DAYS → días que se conservan en el remoto (30; 0 = nunca
+#                              se borra nada allí). Independiente de retain_days.
+#  Sin cifrado o sin remoto, la corrida lo dice en el log y en el status.
 #    notify_email            → la notificación la envía WordPress vía
 #                              WP-Cron/wp_mail() leyendo hwe-backup-status.json
 #                              (ver BackupNotify.php) — este script NO envía
@@ -214,11 +228,95 @@ elif [ "$INCLUDE_CONFIG" = "false" ]; then
     echo "[$(date -Iseconds)] ℹ Export de configuración omitido (desactivado en el panel)."
 fi
 
+# ── Cifrado (opcional, con age) ───────────────────────────────────────────────
+# Si está configurado, ningún artefacto de esta corrida queda en claro: se cifra a
+# `<nombre>.age` y se borra el original. Si el cifrado falla (o falta `age`), la
+# corrida falla y se borra TODO lo de esta corrida, también lo que estaba en claro:
+# dejarlo contradiría la configuración. Las copias anteriores no se tocan.
+ENCRYPTED="false"
+AGE_RECIPIENTS="${BACKUP_AGE_RECIPIENTS:-}"
+discard_run_artifacts() {
+    for f in "$DB_FILE" "$UPLOADS_FILE" "$CONFIG_FILE_OUT"; do
+        [ -n "$f" ] || continue
+        base="${f%.age}"
+        rm -f "$base" "${base}.age" "${base}.age.part"
+    done
+    UPLOADS_FILE=""
+    CONFIG_FILE_OUT=""
+}
+if [ "$SUCCESS" = "true" ] && [ -n "$AGE_RECIPIENTS" ]; then
+    RECIPIENTS_FILE="$(mktemp)"
+    # Una clave por línea (`age -R`): las ssh-ed25519 llevan espacios, así que el
+    # separador es la coma o el salto de línea, nunca el espacio.
+    printf '%s\n' "$AGE_RECIPIENTS" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+        | grep -v '^$' > "$RECIPIENTS_FILE" || true
+    if ! command -v age >/dev/null 2>&1; then
+        SUCCESS="false"
+        ERROR_MSG="BACKUP_AGE_RECIPIENTS está definido pero falta \`age\` (reconstruye la imagen: docker compose build backup); no se deja ninguna copia en claro."
+    elif [ ! -s "$RECIPIENTS_FILE" ]; then
+        SUCCESS="false"
+        ERROR_MSG="BACKUP_AGE_RECIPIENTS no contiene ninguna clave; no se deja ninguna copia en claro."
+    else
+        echo "[$(date -Iseconds)] → Cifrando con age ($(wc -l < "$RECIPIENTS_FILE" | tr -d ' ') destinatario(s))..."
+        for VAR in DB_FILE UPLOADS_FILE CONFIG_FILE_OUT; do
+            eval "f=\${$VAR}"
+            [ -n "$f" ] && [ -f "$f" ] || continue
+            if age -R "$RECIPIENTS_FILE" -o "${f}.age.part" "$f" && mv "${f}.age.part" "${f}.age"; then
+                rm -f "$f"
+                eval "$VAR=\"\${f}.age\""
+            else
+                SUCCESS="false"
+                ERROR_MSG="Falló el cifrado con age de $(basename "$f"); no se deja ninguna copia de esta corrida."
+                break
+            fi
+        done
+    fi
+    rm -f "$RECIPIENTS_FILE"
+    if [ "$SUCCESS" = "true" ]; then
+        ENCRYPTED="true"
+        echo "[$(date -Iseconds)] ✓ Copias cifradas (.age)."
+    else
+        echo "[$(date -Iseconds)] ✗ ${ERROR_MSG}"
+        discard_run_artifacts
+    fi
+fi
+
+# ── Copia fuera del servidor (opcional, con rclone) ───────────────────────────
+# Se sube cada artefacto de la corrida. Si la subida falla, la corrida falla (el
+# panel y el correo de aviso lo dicen), pero la copia local se conserva y la
+# retención no borra nada: con el remoto caído, las copias locales son las únicas.
+REMOTE="${BACKUP_RCLONE_REMOTE:-}"
+REMOTE="${REMOTE%/}"
+OFFSITE="off"
+if [ "$SUCCESS" = "true" ] && [ -n "$REMOTE" ]; then
+    if ! command -v rclone >/dev/null 2>&1; then
+        OFFSITE="failed"
+        SUCCESS="false"
+        ERROR_MSG="BACKUP_RCLONE_REMOTE está definido pero falta \`rclone\` (reconstruye la imagen: docker compose build backup). La copia local se conserva."
+    else
+        echo "[$(date -Iseconds)] → Subiendo a ${REMOTE}..."
+        OFFSITE="ok"
+        for f in "$DB_FILE" "$UPLOADS_FILE" "$CONFIG_FILE_OUT"; do
+            [ -n "$f" ] && [ -f "$f" ] || continue
+            if rclone copyto "$f" "${REMOTE}/$(basename "$f")"; then
+                echo "[$(date -Iseconds)]   ✓ $(basename "$f")"
+            else
+                OFFSITE="failed"
+                SUCCESS="false"
+                ERROR_MSG="Falló la subida de $(basename "$f") a ${REMOTE} (¿red o credenciales de rclone?). La copia local se conserva."
+                break
+            fi
+        done
+    fi
+    [ "$OFFSITE" = "ok" ] || echo "[$(date -Iseconds)] ✗ ${ERROR_MSG}"
+fi
+
 # ── Retención ─────────────────────────────────────────────────────────────────
 # Borra todos los artefactos de un tipo salvo el más reciente. Los nombres
 # llevan la marca YYYYmmdd-HHMMSS, así que el orden alfabético es el
 # cronológico. El patrón es el mismo que BackupConfig::ARTIFACT_PATTERN: nada
 # que no sea un artefacto de backup (volcados a mano, `go-live/`…) se toca.
+# Un artefacto cifrado (`.age`) es del mismo tipo que su original.
 prune_all_but_latest() {
     ls -1 "$DEST" 2>/dev/null | grep -E "$1" | sort | sed '$d' | while read -r OLD; do
         rm -f "${DEST}/${OLD}" && echo "[$(date -Iseconds)]   borrado ${OLD}"
@@ -229,9 +327,9 @@ if [ "$SUCCESS" != "true" ]; then
     echo "[$(date -Iseconds)] ℹ Retención omitida: el backup falló y no se borra ninguna copia anterior."
 elif [ "$KEEP_ONLY_LATEST" = "true" ]; then
     echo "[$(date -Iseconds)] → Conservando solo el último backup de cada tipo..."
-    prune_all_but_latest '^db-[0-9]{8}-[0-9]{6}\.sql\.gz$'
-    prune_all_but_latest '^uploads-[0-9]{8}-[0-9]{6}\.tar\.gz$'
-    prune_all_but_latest '^config-[0-9]{8}-[0-9]{6}\.json$'
+    prune_all_but_latest '^db-[0-9]{8}-[0-9]{6}\.sql\.gz(\.age)?$'
+    prune_all_but_latest '^uploads-[0-9]{8}-[0-9]{6}\.tar\.gz(\.age)?$'
+    prune_all_but_latest '^config-[0-9]{8}-[0-9]{6}\.json(\.age)?$'
 else
     # En minutos y con una hora de holgura, no `-mtime +N`: `find` redondea la
     # edad a días enteros hacia abajo, así que `-mtime +7` solo borraba a
@@ -240,10 +338,26 @@ else
     # terminado unos minutos antes que aquélla: con copia diaria quedan N.
     MAX_AGE_MIN=$(( RETAIN * 1440 - 60 ))
     echo "[$(date -Iseconds)] → Limpiando backups de más de ${RETAIN} días..."
-    for PATTERN in 'db-*.sql.gz' 'uploads-*.tar.gz' 'config-*.json'; do
+    for PATTERN in 'db-*.sql.gz' 'uploads-*.tar.gz' 'config-*.json' \
+                   'db-*.sql.gz.age' 'uploads-*.tar.gz.age' 'config-*.json.age'; do
         find "$DEST" -maxdepth 1 -type f -name "$PATTERN" -mmin "+${MAX_AGE_MIN}" \
             -exec rm -f {} \; -exec echo "[$(date -Iseconds)]   borrado" {} \; 2>/dev/null || true
     done
+fi
+
+# Retención del remoto: por edad y solo de artefactos de copia (nunca otra cosa del
+# bucket). Un fallo aquí se avisa pero no tumba una copia que ya está subida.
+REMOTE_RETAIN="${BACKUP_REMOTE_RETAIN_DAYS:-30}"
+case "$REMOTE_RETAIN" in
+    ''|*[!0-9]*) REMOTE_RETAIN=30 ;;
+esac
+if [ "$SUCCESS" = "true" ] && [ "$OFFSITE" = "ok" ] && [ "$REMOTE_RETAIN" -ge 1 ]; then
+    echo "[$(date -Iseconds)] → Limpiando en ${REMOTE} las copias de más de ${REMOTE_RETAIN} días..."
+    rclone delete "$REMOTE" --max-depth 1 --min-age "${REMOTE_RETAIN}d" \
+        --include 'db-*.sql.gz' --include 'db-*.sql.gz.age' \
+        --include 'uploads-*.tar.gz' --include 'uploads-*.tar.gz.age' \
+        --include 'config-*.json' --include 'config-*.json.age' \
+        || echo "[$(date -Iseconds)] ⚠ No se pudo limpiar ${REMOTE}: revisa la retención del remoto a mano."
 fi
 
 # ── Resumen + status.json ──────────────────────────────────────────────────────
@@ -259,8 +373,20 @@ if [ "$SUCCESS" = "true" ]; then
 else
     SUMMARY="Backup ${STAMP} (${TRIGGER}) FALLÓ: ${ERROR_MSG}"
 fi
+# Avisos que no son un fallo pero dejan la copia expuesta: en claro o solo en este
+# servidor. Van al log, al resumen (panel y correo) y al status (`warnings`).
+WARNINGS_JSON="[]"
+if [ -z "$AGE_RECIPIENTS" ]; then
+    WARNINGS_JSON=$(echo "$WARNINGS_JSON" | jq '. + ["unencrypted"]')
+    SUMMARY="${SUMMARY} Aviso: copia SIN CIFRAR."
+    echo "[$(date -Iseconds)] ⚠ Copia SIN CIFRAR: define BACKUP_AGE_RECIPIENTS (docs/RUNBOOK.md §1)."
+fi
+if [ -z "$REMOTE" ]; then
+    WARNINGS_JSON=$(echo "$WARNINGS_JSON" | jq '. + ["local_only"]')
+    SUMMARY="${SUMMARY} Aviso: SIN COPIA FUERA DEL SERVIDOR."
+    echo "[$(date -Iseconds)] ⚠ SIN COPIA FUERA DEL SERVIDOR: define BACKUP_RCLONE_REMOTE (docs/RUNBOOK.md §1)."
+fi
 echo "[$(date -Iseconds)] $([ "$SUCCESS" = "true" ] && echo '✓' || echo '✗') ${SUMMARY}"
-echo "[$(date -Iseconds)]   Recuerda sincronizar a almacenamiento externo (S3/rclone)."
 
 FILES_JSON="[]"
 for f in "$DB_FILE" "$UPLOADS_FILE" "$CONFIG_FILE_OUT"; do
@@ -274,7 +400,10 @@ jq -n \
     --argjson success "$SUCCESS" \
     --arg summary "$SUMMARY" \
     --argjson files "$FILES_JSON" \
-    '{last_run_at: $last_run_at, trigger: $trigger, success: $success, summary: $summary, files: $files}' \
+    --argjson encrypted "$ENCRYPTED" \
+    --arg offsite "$OFFSITE" \
+    --argjson warnings "$WARNINGS_JSON" \
+    '{last_run_at: $last_run_at, trigger: $trigger, success: $success, summary: $summary, files: $files, encrypted: $encrypted, offsite: $offsite, warnings: $warnings}' \
     > "$STATUS_FILE"
 
 [ "$SUCCESS" = "true" ]

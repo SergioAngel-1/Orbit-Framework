@@ -73,6 +73,61 @@ describe("docker-compose.prod.yml: servicio backup", () => {
 
     expect(items).toEqual(["data"]);
   });
+
+  it("trae age y rclone horneados (cifrado y copia fuera del servidor)", () => {
+    expect(read("backend/docker/backup/Dockerfile")).toMatch(
+      /RUN apk add --no-cache mariadb-client jq age rclone/,
+    );
+  });
+
+  it("pasa al contenedor el cifrado, el remoto y su retención (vacíos por defecto)", () => {
+    expect(block).toContain('BACKUP_AGE_RECIPIENTS: "${BACKUP_AGE_RECIPIENTS:-}"');
+    expect(block).toContain('BACKUP_RCLONE_REMOTE: "${BACKUP_RCLONE_REMOTE:-}"');
+    expect(block).toContain(
+      'BACKUP_REMOTE_RETAIN_DAYS: "${BACKUP_REMOTE_RETAIN_DAYS:-30}"',
+    );
+    const envProd = read(".env.prod.example");
+    for (const name of [
+      "BACKUP_AGE_RECIPIENTS",
+      "BACKUP_RCLONE_REMOTE",
+      "BACKUP_REMOTE_RETAIN_DAYS",
+    ]) {
+      expect(envProd).toMatch(new RegExp(`^${name}=`, "m"));
+    }
+  });
+});
+
+describe("docker-compose.backup-offsite.yml: la salida a Internet es opt-in y solo del backup", () => {
+  const layer = read("docker-compose.backup-offsite.yml");
+
+  it("solo toca el servicio backup", () => {
+    const services = layer.slice(
+      layer.indexOf("\nservices:\n"),
+      layer.indexOf("\nnetworks:\n"),
+    );
+    expect([...services.matchAll(/^ {2}([a-z][\w-]*):$/gm)].map((m) => m[1])).toEqual([
+      "backup",
+    ]);
+  });
+
+  it("le añade una red propia con salida y conserva `data`", () => {
+    expect(layer).toMatch(/\n {4}networks:\n {6}- data\n {6}- backup-egress\n/);
+    expect(layer).toMatch(/\nnetworks:\n {2}backup-egress:\n {4}driver: bridge\n/);
+    // Ninguna red de la pila (`app`, `edge`) entra en el contenedor de copias.
+    expect(layer).not.toMatch(/- (app|edge)\n/);
+  });
+
+  it("monta la configuración de rclone en solo lectura, fuera de git", () => {
+    expect(layer).toContain("${BACKUP_RCLONE_CONFIG_DIR:-./rclone}:/config/rclone:ro");
+    expect(layer).toContain("RCLONE_CONFIG: /config/rclone/rclone.conf");
+    expect(read(".gitignore")).toMatch(/^\/rclone\/$/m);
+  });
+
+  it("CI valida la base con la capa", () => {
+    expect(read(".github/workflows/ci.yml")).toContain(
+      "docker compose -f docker-compose.prod.yml -f docker-compose.backup-offsite.yml config --quiet",
+    );
+  });
 });
 
 describe("backup-entrypoint.sh: arranca con los scripts montados en solo lectura", () => {

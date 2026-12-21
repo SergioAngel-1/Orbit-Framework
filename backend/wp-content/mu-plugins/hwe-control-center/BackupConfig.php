@@ -46,8 +46,11 @@ class BackupConfig {
      */
     private const RUNNING_STALE_SECONDS = 30 * 60;
 
-    /** Nombres de artefactos de backup reales (no de control) que expone listArtifacts(). */
-    private const ARTIFACT_PATTERN = '/^(db|uploads|config)-\d{8}-\d{6}\.(sql\.gz|tar\.gz|json)$/';
+    /**
+     * Nombres de artefactos de backup reales (no de control) que expone listArtifacts().
+     * `.age` es la copia cifrada por backup-cron.sh (BACKUP_AGE_RECIPIENTS).
+     */
+    private const ARTIFACT_PATTERN = '/^(db|uploads|config)-\d{8}-\d{6}\.(sql\.gz|tar\.gz|json)(\.age)?$/';
 
     /**
      * Directorio del puente. En producción es HWE_BACKUPS_DIR (definido en

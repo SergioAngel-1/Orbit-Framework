@@ -492,6 +492,8 @@ jobs:
         run: |
           set -eu
           docker compose -f docker-compose.prod.yml config --quiet
+          # La capa opcional del núcleo para subir las copias fuera del servidor.
+          docker compose -f docker-compose.prod.yml -f docker-compose.backup-offsite.yml config --quiet
           files="${COMPOSE_FILE_PROD:-}"
           if [ -z "$files" ] && [ -f .env.prod.example ]; then
             files="$(unset COMPOSE_FILE; . backend/scripts/lib/load-env.sh; hwe_load_env .env.prod.example; printf '%s' "${COMPOSE_FILE:-}")"

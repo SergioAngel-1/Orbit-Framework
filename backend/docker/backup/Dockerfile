@@ -6,4 +6,6 @@
 # pero el camino normal es encontrarlas ya instaladas.
 FROM alpine:3.23
 
-RUN apk add --no-cache mariadb-client jq
+# `age` cifra las copias (BACKUP_AGE_RECIPIENTS) y `rclone` las sube fuera del servidor
+# (BACKUP_RCLONE_REMOTE); los dos, de los repositorios de Alpine.
+RUN apk add --no-cache mariadb-client jq age rclone

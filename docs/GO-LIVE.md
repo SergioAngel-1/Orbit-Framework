@@ -49,7 +49,9 @@
       (`run --rm wpcli /scripts/update-core.sh --apply <versión>` + `restart wordpress`): subir la
       etiqueta no lo actualiza. Ver `docs/RUNBOOK.md` §10.
 - [ ] Copias de seguridad **cifradas** y verificadas fuera del servidor (`docs/RUNBOOK.md` §1):
-      `./backups` en claro no protege del robo del disco.
+      `BACKUP_AGE_RECIPIENTS` con la clave privada fuera del servidor, `BACKUP_RCLONE_REMOTE` con
+      la capa `docker-compose.backup-offsite.yml`, y `docker logs <prefijo>_backup` sin avisos
+      «SIN CIFRAR» ni «SIN COPIA FUERA DEL SERVIDOR».
 - [ ] Retención de imágenes del registro en el servidor (no solo `image prune -f`, que deja las
       etiquetadas): guarda las N últimas para poder volver atrás sin llenar el disco.
 
@@ -124,7 +126,8 @@ Todo el SEO técnico ya viene hecho (metadatos, canónicas, hreflang, JSON-LD, s
 ## 7. Operación
 
 - [ ] Backups activados (contenedor `backup` o cron) y copiándose **fuera del servidor**.
-- [ ] **Restore probado** en staging con `backend/scripts/restore.sh` (ver `docs/RUNBOOK.md`).
+- [ ] **Restore probado** en staging con `backend/scripts/restore.sh` desde una copia **bajada del
+      remoto y descifrada** con la clave privada (`docs/RUNBOOK.md` §2).
 - [ ] Sondas configuradas en tu orquestador: liveness `/api/health/live`, readiness `/api/health?ready=1`.
 - [ ] Sentry (opcional): DSN en Control Center → Servicios y privacidad (o `SENTRY_DSN`), párrafo de Sentry en la política de privacidad (`docs/OBSERVABILITY.md` §2.4) y revisión de logs (`pino`).
 

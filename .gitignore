@@ -134,6 +134,10 @@ frontend/.playwright/
 # contenedor `backup`). Los volcados *.sql.gz ya estaban cubiertos; los medios no.
 *.tar.gz
 /backups/
+# Copias cifradas con age y la configuración de rclone (credenciales del remoto) que
+# monta docker-compose.backup-offsite.yml.
+*.age
+/rclone/
 
 # ============================================================================
 #  Logs

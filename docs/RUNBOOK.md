@@ -47,17 +47,61 @@ la corrida termina con error; y **nada se borra** si la corrida falla (un backup
 no se lleva por delante las copias buenas). Un backup que muere (OOM, `docker kill`)
 deja un *lock* que se retira solo cuando su dueño ya no existe o supera su edad máxima.
 
-**Regla de oro:** copia estos archivos **fuera del servidor** (S3/almacenamiento
-externo). Un backup que vive solo en la misma máquina no protege ante su pérdida.
+**Regla de oro:** las copias tienen que salir **cifradas** y **fuera del servidor**. Un backup
+que vive en claro en la misma máquina no protege ni de su pérdida ni del robo del disco (la
+base de datos completa y, en `config-*.json`, los secretos del Control Center).
 
-**Cifrado y verificación (recomendado en producción).** Los archivos de `./backups` contienen
-la base de datos completa **en claro** (clientes, pedidos, hashes): el robo del servidor o del
-disco es también el robo de esos datos. Cifra en origen con una clave pública que **no** viva
-en el servidor (`age -r "$(cat /etc/hwe/backup.pub)"` o `gpg --encrypt`) o sincroniza con un
-remoto cifrado de `rclone`, y programa ese envío en el cron del host (el contenedor `backup`
-no sale a Internet: solo está en la red `data`). Restringe además el directorio al usuario de
-operación (`chmod 700 backups`) y **verifica** tanto la llegada (`rclone check`) como una
-restauración de prueba (§2): una copia que nunca se restauró no es una copia.
+### Cifrado y copia fuera del servidor
+
+El contenedor `backup` lo hace en cada corrida si se configura (`.env.prod`):
+
+- **Cifrado con `age`** (`BACKUP_AGE_RECIPIENTS`): cada artefacto sale como `<nombre>.age` y
+  no queda ninguno en claro; si el cifrado falla, la corrida falla y no deja nada de ella.
+  Solo viajan las claves **públicas**: la privada no está en el servidor, así que quien entre
+  en él no puede leer las copias.
+- **Subida con `rclone`** (`BACKUP_RCLONE_REMOTE`, con la capa
+  `docker-compose.backup-offsite.yml`): cada artefacto se sube al acabar. Si la subida falla,
+  la corrida falla (el panel y el correo de aviso lo dicen), la copia local se conserva y no se
+  borra ninguna anterior. En el remoto se borran solo artefactos de copia más viejos que
+  `BACKUP_REMOTE_RETAIN_DAYS` (90 en el ejemplo; `0` = nunca).
+- Sin una de las dos, el contenedor lo avisa al arrancar (`docker logs`) y cada corrida lo
+  repite en su log, en el resumen del panel («SIN CIFRAR», «SIN COPIA FUERA DEL SERVIDOR») y
+  en `hwe-backup-status.json` (`encrypted`, `offsite`, `warnings`).
+
+**Puesta en marcha (una vez):**
+
+```bash
+# 1. En TU equipo (no en el servidor): el par de claves. Guarda backup.key en el gestor de
+#    contraseñas (y una segunda copia offline): sin ella las copias no se pueden restaurar.
+age-keygen -o backup.key          # imprime «Public key: age1…»
+
+# 2. En el servidor, .env.prod (varias claves separadas por comas, p. ej. una por persona):
+BACKUP_AGE_RECIPIENTS=age1…
+BACKUP_RCLONE_REMOTE=offsite:mi-bucket/copias
+BACKUP_REMOTE_RETAIN_DAYS=90
+COMPOSE_FILE=docker-compose.prod.yml:docker-compose.backup-offsite.yml
+
+# 3. La configuración de rclone del remoto (credenciales de SOLO escritura si el proveedor
+#    lo permite: una clave de aplicación que no pueda borrar ni leer protege del servidor
+#    comprometido; entonces la retención remota la pone una regla de ciclo de vida del bucket
+#    y BACKUP_REMOTE_RETAIN_DAYS=0).
+mkdir -p rclone && chmod 700 rclone
+rclone config --config rclone/rclone.conf      # o escríbelo a mano; ./rclone está en .gitignore
+
+# 4. Reconstruir la imagen (trae age y rclone) y recrear el contenedor:
+docker compose build backup && docker compose up -d backup
+docker logs --tail 20 hwe_backup               # «Cifrado con age…» y «Copia fuera del servidor…»
+docker exec hwe_backup /bin/sh /opt/hwe/scripts/backup-cron.sh manual
+```
+
+Si las claves o el remoto se configuran sin la capa o sin reconstruir la imagen, el contenedor
+no arranca (falta `age`/`rclone`) o la subida falla y la corrida lo dice: nunca sale una copia
+en claro que debía ir cifrada. Restringe además el directorio al usuario de operación
+(`chmod 700 backups`, o el `2770` del panel; ver `DEPLOYMENT.md`).
+
+**Verifica** la llegada (`rclone ls offsite:mi-bucket/copias --config rclone/rclone.conf`) y
+haz una **prueba de restauración** (§2) con una copia bajada del remoto: una copia que nunca se
+restauró no es una copia.
 
 ### Desde la consola
 
@@ -84,6 +128,11 @@ sh backend/scripts/backup.sh [directorio_destino]
 ```bash
 # Desarrollo (docker-compose.yml):
 sh backend/scripts/restore.sh backups/db-XXXX.sql.gz backups/uploads-XXXX.tar.gz
+
+# Copias cifradas (.age): la clave privada, solo durante la restauración y fuera del repo.
+# Necesita `age` en el host (apt install age). Descifra a un temporal (TMPDIR) que se borra.
+sh backend/scripts/restore.sh --env-file .env.prod --identity ~/backup.key \
+    backups/db-XXXX.sql.gz.age backups/uploads-XXXX.tar.gz.age
 
 # Producción (docker-compose.prod.yml; admite varios ficheros separados por `:`):
 COMPOSE_FILE=docker-compose.prod.yml \
@@ -115,6 +164,21 @@ haz `logout-all` y rota el secreto después.
 **Simulacro recomendado (trimestral):** restaurar el último backup en un entorno
 limpio y completar la verificación. Anota el tiempo total (RTO) y la antigüedad
 del backup (RPO).
+
+**Prueba de restauración de una copia cifrada y remota** (la primera vez y en cada simulacro),
+en staging o en una pila aislada (`HWE_CONTAINER_PREFIX` y `COMPOSE_PROJECT_NAME` propios):
+
+```bash
+mkdir -p /tmp/prueba && rclone copy offsite:mi-bucket/copias /tmp/prueba \
+    --config rclone/rclone.conf --include 'db-YYYYmmdd-*' --include 'uploads-YYYYmmdd-*'
+sh backend/scripts/restore.sh --env-file .env.staging --identity ~/backup.key \
+    /tmp/prueba/db-YYYYmmdd-HHMMSS.sql.gz.age /tmp/prueba/uploads-YYYYmmdd-HHMMSS.tar.gz.age
+# …verificación post-restore de arriba, y después:
+rm -rf /tmp/prueba
+```
+
+La configuración exportada (`config-*.json.age`) no la importa `restore.sh` (va en la base de
+datos); si la necesitas aparte: `age -d -i ~/backup.key -o config.json config-….json.age`.
 
 ---
 

@@ -156,6 +156,11 @@ final class BackupBridgeTest extends TestCase
     public function testArtifactNamesRejectPaths(): void {
         $this->assertTrue(BackupConfig::isValidArtifactName('uploads-20260101-030000.tar.gz'));
         $this->assertTrue(BackupConfig::isValidArtifactName('config-20260101-030000.json'));
+        // Copias cifradas con age (backup-cron.sh): se listan y se descargan igual.
+        $this->assertTrue(BackupConfig::isValidArtifactName('db-20260101-030000.sql.gz.age'));
+        $this->assertTrue(BackupConfig::isValidArtifactName('config-20260101-030000.json.age'));
+        $this->assertFalse(BackupConfig::isValidArtifactName('db-20260101-030000.sql.gz.age.part'));
+        $this->assertFalse(BackupConfig::isValidArtifactName('db-20260101-030000.age'));
         $this->assertFalse(BackupConfig::isValidArtifactName('../hwe_config.php'));
         $this->assertFalse(BackupConfig::isValidArtifactName('db-manual.sql.gz'));
         $this->assertFalse(BackupConfig::isValidArtifactName(''));

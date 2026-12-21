@@ -766,9 +766,16 @@ services:
       BACKUP_RETAIN_DAYS:  "${BACKUP_RETAIN_DAYS:-14}"
       BACKUP_HOUR_UTC:     "${BACKUP_HOUR_UTC:-3}"
       HWE_BACKUP_LOCK_MAX_AGE_MIN: "${HWE_BACKUP_LOCK_MAX_AGE_MIN:-360}"
+      # Cifrado con age (claves PÚBLICAS; la privada no vive en el servidor) y copia
+      # fuera del servidor con rclone. Vacíos: copia en claro y solo local, y el
+      # contenedor lo avisa al arrancar y en cada corrida. Ver docs/RUNBOOK.md §1.
+      BACKUP_AGE_RECIPIENTS: "${BACKUP_AGE_RECIPIENTS:-}"
+      BACKUP_RCLONE_REMOTE: "${BACKUP_RCLONE_REMOTE:-}"
+      BACKUP_REMOTE_RETAIN_DAYS: "${BACKUP_REMOTE_RETAIN_DAYS:-30}"
     entrypoint: ["/bin/sh", "/opt/hwe/scripts/backup-entrypoint.sh"]
-    # Solo en `data`: habla con `db`, escribe en ./backups y no necesita Internet
-    # (el envío cifrado fuera del servidor, si se configura, es un cron del host).
+    # Solo en `data`: habla con `db`, escribe en ./backups y no necesita Internet. Para
+    # subir las copias con rclone, la capa docker-compose.backup-offsite.yml le añade una
+    # red de salida propia (que no comparte con nadie) y el montaje de su configuración.
     networks:
       - data
     init: true

@@ -922,6 +922,13 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
 - **CI:** se dispara también en `master`, y el modo instancia se deduce de
   `tools/boundaries.local.json` si no tienes la variable `HWE_INSTANCE`. No hay que hacer nada; si
   la tenías puesta, sigue mandando (`false` fuerza el modo framework).
+- **Copias cifradas y fuera del servidor (recomendado antes de salir a producción).**
+  Reconstruye la imagen de copias (`docker compose build backup`: trae `age` y `rclone`) y
+  sigue `docs/RUNBOOK.md` §1: `BACKUP_AGE_RECIPIENTS`, `BACKUP_RCLONE_REMOTE`,
+  `BACKUP_REMOTE_RETAIN_DAYS` y la capa `docker-compose.backup-offsite.yml` en `COMPOSE_FILE`
+  (si ya tienes capas, añádela a la lista y a `COMPOSE_FILE_PROD` del CI). Sin hacer nada, las
+  copias siguen como antes, ahora con un aviso en cada corrida. Si tenías un cron del host que
+  sincroniza `./backups`, cámbialo para subir solo `*.age` o quítalo si usas el remoto.
 
 ## 4. Reglas para el framework (para que esto siga funcionando)
 

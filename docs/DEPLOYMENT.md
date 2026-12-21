@@ -382,27 +382,28 @@ en solo lectura y el job se lanza con `/bin/sh`, sin depender del bit de ejecuci
 sh backend/scripts/backup.sh ./backups
 ```
 
-### Sincronización a almacenamiento externo
+### Cifrado y copia fuera del servidor
 
-Programa en el host un cron que sincronice `./backups` a S3 o equivalente:
+El contenedor `backup` cifra cada copia con `age` (`BACKUP_AGE_RECIPIENTS`, claves públicas) y
+la sube con `rclone` (`BACKUP_RCLONE_REMOTE`) si se configuran; la subida necesita la capa
+`docker-compose.backup-offsite.yml` en `COMPOSE_FILE`, que da al contenedor una red de salida
+propia y monta `./rclone/rclone.conf` en solo lectura. La imagen trae los dos binarios
+(`backend/docker/backup/Dockerfile`): tras actualizar, `docker compose build backup`. Sin
+configurar, las copias salen en claro y solo locales, y el contenedor lo avisa al arrancar y en
+cada corrida. Puesta en marcha, retención remota y prueba de restauración: `docs/RUNBOOK.md` §1
+y §2.
+
+Si prefieres no dar salida al contenedor, deja `BACKUP_RCLONE_REMOTE` vacío y sube desde el cron
+del host solo lo cifrado:
 
 ```bash
-# crontab -e (host)
-30 4 * * * aws s3 sync /ruta/proyecto/backups s3://mi-bucket/backups --delete
-```
-
-O con `rclone`:
-```bash
-30 4 * * * rclone sync /ruta/proyecto/backups remote:mi-bucket/backups
+30 4 * * * rclone copy /ruta/proyecto/backups remote:mi-bucket/copias --include '*.age'
 ```
 
 ### Restaurar la BD
 
-```bash
-gunzip < backups/db-YYYYMMDD-HHmmss.sql.gz \
-  | docker compose exec -T db \
-      mariadb -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"
-```
+Con `backend/scripts/restore.sh` (comprueba los archivos antes de tocar nada y descifra las
+copias `.age` con `--identity`): `docs/RUNBOOK.md` §2.
 
 ---
 
@@ -447,6 +448,6 @@ Al integrar una pasarela de pago, configúrala para enviar eventos a:
 - [ ] Claves WooCommerce (`ck/cs`) generadas y en `.env.prod`.
 - [ ] Webhooks de WooCommerce configurados y firmados.
 - [ ] Backup inicial ejecutado y probada la restauración.
-- [ ] Directorio `./backups` sincronizado a almacenamiento externo.
+- [ ] Copias cifradas (`BACKUP_AGE_RECIPIENTS`) y fuera del servidor (`BACKUP_RCLONE_REMOTE` o cron del host).
 - [ ] Pasarela de pago real integrada y probada en sandbox.
 - [ ] Plugin HWE Control Center configurado desde wp-admin.

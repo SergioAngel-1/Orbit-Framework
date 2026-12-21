@@ -56,6 +56,7 @@
     { "path": "docker-compose.yml", "owner": "core" },
     { "path": "docker-compose.prod.yml", "owner": "core" },
     { "path": "docker-compose.override.example.yml", "owner": "core" },
+    { "path": "docker-compose.backup-offsite.yml", "owner": "core" },
     { "path": "Caddyfile", "owner": "core" },
     { "path": "FRAMEWORK_VERSION", "owner": "core" },
     { "path": "CHANGELOG.md", "owner": "core" },

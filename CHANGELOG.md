@@ -17,6 +17,23 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   anti-instancia contra su propio código. `tests/unit/ci-instance-mode.test.ts` ejecuta el script
   del job con cada combinación.
 
+### Añadido
+
+- **Copias de seguridad cifradas y fuera del servidor.** El contenedor `backup` cifra cada
+  artefacto con `age` si hay claves públicas en `BACKUP_AGE_RECIPIENTS` (sale `<nombre>.age` y
+  no queda ninguno en claro; un cifrado fallido hace fallar la corrida sin dejar nada de ella) y
+  lo sube con `rclone` a `BACKUP_RCLONE_REMOTE`, con retención propia en el remoto
+  (`BACKUP_REMOTE_RETAIN_DAYS`, solo artefactos de copia). Una subida fallida hace fallar la
+  corrida, conserva la copia local y no borra ninguna anterior. La salida a Internet es
+  opt-in: la capa nueva `docker-compose.backup-offsite.yml` da al contenedor una red propia y
+  monta `./rclone` en solo lectura; la base sigue solo en `data`. La imagen trae `age` y
+  `rclone`. Sin cifrado o sin remoto, el arranque y cada corrida lo avisan (log, resumen del
+  panel y `encrypted`/`offsite`/`warnings` en `hwe-backup-status.json`); con ellos
+  configurados y sin el binario, el contenedor no arranca. `restore.sh` descifra con
+  `--identity` (o `BACKUP_AGE_IDENTITY`) a un temporal antes de comprobar nada, y el panel
+  lista y descarga los `.age`. Puesta en marcha y prueba de restauración en `docs/RUNBOOK.md`
+  §1–2; tests con dobles de `age` y `rclone` en `BackupEncryptionOffsiteTest`.
+
 ### Seguridad
 
 - **Dependencias con aviso, a la versión mínima que lo cierra** (solo el lockfile y el override
