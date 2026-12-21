@@ -34,8 +34,8 @@ Este documento tiene dos partes con garantías muy distintas:
 - Endpoint: `${WORDPRESS_INTERNAL_API_URL}` (servidor, red interna Docker). **El navegador no
   habla con WordPress**: no hay URL pública de GraphQL; todo pasa por el BFF (`/api/*`).
 - **Secreto interno.** WordPress solo atiende a GraphQL, la Store API (`wc/store`) y
-  `hwe/v1/auth|consent` si la petición trae `X-HWE-Internal-Secret` con el valor de
-  `HWE_REVALIDATION_SECRET` (comparación en tiempo constante), o viene de WP-CLI; cualquier otra
+  `hwe/v1/auth|consent` si la petición trae la firma interna `X-HWE-Internal-Signature` (HMAC
+  con `HWE_REVALIDATION_SECRET` como clave: el secreto no viaja; `docs/UPGRADE.md` §3.25), o viene de WP-CLI; cualquier otra
   recibe un **404**, llegue por la ruta o por parámetro (`?graphql`, `?rest_route=`). Un
   consumidor propio del lado servidor (un BFF distinto del de este repo, un script) debe enviarlo
   en todas sus llamadas; el secreto no debe salir nunca a un navegador. `wc/v3` sigue
@@ -99,7 +99,7 @@ Este documento tiene dos partes con garantías muy distintas:
     valen tal cual.
   - Una instancia declara campos de su propio tipo con el filtro `hwe_translatable_fields` y
     aparecen en la caja, en GraphQL (`Hwe<Tipo>Translation`) y en la búsqueda sin más código.
-- **Endpoints internos de WordPress** (solo con `X-HWE-Internal-Secret`, nunca desde el
+- **Endpoints internos de WordPress** (solo con la firma interna `X-HWE-Internal-Signature`, nunca desde el
   navegador): `GET hwe/v1/best-sellers` (`{ items: [{ id, slug, qty }] }`, de las líneas de
   pedidos pagados), `POST hwe/v1/contact`, `GET hwe/v1/payments/credentials`,
   `GET hwe/v1/integrations/<id>`.
@@ -915,7 +915,7 @@ responden **404** y el banner no encola ni guarda comprobante.
 |---|---|---|
 | `POST /api/consent` | navegador | Registra una decisión como **prueba** y responde `{ receipt }`; fija la cookie httpOnly `hwe_consent` (UUID del dispositivo, 400 días, `SameSite=Lax`). Cuerpo: `decision` (`accepted`/`declined`), `action` (`first`/`change`), `variant` (`bar`/`modal`), `locale`, `path`, `clientAt`, `services`, `generation`. El usuario, la IP (truncada /24 · /48), el user-agent y el texto que se enseñó los pone **el servidor**, nunca el cuerpo. Sin CSRF (el visitante de primera visita no tiene token): lo acotan Origin y un rate-limit por IP. 409 si no hay servicios que consentir; 503 si WordPress no lo guardó (el navegador conserva la decisión en cola y la reenvía). |
 | `POST /api/consent-stats` | navegador | +1 en el contador anónimo de la hora (`shown`/`accepted`/`declined`, por variante). Sin IP, cookie ni identificador; Redis del BFF. Responde 204 también sin Redis. |
-| `GET /api/consent-stats?days=&tz=` | WordPress | Informe por día local. Solo con `X-HWE-Internal-Secret`. |
+| `GET /api/consent-stats?days=&tz=` | WordPress | Informe por día local. Solo con la firma interna de WordPress (`X-HWE-Internal-Signature`). |
 
 - WordPress guarda la decisión en `hwe/v1/consent/record|latest|link` (solo BFF, por `wpFetch`).
   El BFF **vincula** el comprobante a la cuenta tras `login`, `register` y `verify-2fa`, y mete el

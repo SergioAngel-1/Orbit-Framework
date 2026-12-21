@@ -3,7 +3,7 @@
  * Plugin Name: HWE Best Sellers
  * Description: Ranking de productos más vendidos para el frontend (orden «Más
  *              vendidos», franja de la home). Endpoint interno: solo el BFF
- *              (X-HWE-Internal-Secret).
+ *              (firma interna X-HWE-Internal-Signature).
  *
  * Author:      Sergio Jauregui
  * Version:     2.0.0

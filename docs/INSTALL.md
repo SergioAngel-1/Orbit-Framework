@@ -137,8 +137,8 @@ npm run dev
 ```
 
 > **Secreto interno.** El mu-plugin `hwe-bff-only` solo atiende a GraphQL, la Store API y
-> `hwe/v1/auth|consent` si la petición trae `X-HWE-Internal-Secret` (el BFF lo envía con el valor
-> de `HWE_REVALIDATION_SECRET`) o viene de WP-CLI. En este modo, define el **mismo valor** que
+> `hwe/v1/auth|consent` si la petición trae la firma interna `X-HWE-Internal-Signature` (el BFF la
+> calcula con `HWE_REVALIDATION_SECRET` como clave; el secreto no viaja) o viene de WP-CLI. En este modo, define el **mismo valor** que
 > tienes en `frontend/.env.local` en el `wp-config.php` del WordPress nativo:
 > `define( 'HWE_REVALIDATION_SECRET', '…' );`. Sin él, el catálogo, el carrito y el login
 > responden 404 y el log de PHP registra `[hwe] bff-only: …`.

@@ -30,8 +30,8 @@ un paquete con el filtro `hwe_geo_packs` (ver `docs/FRONTEND_CONNECT.md`, «Paqu
 
 ## REST (solo BFF)
 
-Cuelgan de `/wp-json/hwe/v1/auth/`, que `hwe-bff-only` ya cierra al público, y además exigen el
-secreto interno (`X-HWE-Internal-Secret`).
+Cuelgan de `/wp-json/hwe/v1/auth/`, que `hwe-bff-only` ya cierra al público, y además exigen la
+firma interna del BFF (`X-HWE-Internal-Signature`).
 
 | Ruta | Para qué |
 |---|---|

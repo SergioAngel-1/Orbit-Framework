@@ -7,7 +7,13 @@
 #    - Uploads: uploads-YYYYmmdd-HHMMSS.tar.gz → extraído a backend/wp-content.
 #
 #  Uso:
-#    sh backend/scripts/restore.sh [--env-file <fichero>] <db-....sql.gz> [uploads-....tar.gz]
+#    sh backend/scripts/restore.sh [--env-file <fichero>] [--identity <clave-age>] \
+#                                  <db-....sql.gz[.age]> [uploads-....tar.gz[.age]]
+#
+#  Copias cifradas (`.age`, ver backup-cron.sh): se descifran con la clave PRIVADA de
+#  `age` que pases con `--identity` (o en BACKUP_AGE_IDENTITY), a un temporal de
+#  TMPDIR que se borra al salir, antes de comprobar nada. Necesita `age` en esta
+#  máquina (`apt install age`, `brew install age`).
 #
 #  Ejemplos:
 #    sh backend/scripts/restore.sh backups/db-20260619-030000.sql.gz \
@@ -46,14 +52,24 @@ fail() {
 }
 
 usage() {
-  echo "Uso: sh backend/scripts/restore.sh [--env-file <fichero>] <db-....sql.gz> [uploads-....tar.gz]" >&2
+  echo "Uso: sh backend/scripts/restore.sh [--env-file <fichero>] [--identity <clave-age>] <db-....sql.gz[.age]> [uploads-....tar.gz[.age]]" >&2
   exit 1
 }
 
 ENV_FILE=".env"
 ENV_FILE_GIVEN=0
+IDENTITY="${BACKUP_AGE_IDENTITY:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
+    --identity)
+      [ $# -ge 2 ] || usage
+      IDENTITY="$2"
+      shift 2
+      ;;
+    --identity=*)
+      IDENTITY="${1#--identity=}"
+      shift
+      ;;
     --env-file)
       [ $# -ge 2 ] || usage
       ENV_FILE="$2"
@@ -83,11 +99,38 @@ if [ -n "$UPLOADS_TAR" ]; then
   [ -f "$UPLOADS_TAR" ] || fail "No existe el archivo de uploads: $UPLOADS_TAR"
 fi
 
+# Temporales de esta restauración (descifrado e importación), en una carpeta propia
+# que se borra al salir, también si algo falla.
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+# Copias cifradas: se descifran ANTES de cualquier comprobación, sin tocar nada.
+decrypt_to() {
+  [ -n "$IDENTITY" ] || fail "$1 está cifrado: pasa la identidad de age (su clave privada) con --identity <fichero> o BACKUP_AGE_IDENTITY."
+  [ -f "$IDENTITY" ] || fail "No existe el fichero de identidad de age: $IDENTITY"
+  command -v age >/dev/null 2>&1 || fail "Falta \`age\` para descifrar $1 (apt install age / brew install age)."
+  age -d -i "$IDENTITY" -o "$2" "$1" || fail "No se pudo descifrar $1 con $IDENTITY (¿clave equivocada o archivo dañado?)."
+}
+DB_SOURCE="$DB_DUMP"
+UPLOADS_SOURCE="$UPLOADS_TAR"
+case "$DB_DUMP" in
+  *.age)
+    decrypt_to "$DB_DUMP" "$TMP_DIR/db.sql.gz"
+    DB_DUMP="$TMP_DIR/db.sql.gz"
+    ;;
+esac
+case "$UPLOADS_TAR" in
+  *.age)
+    decrypt_to "$UPLOADS_TAR" "$TMP_DIR/uploads.tar.gz"
+    UPLOADS_TAR="$TMP_DIR/uploads.tar.gz"
+    ;;
+esac
+
 # Integridad ANTES de pedir confirmación: un archivo corrupto o truncado se descubre aquí,
 # no a mitad de una restauración que ya ha empezado a sobrescribir datos.
-gzip -t "$DB_DUMP" || fail "El volcado está corrupto o truncado: $DB_DUMP"
+gzip -t "$DB_DUMP" || fail "El volcado está corrupto o truncado: $DB_SOURCE"
 if [ -n "$UPLOADS_TAR" ]; then
-  gzip -t "$UPLOADS_TAR" || fail "El archivo de uploads está corrupto o truncado: $UPLOADS_TAR"
+  gzip -t "$UPLOADS_TAR" || fail "El archivo de uploads está corrupto o truncado: $UPLOADS_SOURCE"
 fi
 
 # MYSQL_USER, MYSQL_PASSWORD y MYSQL_DATABASE del fichero de entorno, leído como datos
@@ -111,8 +154,8 @@ compose() {
 }
 
 echo "⚠️  Vas a RESTAURAR y SOBREESCRIBIR:"
-echo "    DB '$DB_NAME'  ←  $DB_DUMP"
-[ -n "$UPLOADS_TAR" ] && echo "    uploads        ←  $UPLOADS_TAR"
+echo "    DB '$DB_NAME'  ←  $DB_SOURCE"
+[ -n "$UPLOADS_TAR" ] && echo "    uploads        ←  $UPLOADS_SOURCE"
 printf "    ¿Continuar? Escribe 'restore' para confirmar: "
 read -r CONFIRM
 if [ "$CONFIRM" != "restore" ]; then
@@ -124,8 +167,7 @@ echo "→ Verificando que el contenedor 'db' está arriba…"
 compose ps db >/dev/null 2>&1 || fail "El servicio 'db' no está corriendo."
 
 echo "→ Restaurando base de datos…"
-TMP_SQL="$(mktemp)"
-trap 'rm -f "$TMP_SQL"' EXIT
+TMP_SQL="$TMP_DIR/import.sql"
 gunzip -c "$DB_DUMP" > "$TMP_SQL" || fail "No se pudo descomprimir el volcado: $DB_DUMP"
 [ -s "$TMP_SQL" ] || fail "El volcado está vacío: $DB_DUMP"
 # MYSQL_PWD (no -p…): ver backup.sh. El dump recrea las tablas.

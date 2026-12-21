@@ -1,16 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   INTERNAL_SECRET_HEADER,
+  canonicalInternalRequest,
   hasValidInternalSecret,
   internalSecretHeaders,
+  isReadOnlyGraphqlDocument,
+  signInternalRequest,
+  verifyInternalRequest,
+  verifyInternalSignature,
 } from "./internal-secret";
 
 // ============================================================================
-//  Secreto interno compartido BFF → WordPress.
+//  Firma interna BFF ↔ WordPress (y la cabecera antigua, en transición).
 //
 //  El mu-plugin `hwe-bff-only` solo deja pasar a GraphQL, la Store API y
-//  `hwe/v1/auth|consent` a quien presente este secreto (o a WP-CLI). Es una
-//  credencial, no una suposición sobre la red.
+//  `hwe/v1/auth|consent` a quien llegue firmado (o a WP-CLI). Es una credencial,
+//  no una suposición sobre la red, y el secreto ya no viaja.
 // ============================================================================
 
 let saved: string | undefined;
@@ -22,7 +27,7 @@ afterEach(() => {
   else process.env.HWE_REVALIDATION_SECRET = saved;
 });
 
-describe("internalSecretHeaders", () => {
+describe("internalSecretHeaders (obsoleta: el secreto en claro)", () => {
   it("lleva el secreto en X-HWE-Internal-Secret", () => {
     process.env.HWE_REVALIDATION_SECRET = "secreto-de-prueba";
 
@@ -59,7 +64,7 @@ describe("internalSecretHeaders", () => {
   });
 });
 
-describe("hasValidInternalSecret", () => {
+describe("hasValidInternalSecret con la cabecera antigua (transición)", () => {
   const SECRET = "dummy-ci-revalidation-secret-24-chars";
   const req = (value?: string) =>
     new Request("https://tienda.example/x", {
@@ -87,5 +92,264 @@ describe("hasValidInternalSecret", () => {
 
     expect(hasValidInternalSecret(req(""))).toBe(false);
     expect(hasValidInternalSecret(req("cualquiera"))).toBe(false);
+  });
+});
+
+// ── La firma ─────────────────────────────────────────────────────────────────
+
+const KEY = "clave-de-vector-0123456789";
+const NOW_S = 1767225600;
+const NOW = NOW_S * 1000;
+
+function signedRequest(
+  url: string,
+  init: {
+    method?: string;
+    body?: string;
+    headers?: Record<string, string>;
+    timed?: boolean;
+  },
+  now = NOW,
+): Request {
+  const headers = init.headers ?? {};
+  return new Request(url, {
+    method: init.method ?? "GET",
+    body: init.body,
+    headers: {
+      ...headers,
+      ...signInternalRequest({
+        method: init.method ?? "GET",
+        url,
+        body: init.body,
+        headers,
+        timed: init.timed,
+        now,
+      }),
+    },
+  });
+}
+
+describe("la firma interna", () => {
+  beforeEach(() => vi.stubEnv("HWE_REVALIDATION_SECRET", KEY));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("coincide byte a byte con el vector fijo que comprueba PHPUnit (InternalSignatureTest)", () => {
+    const signed = signInternalRequest({
+      method: "post",
+      url: "http://wp.interno:8080/graphql?lang=es",
+      body: '{"query":"query { ok }"}',
+      headers: { "X-HWE-Access-User": "7", "X-HWE-Scope": "tienda-b" },
+      now: NOW + 999,
+    });
+
+    expect(signed).toEqual({
+      "X-HWE-Timestamp": String(NOW_S),
+      "X-HWE-Content-SHA256":
+        "637eb1b4954871bd4ce503ac78cd49bb898e80275eaf922791da02aba5cbb121",
+      "X-HWE-Internal-Signature":
+        "v1=b658019459b8038c4d9cf6e32cdec162ca9af64d1a42e68ca8ccf030699c004e",
+    });
+    expect(
+      signInternalRequest({ url: "http://wp/wp-json/hwe/v1/config", timed: false })[
+        "X-HWE-Internal-Signature"
+      ],
+    ).toBe("v1=7bc5f39c7e8f3d8dbdb58e2ad41966be946363087e7cf8c3c484479e0e83cbde");
+    expect(
+      canonicalInternalRequest({
+        method: "get",
+        path: "/x",
+        timestamp: null,
+        contentSha: "AB",
+      }),
+    ).toBe(
+      "HWE-HMAC-SHA256-V1\nGET\n/x\n-\nab\nx-hwe-access-user:\nx-hwe-scope:\nx-hwe-scope-isolation:",
+    );
+  });
+
+  it("el secreto no viaja en ninguna cabecera", () => {
+    const signed = signInternalRequest({ url: "http://wp/x", body: KEY, now: NOW });
+
+    expect(Object.values(signed).join("\n")).not.toContain(KEY);
+  });
+
+  it("sin secreto no firma nada", () => {
+    vi.stubEnv("HWE_REVALIDATION_SECRET", " ");
+
+    expect(signInternalRequest({ url: "http://wp/x" })).toEqual({});
+  });
+
+  it("una petición firmada pasa, con su cuerpo", () => {
+    const request = signedRequest("http://bff/api/revalidate", {
+      method: "POST",
+      body: "{}",
+    });
+
+    expect(verifyInternalSignature(request, "{}", NOW)).toBe("timed");
+  });
+
+  it.each([
+    ["en el límite hacia atrás", -300, "timed"],
+    ["en el límite hacia delante", 300, "timed"],
+    ["caducada", -301, null],
+    ["del futuro", 301, null],
+  ])("ventana de ±5 minutos: %s", (_label, offsetS, expected) => {
+    const request = signedRequest("http://bff/x", {}, NOW + offsetS * 1000);
+
+    expect(verifyInternalSignature(request, "", NOW)).toBe(expected);
+  });
+
+  it.each<[string, (h: Headers) => void, string | undefined, string]>([
+    [
+      "sin firma",
+      (h) => h.delete("x-hwe-internal-signature"),
+      undefined,
+      "http://bff/x?a=1",
+    ],
+    [
+      "firma alterada",
+      (h) => h.set("x-hwe-internal-signature", `v1=${"0".repeat(64)}`),
+      undefined,
+      "http://bff/x?a=1",
+    ],
+    [
+      "otra hora",
+      (h) => h.set("x-hwe-timestamp", String(NOW_S - 1)),
+      undefined,
+      "http://bff/x?a=1",
+    ],
+    [
+      "sin hora (degradada)",
+      (h) => h.delete("x-hwe-timestamp"),
+      undefined,
+      "http://bff/x?a=1",
+    ],
+    [
+      "otro resumen de cuerpo",
+      (h) => h.set("x-hwe-content-sha256", "a".repeat(64)),
+      undefined,
+      "http://bff/x?a=1",
+    ],
+    [
+      "otro ámbito",
+      (h) => h.set("x-hwe-scope", "tienda-b"),
+      undefined,
+      "http://bff/x?a=1",
+    ],
+    [
+      "otro usuario de acceso",
+      (h) => h.set("x-hwe-access-user", "1"),
+      undefined,
+      "http://bff/x?a=1",
+    ],
+    ["otro cuerpo", () => {}, '{"tag":"*"}', "http://bff/x?a=1"],
+    ["otra ruta", () => {}, undefined, "http://bff/y?a=1"],
+    ["otra consulta", () => {}, undefined, "http://bff/x?a=2"],
+  ])("rechaza %s", (_label, tamper, body, url) => {
+    const original = signedRequest("http://bff/x?a=1", {
+      method: "POST",
+      body: '{"tag":"menus"}',
+    });
+    const headers = new Headers(original.headers);
+    tamper(headers);
+    const request = new Request(url, {
+      method: "POST",
+      headers,
+      body: body ?? '{"tag":"menus"}',
+    });
+
+    expect(verifyInternalSignature(request, body ?? '{"tag":"menus"}', NOW)).toBeNull();
+  });
+
+  it("otro método no vale", () => {
+    const original = signedRequest("http://bff/x", {});
+    const request = new Request("http://bff/x", {
+      method: "DELETE",
+      headers: original.headers,
+    });
+
+    expect(verifyInternalSignature(request, "", NOW)).toBeNull();
+  });
+
+  it("la firma «sin hora» se reconoce como tal", () => {
+    const request = signedRequest("http://wp/wp-json/hwe/v1/config", { timed: false });
+
+    expect(verifyInternalSignature(request, "", NOW)).toBe("untimed");
+  });
+
+  it("solo los documentos sin mutaciones ni suscripciones se firman sin hora", () => {
+    expect(isReadOnlyGraphqlDocument("query P { products { id } }")).toBe(true);
+    expect(isReadOnlyGraphqlDocument("{ ok }")).toBe(true);
+    expect(isReadOnlyGraphqlDocument("mutation { a }")).toBe(false);
+    expect(isReadOnlyGraphqlDocument("  MUTATION X { a }")).toBe(false);
+    expect(isReadOnlyGraphqlDocument("subscription { a }")).toBe(false);
+  });
+});
+
+describe("rutas que solo llama WordPress", () => {
+  beforeEach(() => vi.stubEnv("HWE_REVALIDATION_SECRET", KEY));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it("verifyInternalRequest lee el cuerpo de un clon y exige la firma con hora", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const ok = signedRequest("http://bff/api/x", { method: "POST", body: '{"a":1}' });
+
+    expect(await verifyInternalRequest(ok)).toBe(true);
+    expect(await ok.text()).toBe('{"a":1}');
+
+    const untimed = signedRequest("http://bff/api/x", { timed: false });
+    expect(await verifyInternalRequest(untimed)).toBe(false);
+  });
+
+  it("verifyInternalRequest rechaza un cuerpo cambiado", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const original = signedRequest("http://bff/api/x", {
+      method: "POST",
+      body: '{"a":1}',
+    });
+    const forged = new Request(original.url, {
+      method: "POST",
+      headers: original.headers,
+      body: '{"a":2}',
+    });
+
+    expect(await verifyInternalRequest(forged)).toBe(false);
+  });
+
+  it("el proxy (síncrono) acepta la firma con hora sin leer el cuerpo y rechaza la caducada", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+
+    expect(hasValidInternalSecret(signedRequest("http://bff/api/x", {}))).toBe(true);
+    expect(
+      hasValidInternalSecret(signedRequest("http://bff/api/x", {}, NOW - 600_000)),
+    ).toBe(false);
+    expect(
+      hasValidInternalSecret(signedRequest("http://bff/api/x", { timed: false })),
+    ).toBe(false);
+  });
+
+  it("una firma inválida no se rescata con la cabecera antigua en la misma petición", () => {
+    const original = signedRequest("http://bff/api/x", {}, NOW - 600_000);
+    const headers = new Headers(original.headers);
+    headers.set(INTERNAL_SECRET_HEADER, KEY);
+
+    expect(hasValidInternalSecret(new Request("http://bff/api/x", { headers }))).toBe(
+      false,
+    );
+  });
+
+  it("HWE_INTERNAL_LEGACY_SECRET=false apaga la cabecera antigua antes de la v2.21.0", async () => {
+    const legacy = () =>
+      new Request("http://bff/api/x", { headers: { [INTERNAL_SECRET_HEADER]: KEY } });
+    expect(hasValidInternalSecret(legacy())).toBe(true);
+
+    vi.stubEnv("HWE_INTERNAL_LEGACY_SECRET", "false");
+    expect(hasValidInternalSecret(legacy())).toBe(false);
+    expect(await verifyInternalRequest(legacy())).toBe(false);
   });
 });

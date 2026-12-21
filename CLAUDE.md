@@ -185,7 +185,8 @@ Reglas de oro (no las rompas — `AGENTS.md §2, §7`):
   idempotencia viven en los Route Handlers (Node), no en el middleware. En Next 16 `middleware`
   se renombró a `proxy`.
 - **WordPress solo atiende al BFF** (`hwe-bff-only`): toda llamada del BFF a WordPress lleva
-  `X-HWE-Internal-Secret` (`HWE_REVALIDATION_SECRET`) vía `wpFetch` o los clientes de GraphQL/wc/Store
+  la firma interna (`X-HWE-Internal-Signature`, HMAC con `HWE_REVALIDATION_SECRET`; el secreto no viaja)
+  vía `wpFetch` o los clientes de GraphQL/wc/Store
   API; un test rompe si una ruta usa `fetch` a WordPress por su cuenta.
 - **Dos clientes de WooCommerce distintos**: `lib/woocommerce/client.ts` (WC REST `wc/v3` con
   `ck/cs`, para pedidos/cliente y autorización anti-IDOR) vs `store-client.ts` (Store API con
@@ -195,7 +196,7 @@ Reglas de oro (no las rompas — `AGENTS.md §2, §7`):
 - **Pagos**: capa agnóstica en `lib/payments/`. Wompi y Aval Pay están de punta a punta (pasarela y
   credenciales desde el Control Center); `noop` es solo de pruebas y PayU/Bold son stubs (501). Añadir pasarela = implementar `PaymentProvider` sin tocar el checkout.
 - **Secreto interno del BFF** para llamadas server-to-server (p. ej. `2fa-status`) es
-  `HWE_REVALIDATION_SECRET`, en la cabecera `X-HWE-Internal-Secret`.
+  `HWE_REVALIDATION_SECRET`: con él se firma la petición (`X-HWE-Internal-Signature`, HMAC; el secreto no viaja).
 - **Banners** (módulo `banners`): los administra el plugin **HWE Banners**, no el
   Control Center. CPT `hwe_banner` → REST `hwe-banners/v1/banners` → lector core
   `lib/banners/getBanner(type, location, locale)` (ISR tag `banners`), gateado por el módulo

@@ -1,18 +1,19 @@
 import "server-only";
 import { scopeHeaders } from "@/lib/hosts/scope-context";
 import {
-  INTERNAL_SECRET_HEADER,
-  internalSecretHeaders,
+  signInternalRequest,
+  withoutInternalAuth,
+  type SignableBody,
 } from "@/lib/security/internal-secret";
 
 // ============================================================================
 //  Llamadas del BFF a WordPress por la red interna — SOLO servidor.
 //
 //  Con el mu-plugin `hwe-bff-only`, WordPress rechaza (404) GraphQL, la Store API
-//  y `hwe/v1/auth|consent` sin el secreto interno. Para que NINGUNA llamada se
-//  olvide de él, las rutas y librerías no construyen URLs de WordPress ni llaman a
+//  y `hwe/v1/auth|consent` sin la firma interna. Para que NINGUNA llamada se
+//  olvide de ella, las rutas y librerías no construyen URLs de WordPress ni llaman a
 //  `fetch` por su cuenta: usan `wpFetch`. Los clientes de GraphQL, wc/v3 y Store API
-//  hacen lo mismo con `internalSecretHeaders()`. La guarda
+//  hacen lo mismo con `signInternalRequest()`. La guarda
 //  `lib/security/wordpress-calls.test.ts` lo comprueba sobre todo el código.
 // ============================================================================
 
@@ -41,37 +42,76 @@ export type WpFetchInit = RequestInit & {
   next?: { revalidate?: number | false; tags?: string[] };
 };
 
-/** Cabeceras como objeto plano, sin la del secreto (se vuelve a poner siempre la nuestra). */
-function withoutInternalSecret(
-  headers: HeadersInit | undefined,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!headers) return out;
-  const entries =
-    headers instanceof Headers
-      ? Array.from(headers.entries())
-      : Array.isArray(headers)
-        ? headers
-        : Object.entries(headers);
-  for (const [name, value] of entries) {
-    if (name.toLowerCase() !== INTERNAL_SECRET_HEADER.toLowerCase()) out[name] = value;
+/**
+ * El cuerpo como algo que se puede firmar byte a byte. `URLSearchParams` se pasa a texto
+ * (con su `Content-Type`, que `fetch` ya no pondría solo). Un `FormData`, un `Blob` o un
+ * stream no se firman: WordPress no puede leer el cuerpo crudo de un multipart.
+ */
+function signableBody(
+  body: RequestInit["body"],
+  headers: Record<string, string>,
+): SignableBody {
+  if (body === undefined || body === null) return body;
+  if (
+    typeof body === "string" ||
+    body instanceof Uint8Array ||
+    body instanceof ArrayBuffer
+  ) {
+    return body;
   }
-  return out;
+  if (body instanceof URLSearchParams) {
+    if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+      headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+    }
+    return body.toString();
+  }
+  throw new TypeError(
+    "wpFetch: cuerpo no firmable (FormData, Blob o stream). Las llamadas internas a WordPress van en JSON.",
+  );
+}
+
+/** ¿Next guardará esta respuesta en su caché de datos? (entonces se firma sin hora) */
+function cacheableRead(method: string, init: WpFetchInit): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (init.cache === "no-store") return false;
+  const next = init.next;
+  const revalidate = next?.revalidate;
+  const hasTags = Array.isArray(next?.tags) && next.tags.length > 0;
+  return (
+    init.cache === "force-cache" ||
+    hasTags ||
+    (typeof revalidate === "number" && revalidate > 0)
+  );
 }
 
 /**
- * `fetch` a una ruta de WordPress (`/wp-json/…`) con el secreto interno. El llamador no
- * puede sustituirlo: se descarta cualquier cabecera con ese nombre, con cualquier
- * capitalización, y se pone la propia.
+ * `fetch` a una ruta de WordPress (`/wp-json/…`) firmado con la firma interna
+ * (`lib/security/internal-secret.ts`). El llamador no puede sustituirla: se descarta
+ * cualquier cabecera de la firma, con cualquier capitalización, y se pone la propia,
+ * calculada sobre las cabeceras finales (ámbito incluido) y el cuerpo que viaja. Las
+ * lecturas que Next cachea se firman sin hora (si no, la caché no acertaría nunca).
  */
-export function wpFetch(path: string, init: WpFetchInit = {}): Promise<Response> {
-  return fetch(`${wpBaseUrl()}${path}`, {
+export async function wpFetch(path: string, init: WpFetchInit = {}): Promise<Response> {
+  const url = `${wpBaseUrl()}${path}`;
+  const method = (init.method ?? "GET").toUpperCase();
+  // El ámbito (tiendas por host) lo pone el BFF; nunca el llamador.
+  const headers: Record<string, string> = {
+    ...withoutInternalAuth(init.headers),
+    ...scopeHeaders(),
+  };
+  const body = signableBody(init.body, headers);
+  return fetch(url, {
     ...init,
-    // El ámbito (tiendas por host) lo pone el BFF; nunca el llamador.
+    ...(body !== undefined ? { body: body as BodyInit | null } : {}),
     headers: {
-      ...withoutInternalSecret(init.headers),
-      ...scopeHeaders(),
-      ...internalSecretHeaders(),
+      ...headers,
+      ...signInternalRequest({
+        method,
+        url,
+        body,
+        headers,
+        timed: !cacheableRead(method, init),
+      }),
     },
   });
 }

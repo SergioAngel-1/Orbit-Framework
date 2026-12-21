@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getRedis } from "@/lib/redis/client";
 import { logger } from "@/lib/observability/logger";
 import { wpGraphqlUrl, wpIsConfigured } from "@/lib/wordpress/internal-fetch";
-import { internalSecretHeaders } from "@/lib/security/internal-secret";
+import { signInternalRequest } from "@/lib/security/internal-secret";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +34,7 @@ async function checkWordPress(): Promise<"ok" | "down" | "unknown"> {
     const timer = setTimeout(() => controller.abort(), 3000);
     const res = await fetch(url, {
       method: "OPTIONS",
-      headers: internalSecretHeaders(),
+      headers: signInternalRequest({ method: "OPTIONS", url }),
       signal: controller.signal,
       cache: "no-store",
     });

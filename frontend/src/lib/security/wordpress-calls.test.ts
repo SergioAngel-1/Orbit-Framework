@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // ============================================================================
 //  Guarda estructural: TODA llamada del BFF a WordPress pasa por un cliente que
-//  añade el secreto interno.
+//  la firma con la firma interna.
 //
 //  Con `hwe-bff-only`, una llamada a GraphQL, la Store API o `hwe/v1/auth|consent`
 //  sin el secreto recibe un 404 de WordPress. Un `fetch` suelto que se cuele en
@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 
 const SRC = path.resolve(__dirname, "../..");
 
-/** Módulos que construyen URLs de WordPress; todos añaden `internalSecretHeaders()`. */
+/** Módulos que construyen URLs de WordPress; todos firman con `signInternalRequest()`. */
 const WORDPRESS_CLIENTS = new Set([
   "lib/wordpress/internal-fetch.ts", // REST de WordPress (hwe/v1, wp/v2…) y la URL base
   "lib/graphql-client.ts", // GraphQL
@@ -102,12 +102,22 @@ describe("llamadas del BFF a WordPress", () => {
     }
   });
 
-  it("todo cliente añade internalSecretHeaders()", () => {
+  it("todo cliente firma con signInternalRequest()", () => {
     for (const rel of WORDPRESS_CLIENTS) {
       const file = files.find((f) => f.rel === rel);
       expect(file, rel).toBeDefined();
-      expect(file!.code, rel).toMatch(/internalSecretHeaders\(\)/);
+      expect(file!.code, rel).toMatch(/signInternalRequest\(/);
     }
+  });
+
+  it("el núcleo ya no envía el secreto en claro (internalSecretHeaders, obsoleta)", () => {
+    const offenders = files.filter(
+      (f) =>
+        f.rel !== "lib/security/internal-secret.ts" &&
+        /internalSecretHeaders\(\)/.test(f.code),
+    );
+
+    expect(offenders.map((f) => f.rel)).toEqual([]);
   });
 
   it("el secreto interno nunca llega a un componente de cliente", () => {

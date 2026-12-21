@@ -120,7 +120,7 @@ describe("wcFetch: salto interno por HTTP", () => {
     expect(sentHeaders().has("x-forwarded-proto")).toBe(false);
   });
 
-  it("sigue mandando las credenciales Basic y el secreto interno", async () => {
+  it("sigue mandando las credenciales Basic y la firma interna (sin el secreto)", async () => {
     const { wcFetch } = await loadClient("http://wordpress:80/wp-json/wc/v3");
 
     await wcFetch("/orders/1");
@@ -128,6 +128,7 @@ describe("wcFetch: salto interno por HTTP", () => {
     expect(sentHeaders().get("authorization")).toBe(
       `Basic ${Buffer.from("ck_test:cs_test").toString("base64")}`,
     );
-    expect(sentHeaders().get("x-hwe-internal-secret")).toBe("secreto-interno");
+    expect(sentHeaders().get("x-hwe-internal-signature")).toMatch(/^v1=[0-9a-f]{64}$/);
+    expect(sentHeaders().get("x-hwe-internal-secret")).toBeNull();
   });
 });

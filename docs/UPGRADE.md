@@ -917,6 +917,56 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
 - Si tu instancia tiene un workflow de despliegue propio que llama
   `docker compose -f docker-compose.prod.yml`, quita el `-f` (o pásale todas las capas).
 
+## 3.25 v2.19.1 → v2.20.0 (nota de actualización)
+
+- **CI:** se dispara también en `master`, y el modo instancia se deduce de
+  `tools/boundaries.local.json` si no tienes la variable `HWE_INSTANCE`. No hay que hacer nada; si
+  la tenías puesta, sigue mandando (`false` fuerza el modo framework).
+- **Copias cifradas y fuera del servidor (recomendado antes de salir a producción).**
+  Reconstruye la imagen de copias (`docker compose build backup`: trae `age` y `rclone`) y
+  sigue `docs/RUNBOOK.md` §1: `BACKUP_AGE_RECIPIENTS`, `BACKUP_RCLONE_REMOTE`,
+  `BACKUP_REMOTE_RETAIN_DAYS` y la capa `docker-compose.backup-offsite.yml` en `COMPOSE_FILE`
+  (si ya tienes capas, añádela a la lista y a `COMPOSE_FILE_PROD` del CI). Sin hacer nada, las
+  copias siguen como antes, ahora con un aviso en cada corrida. Si tenías un cron del host que
+  sincroniza `./backups`, cámbialo para subir solo `*.age` o quítalo si usas el remoto.
+- **Firma de las llamadas internas (seguridad; BREAKING diferido a la v2.21.0).** El BFF y
+  WordPress ya no se mandan el secreto en claro: firman cada llamada con HMAC-SHA256
+  (`X-HWE-Timestamp`, `X-HWE-Content-SHA256`, `X-HWE-Internal-Signature`; formato en
+  `backend/wp-content/mu-plugins/hwe-bff-secret.php`). Lo que tienes que hacer:
+  1. **Relojes en hora.** El frontend y WordPress tienen que estar a menos de 5 minutos (NTP en
+     el host basta; los contenedores usan su reloj). Con más deriva, WordPress responde 404 y el
+     log dice «fuera de la ventana… NTP».
+  2. **Código de instancia.** Si llamas a WordPress con `wpFetch` (o los clientes del núcleo) y
+     compruebas con `hwe_has_internal_secret()`, no hay nada que cambiar. Si `wpFetch` recibe un
+     `FormData`, un `Blob` o un stream, ahora lanza: envía JSON. Si una ruta tuya entrega
+     secretos, pásale `true` (`hwe_has_internal_secret( $request, true )`) para exigir la firma
+     con hora.
+  3. **Scripts propios** que llamen a WordPress con `X-HWE-Internal-Secret` (o a
+     `/api/revalidate` con `X-HWE-Signature`) siguen funcionando hasta la v2.21.0, con un aviso
+     en el log; pásalos a la firma (en Node, `signInternalRequest()` de
+     `frontend/src/lib/security/internal-secret.ts` hace la cuenta; en otro lenguaje, la receta
+     está en la cabecera de `hwe-bff-secret.php`). Los `backend/scripts/verify-*.sh` y
+     `warm-cache.sh` del núcleo usan todavía la cabecera antigua y se migran antes de la
+     v2.21.0.
+  4. **Cuando todo firme**, apaga la cabecera antigua: `HWE_INTERNAL_LEGACY_SECRET=false` en el
+     entorno del frontend y `define( 'HWE_INTERNAL_LEGACY_SECRET', false );` en `wp-config.php`.
+     La v2.21.0 (como tarde, el 2027-03-31) la retira.
+  **Orden del despliegue:** WordPress antes que el frontend, o los dos a la vez (un
+  `docker compose up -d` de la release los recrea juntos). Un WordPress nuevo acepta al BFF viejo
+  (cabecera antigua) y envía a `/api/revalidate` las dos firmas, para un frontend aún sin
+  actualizar; un frontend nuevo contra un WordPress viejo recibiría 404 en todo, porque ya no
+  envía el secreto.
+- **Sitemap con fichas del CMS sin redesplegar (contrato 2.10.0, opcional).** Si tu instancia
+  generaba sus entradas del sitemap antes del build (un script que escribía un JSON leído por
+  `sitemap.pages`), puedes pasarlas a un proveedor en `InstanceRegistry.sitemap.dynamic`:
+  `{ id: "catalogo", tags: ["products"], load: () => import("./lib/seo/sitemap-entries").then((m) => m.sitemapEntries()) }`.
+  `load` devuelve las entradas con rutas INTERNAS (`path`, y si hace falta `locales`, `paths`
+  por idioma y `lastModified` ISO); el núcleo las guarda en la caché de datos con `tags`
+  (etiquetas del núcleo o de tus `revalidationTags`) y `revalidate` (300 s por defecto), y las
+  publica en `segment` (por defecto `catalogo`). Importa el lector de forma perezosa: el registro
+  lo carga también el proxy. Si el proveedor falla, el sitemap sale sin sus entradas y el log
+  dice `instance.sitemap.provider_failed`. Sin el campo, nada cambia.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

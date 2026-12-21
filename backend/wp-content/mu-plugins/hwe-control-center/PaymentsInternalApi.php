@@ -9,7 +9,7 @@ namespace HWE\ControlCenter;
  * con los secretos DESCIFRADOS. El BFF lo lee server-to-server al crear un cobro y al
  * verificar cada webhook (ver `lib/payments/credentials.ts` en el frontend, tarea 40).
  *
- * - Exige el secreto interno del BFF (`X-HWE-Internal-Secret`): sin él, 401 sin cuerpo útil.
+ * - Exige la firma interna del BFF (`X-HWE-Internal-Signature`) CON hora: sin ella, 401 sin cuerpo útil.
  * - Nunca pasa por la config pública (`/hwe/v1/config`) ni por sus cachés.
  * - `provider` es el valor GUARDADO (null si nadie lo ha elegido nunca): el BFF decide
  *   entonces con su entorno, no con el default del esquema.
@@ -64,7 +64,8 @@ class PaymentsInternalApi {
         register_rest_route(self::NAMESPACE, self::ROUTE, [
             'methods'             => 'GET',
             'permission_callback' => static function (\WP_REST_Request $request): bool {
-                return function_exists('hwe_has_internal_secret') && hwe_has_internal_secret($request);
+                // Entrega secretos: solo con la firma CON hora (la «sin hora» es para lecturas cacheables).
+                return function_exists('hwe_has_internal_secret') && hwe_has_internal_secret($request, true);
             },
             'callback'            => [self::class, 'handleGet'],
         ]);

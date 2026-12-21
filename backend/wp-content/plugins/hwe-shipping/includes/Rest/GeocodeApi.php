@@ -12,7 +12,7 @@ use HWE\Shipping\Rates\GeoPoint;
  *   POST hwe-shipping/v1/geocode          { query }     → { results: [{ lat, lng, label }] }, máx. 5
  *   POST hwe-shipping/v1/reverse-geocode  { lat, lng }  → { label }
  *
- * Solo las llama el BFF con `X-HWE-Internal-Secret`: sin el secreto (o si la función de comprobación
+ * Solo las llama el BFF con la firma interna `X-HWE-Internal-Signature`: sin ella (o si la función de comprobación
  * no está cargada) responde 401 y no se toca ni la red ni la caché. La clave del proveedor no sale
  * de aquí, y la respuesta tampoco dice qué proveedor respondió ni con qué precisión: el BFF no lo
  * necesita y no debe saberlo.

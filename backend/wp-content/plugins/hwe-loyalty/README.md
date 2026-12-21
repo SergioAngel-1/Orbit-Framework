@@ -270,8 +270,8 @@ si el envío salió bien; nunca su email, login ni id. Los motivos estables son 
 
 ## Rutas internas (`hwe/v1/loyalty/…`)
 
-Las consume **solo el BFF**, con `X-HWE-Internal-Secret`; `hwe-bff-only` cierra todo
-`/hwe/v1/loyalty/` (sin el secreto responde 404, como una ruta inexistente) y el `user_id` sale
+Las consume **solo el BFF**, con la firma interna `X-HWE-Internal-Signature`; `hwe-bff-only` cierra todo
+`/hwe/v1/loyalty/` (sin la firma responde 404, como una ruta inexistente) y el `user_id` sale
 siempre de la sesión verificada, nunca del navegador. Con el módulo o el interruptor de la función
 apagados responden `404 rest_no_route`.
 

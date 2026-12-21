@@ -13,7 +13,7 @@ seguridad se toma ahí, **fallando cerrado** cuando falta una pieza.
 
 | Amenaza | Mitigación | Dónde |
 |---------|-----------|-------|
-| Acceso directo a WordPress (GraphQL, Store API, `hwe/v1/auth\|consent`) saltándose el BFF | `hwe-bff-only`: 404 salvo `X-HWE-Internal-Secret` (comparación en tiempo constante) o WP-CLI; todo el BFF lo envía vía un único cliente (`wpFetch`/clientes de GraphQL, wc/v3 y Store API); un test impide llamadas a WordPress por otra vía | `mu-plugins/hwe-bff-only.php`, `lib/wordpress/internal-fetch.ts` |
+| Acceso directo a WordPress (GraphQL, Store API, `hwe/v1/auth\|consent`) saltándose el BFF | `hwe-bff-only`: 404 salvo la firma interna `X-HWE-Internal-Signature` (HMAC con `HWE_REVALIDATION_SECRET`: el secreto no viaja; ventana de ±5 min, comparación en tiempo constante) o WP-CLI; todo el BFF lo envía vía un único cliente (`wpFetch`/clientes de GraphQL, wc/v3 y Store API); un test impide llamadas a WordPress por otra vía | `mu-plugins/hwe-bff-only.php`, `mu-plugins/hwe-bff-secret.php`, `lib/wordpress/internal-fetch.ts`, `lib/security/internal-secret.ts` |
 | Robo de credenciales WooCommerce | Proxy BFF, `server-only`, env sin `NEXT_PUBLIC_` | `lib/woocommerce/*` |
 | XSS → robo de sesión | JWT en cookie `httpOnly`, CSP, `sanitizeHtml` para HTML del CMS (fuerza `rel="noopener noreferrer"`), `safeJsonLd`, tokens de diseño validados por tipo antes de inyectarse | `next.config.mjs`, `lib/security/sanitize.ts` |
 | SVG subido con script | Allowlist de MIME y saneado al subir (sin scripts, handlers, entidades externas, `href` con esquemas peligrosos ni animaciones SMIL que los cambien); solo usuarios con `upload_files` | `mu-plugins/hwe-svg-uploads.php` |

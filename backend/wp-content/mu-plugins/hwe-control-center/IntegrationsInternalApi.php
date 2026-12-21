@@ -8,7 +8,7 @@ namespace HWE\ControlCenter;
  * Credenciales de integraciones que el navegador no debe ver (DESCIFRADAS). Cada
  * integración futura sigue este patrón con su propio id (`meta-capi` es la primera).
  *
- * - Exige el secreto interno del BFF (`X-HWE-Internal-Secret`): sin él, 401 sin cuerpo útil.
+ * - Exige la firma interna del BFF (`X-HWE-Internal-Signature`) CON hora: sin ella, 401 sin cuerpo útil.
  * - Nunca pasa por la config pública (`/hwe/v1/config`) ni por sus cachés.
  *
  * `meta-capi`: token de la Conversions API de Meta y código de prueba. El píxel (su id)
@@ -27,7 +27,8 @@ class IntegrationsInternalApi {
         register_rest_route(self::NAMESPACE, '/integrations/meta-capi', [
             'methods'             => 'GET',
             'permission_callback' => static function (\WP_REST_Request $request): bool {
-                return function_exists('hwe_has_internal_secret') && hwe_has_internal_secret($request);
+                // Entrega secretos: solo con la firma CON hora (la «sin hora» es para lecturas cacheables).
+                return function_exists('hwe_has_internal_secret') && hwe_has_internal_secret($request, true);
             },
             'callback'            => [self::class, 'handleMetaCapi'],
         ]);

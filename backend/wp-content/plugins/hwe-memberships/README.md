@@ -289,8 +289,8 @@ por trozos de 1.000) y el BFF limita la emisión a 10 por minuto y socio.
 
 ## Rutas internas
 
-Namespace `hwe/v1`; **solo el BFF**, con `X-HWE-Internal-Secret` (las cierra `hwe-bff-only`).
-Todas fallan cerradas si el secreto o el módulo no se pueden comprobar. `user_id` es obligatorio
+Namespace `hwe/v1`; **solo el BFF**, con la firma interna `X-HWE-Internal-Signature` (las cierra `hwe-bff-only`).
+Todas fallan cerradas si la firma o el módulo no se pueden comprobar. `user_id` es obligatorio
 y entero > 0 en las que dependen del socio; un usuario inexistente devuelve el estado vacío, no
 un error que permita enumerar cuentas.
 

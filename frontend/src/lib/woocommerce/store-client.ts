@@ -2,7 +2,7 @@ import "server-only";
 import { scopeHeaders } from "@/lib/hosts/scope-context";
 import { WooCommerceError } from "./client";
 import { currentRequestId } from "@/lib/observability/request-context";
-import { internalSecretHeaders } from "@/lib/security/internal-secret";
+import { signInternalRequest } from "@/lib/security/internal-secret";
 
 // ============================================================================
 //  Cliente de la WooCommerce Store API (wc/store/v1) — SOLO servidor.
@@ -54,8 +54,6 @@ export async function storeFetch<T>(
     Accept: "application/json",
     // Ámbito de la tienda (tiendas por host); vacío en el principal.
     ...scopeHeaders(),
-    // `hwe-bff-only` solo deja pasar a la Store API a quien presente el secreto.
-    ...internalSecretHeaders(),
   };
   if (cartToken) {
     headers["Cart-Token"] = cartToken;
@@ -71,10 +69,16 @@ export async function storeFetch<T>(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${STORE_API_URL}${path}`, {
+    const url = `${STORE_API_URL}${path}`;
+    const payload = body !== undefined ? JSON.stringify(body) : undefined;
+    const response = await fetch(url, {
       method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      // `hwe-bff-only` solo deja pasar a la Store API a quien llegue firmado por el BFF.
+      headers: {
+        ...headers,
+        ...signInternalRequest({ method, url, body: payload, headers }),
+      },
+      body: payload,
       signal: controller.signal,
       cache: "no-store",
     });

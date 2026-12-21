@@ -1,0 +1,31 @@
+# ============================================================================
+#  docker-compose.backup-offsite.yml — Capa para subir las copias fuera del servidor
+#
+#  El contenedor `backup` de docker-compose.prod.yml vive solo en la red interna `data`
+#  (sin Internet). Esta capa le da lo que necesita `rclone` para subir cada copia a
+#  BACKUP_RCLONE_REMOTE (backend/scripts/backup-cron.sh):
+#
+#    · una red de salida propia, `backup-egress`, en la que no hay ningún otro servicio
+#      (el contenedor sigue sin ver Caddy, el frontend ni WordPress);
+#    · la configuración de rclone, de solo lectura, desde BACKUP_RCLONE_CONFIG_DIR
+#      (por defecto ./rclone, ignorada por git): ahí va el `rclone.conf` con el remoto.
+#
+#  Uso (en .env.prod, como cualquier capa; el CD la respeta):
+#      COMPOSE_FILE=docker-compose.prod.yml:docker-compose.backup-offsite.yml
+#      BACKUP_RCLONE_REMOTE=offsite:mi-bucket/copias
+#  Pasos completos y prueba de restauración: docs/RUNBOOK.md §1 y §2.
+# ============================================================================
+
+services:
+  backup:
+    environment:
+      RCLONE_CONFIG: /config/rclone/rclone.conf
+    volumes:
+      - ${BACKUP_RCLONE_CONFIG_DIR:-./rclone}:/config/rclone:ro
+    networks:
+      - data
+      - backup-egress
+
+networks:
+  backup-egress:
+    driver: bridge

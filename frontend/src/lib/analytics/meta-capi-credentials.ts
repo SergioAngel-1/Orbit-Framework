@@ -6,7 +6,7 @@ import { logger } from "@/lib/observability/logger";
 //  Token de la Conversions API de Meta y código de prueba, leídos de HWE
 //  Control Center → Integraciones por el canal interno
 //  (`GET /wp-json/hwe/v1/integrations/meta-capi`, `IntegrationsInternalApi.php`,
-//  solo con `X-HWE-Internal-Secret`). El id del píxel NO va aquí: es público y
+//  solo con la firma interna `X-HWE-Internal-Signature`). El id del píxel NO va aquí: es público y
 //  sale de `getSiteConfig().integrations.meta_pixel_id`.
 //
 //  Caché EN MEMORIA del proceso, igual que `lib/payments/credentials.ts` y por

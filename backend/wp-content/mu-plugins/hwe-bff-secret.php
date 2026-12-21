@@ -1,34 +1,68 @@
 <?php
 /**
- * Plugin Name: HWE — Secreto interno del BFF (compartido)
- * Description: La comprobación del secreto con el que el BFF (Next.js) se identifica
- *              ante WordPress (`X-HWE-Internal-Secret` = `HWE_REVALIDATION_SECRET`).
- *              Vive aquí, en un único sitio, porque la usan la puerta de
- *              `hwe-bff-only.php` (404 a quien no lo presenta) y `rate-limit.php`
- *              (las llamadas del BFF no consumen el presupuesto por IP).
+ * Plugin Name: HWE — Firma interna BFF ↔ WordPress (compartida)
+ * Description: La comprobación con la que el BFF (Next.js) se identifica ante WordPress
+ *              y la firma con la que WordPress llama al BFF: HMAC-SHA256 con
+ *              `HWE_REVALIDATION_SECRET` sobre método, ruta, marca de tiempo, resumen del
+ *              cuerpo y las cabeceras de confianza. El secreto no viaja.
+ *              La usan la puerta de `hwe-bff-only.php`, `rate-limit.php`, el ámbito
+ *              (`hwe-scope.php`) y `hwe_has_internal_secret()` de las rutas REST.
  * Author:      Sergio Jauregui
- * Version:     1.0.0
+ * Version:     2.0.0
  *
- * POR QUÉ ES UN ARCHIVO APARTE
- * ----------------------------
- * `hwe-bff-only.php` y `rate-limit.php` tienen que aplicar exactamente la misma
- * regla: si divergieran, una petición podría pasar la puerta y, a la vez, gastar el
- * presupuesto de todos los compradores (o al revés, quedar exenta sin ser el BFF).
- * Duplicar la comparación invita a que la próxima rotación de secreto arregle solo
- * una de las dos copias. Los dos mu-plugins lo incluyen con `require_once`.
+ * EL FORMATO (v1; el mismo en `frontend/src/lib/security/internal-secret.ts`)
+ * ---------------------------------------------------------------------------
+ * Cabeceras:
+ *   X-HWE-Timestamp           segundos Unix de la firma (ausente en la firma «sin hora», abajo)
+ *   X-HWE-Content-SHA256      SHA-256 hex del cuerpo tal cual viaja ('' → e3b0…b855)
+ *   X-HWE-Internal-Signature  `v1=` + HMAC-SHA256 hex del texto canónico
+ * Texto canónico (líneas separadas por "\n"):
+ *   HWE-HMAC-SHA256-V1
+ *   <MÉTODO en mayúsculas>
+ *   <ruta y consulta tal como se piden: REQUEST_URI>
+ *   <marca de tiempo, o "-" sin hora>
+ *   <SHA-256 hex del cuerpo>
+ *   x-hwe-access-user:<valor>
+ *   x-hwe-scope:<valor>
+ *   x-hwe-scope-isolation:<valor>
+ * Las tres últimas son las cabeceras en las que WordPress solo confía si llama el BFF: van
+ * firmadas para que nadie pueda reutilizar una firma capturada cambiándolas.
  *
- * La comparación es en tiempo constante también respecto a la LONGITUD (se comparan
- * los SHA-256 con `hash_equals`, que sobre las cadenas crudas delataría el tamaño).
- * Sin `HWE_REVALIDATION_SECRET` definido, nadie puede identificarse: falla cerrado.
+ * Validez: ±HWE_INTERNAL_SIGNATURE_TOLERANCE segundos (300) entre la marca y el reloj de quien
+ * comprueba. Dentro de la ventana, una petición capturada se puede repetir TAL CUAL (no hay
+ * registro de nonces); fuera, no sirve. Los relojes del BFF y de WordPress tienen que estar en
+ * hora (NTP): con más de 5 minutos de deriva, todo responde como si no hubiera firma.
+ *
+ * Firma «sin hora» (sin X-HWE-Timestamp): la usa el BFF solo para las LECTURAS que guarda en la
+ * caché de datos de Next, porque las cabeceras forman parte de su clave y una marca por petición
+ * la anularía. Solo se acepta para una lectura: GET/HEAD de REST o una consulta GraphQL por POST
+ * cuyo documento no tenga mutaciones ni suscripciones. Una ruta que entrega secretos puede
+ * exigir la firma con hora: `hwe_has_internal_secret( $request, true )`.
+ *
+ * TRANSICIÓN (hasta la v2.21.0, y como tarde el 2027-03-31): sigue aceptándose la cabecera
+ * antigua `X-HWE-Internal-Secret` con el secreto en claro, con un aviso en el log, para que un
+ * despliegue a medias (WordPress nuevo y frontend viejo) o un script propio no se caigan. Se
+ * apaga antes con `define( 'HWE_INTERNAL_LEGACY_SECRET', false );`.
+ *
+ * Sin `HWE_REVALIDATION_SECRET` definido, nadie puede identificarse: falla cerrado. Todas las
+ * comparaciones son en tiempo constante (`hash_equals`).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/** Ventana de validez de la marca de tiempo, en segundos, hacia atrás y hacia delante. */
+const HWE_INTERNAL_SIGNATURE_TOLERANCE = 300;
+
+/** Primera línea del texto canónico: versión del formato. */
+const HWE_INTERNAL_SIGNATURE_SCHEME = 'HWE-HMAC-SHA256-V1';
+
+/** Cabeceras de confianza que entran en la firma, en este orden. */
+const HWE_INTERNAL_SIGNED_HEADERS = array( 'x-hwe-access-user', 'x-hwe-scope', 'x-hwe-scope-isolation' );
+
 /**
- * Cabecera con la que el BFF presenta el secreto, tal como la ve PHP en $_SERVER.
- * Es la misma que ya comprueba `hwe-auth.php` en `2fa-status`.
+ * Cabecera ANTIGUA con el secreto en claro, tal como la ve PHP en $_SERVER (transición).
  */
 const HWE_BFF_ONLY_SERVER_KEY = 'HTTP_X_HWE_INTERNAL_SECRET';
 
@@ -51,15 +85,239 @@ function hwe_bff_only_log_throttled( string $key, string $message, int $window_s
 	error_log( '[hwe] bff-only: ' . $message );
 }
 
+/** ¿Se acepta todavía la cabecera antigua con el secreto en claro? (transición, ver arriba) */
+function hwe_internal_legacy_secret_enabled(): bool {
+	return ! defined( 'HWE_INTERNAL_LEGACY_SECRET' )
+		|| filter_var( HWE_INTERNAL_LEGACY_SECRET, FILTER_VALIDATE_BOOLEAN );
+}
+
 /**
- * ¿La petición trae el secreto interno correcto?
+ * Texto canónico que se firma.
  *
- * Se comparan los SHA-256 de ambos valores con `hash_equals`: tiempo constante también
- * respecto a la LONGITUD, que `hash_equals` sobre las cadenas crudas sí delataría.
+ * @param array<string, string> $trust Cabeceras de confianza (nombre en minúsculas → valor).
  */
-function hwe_bff_only_has_valid_secret(): bool {
+function hwe_internal_canonical( string $method, string $path, string $timestamp, string $content_sha, array $trust ): string {
+	$lines = array(
+		HWE_INTERNAL_SIGNATURE_SCHEME,
+		strtoupper( $method ),
+		$path,
+		'' === $timestamp ? '-' : $timestamp,
+		strtolower( $content_sha ),
+	);
+	foreach ( HWE_INTERNAL_SIGNED_HEADERS as $name ) {
+		$lines[] = $name . ':' . trim( (string) ( $trust[ $name ] ?? '' ) );
+	}
+	return implode( "\n", $lines );
+}
+
+/**
+ * Cabeceras para que WordPress llame al BFF (revalidación, informes): firma CON hora.
+ *
+ * @return array<string, string> Vacío si no hay secreto (el BFF rechazará la llamada).
+ */
+function hwe_internal_signature_headers( string $method, string $url, string $body = '', ?int $now = null ): array {
+	$key = hwe_bff_only_expected_secret();
+	if ( '' === $key ) {
+		return array();
+	}
+	$parts = parse_url( $url );
+	$path  = ( is_array( $parts ) && isset( $parts['path'] ) && '' !== $parts['path'] ) ? $parts['path'] : '/';
+	if ( is_array( $parts ) && isset( $parts['query'] ) && '' !== $parts['query'] ) {
+		$path .= '?' . $parts['query'];
+	}
+	$timestamp = (string) ( $now ?? time() );
+	$sha       = hash( 'sha256', $body );
+	return array(
+		'X-HWE-Timestamp'          => $timestamp,
+		'X-HWE-Content-SHA256'     => $sha,
+		'X-HWE-Internal-Signature' => 'v1=' . hash_hmac( 'sha256', hwe_internal_canonical( $method, $path, $timestamp, $sha, array() ), $key ),
+	);
+}
+
+/**
+ * Comprueba una firma. Función pura: todo lo que mira llega por parámetro.
+ *
+ * @param array{
+ *   method: string,
+ *   path: string,
+ *   timestamp: ?string,
+ *   content_sha: ?string,
+ *   signature: ?string,
+ *   body: ?string,
+ *   trust?: array<string, string>
+ * } $req `body` null = no se puede leer (multipart): falla cerrado.
+ * @return string 'timed' | 'untimed' si es válida; '' si no (el motivo, en $reason).
+ */
+function hwe_internal_signature_check( array $req, ?int $now = null, ?string &$reason = null ): string {
+	$reason = '';
+	$key    = hwe_bff_only_expected_secret();
+	if ( '' === $key ) {
+		$reason = 'no-secret';
+		return '';
+	}
+	$signature = trim( (string) ( $req['signature'] ?? '' ) );
+	$sha       = strtolower( trim( (string) ( $req['content_sha'] ?? '' ) ) );
+	if ( ! preg_match( '/^v1=[0-9a-f]{64}$/', $signature ) || ! preg_match( '/^[0-9a-f]{64}$/', $sha ) ) {
+		$reason = 'malformed';
+		return '';
+	}
+	$timestamp = $req['timestamp'];
+	$timed     = null !== $timestamp && '' !== trim( $timestamp );
+	if ( $timed ) {
+		$timestamp = trim( (string) $timestamp );
+		if ( ! preg_match( '/^\d{1,12}$/', $timestamp ) ) {
+			$reason = 'malformed';
+			return '';
+		}
+		if ( abs( ( $now ?? time() ) - (int) $timestamp ) > HWE_INTERNAL_SIGNATURE_TOLERANCE ) {
+			$reason = 'expired';
+			return '';
+		}
+	}
+	if ( null === $req['body'] ) {
+		$reason = 'unreadable-body';
+		return '';
+	}
+	if ( ! hash_equals( $sha, hash( 'sha256', $req['body'] ) ) ) {
+		$reason = 'body';
+		return '';
+	}
+	$expected = 'v1=' . hash_hmac(
+		'sha256',
+		hwe_internal_canonical( $req['method'], $req['path'], $timed ? (string) $timestamp : '', $sha, $req['trust'] ?? array() ),
+		$key
+	);
+	if ( ! hash_equals( $expected, $signature ) ) {
+		$reason = 'signature';
+		return '';
+	}
+	return $timed ? 'timed' : 'untimed';
+}
+
+/**
+ * ¿Es este cuerpo GraphQL solo de lectura? (consultas; ninguna mutación ni suscripción)
+ *
+ * Con el analizador de WPGraphQL (graphql-php) se mira cada operación del documento; sin él,
+ * vale una regla conservadora: ninguna aparición de `mutation`/`subscription`. El BFF solo usa
+ * la firma sin hora con documentos que pasan la regla conservadora, así que los dos caminos
+ * coinciden para lo que envía.
+ */
+function hwe_internal_graphql_is_read_only( string $body ): bool {
+	$data = json_decode( $body, true );
+	if ( ! is_array( $data ) ) {
+		return false;
+	}
+	$items = array_is_list( $data ) ? $data : array( $data );
+	if ( array() === $items ) {
+		return false;
+	}
+	foreach ( $items as $item ) {
+		$query = is_array( $item ) ? ( $item['query'] ?? null ) : null;
+		if ( ! is_string( $query ) || '' === trim( $query ) ) {
+			return false; // Sin documento (p. ej. consultas persistidas): no se puede comprobar.
+		}
+		if ( preg_match( '/\b(mutation|subscription)\b/i', $query ) ) {
+			return false;
+		}
+		if ( class_exists( '\GraphQL\Language\Parser' ) ) {
+			try {
+				$document = \GraphQL\Language\Parser::parse( $query );
+			} catch ( \Throwable $e ) {
+				return false;
+			}
+			foreach ( $document->definitions as $definition ) {
+				if ( $definition instanceof \GraphQL\Language\AST\OperationDefinitionNode && 'query' !== $definition->operation ) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+/**
+ * Cuerpo crudo de la petición HTTP en curso (una vez por petición), o null si PHP no lo
+ * expone: con `multipart/form-data` `php://input` llega vacío, y la firma no se podría
+ * comprobar. Las llamadas internas van en JSON.
+ */
+function hwe_internal_raw_body(): ?string {
+	static $body = false;
+	if ( false !== $body ) {
+		return $body;
+	}
+	$type = isset( $_SERVER['CONTENT_TYPE'] ) ? strtolower( (string) $_SERVER['CONTENT_TYPE'] ) : '';
+	if ( str_starts_with( $type, 'multipart/form-data' ) ) {
+		$body = null;
+		return $body;
+	}
+	$read = file_get_contents( 'php://input' );
+	$body = false === $read ? '' : $read;
+	return $body;
+}
+
+/** Valor de una cabecera en $_SERVER (`X-HWE-Timestamp` → `HTTP_X_HWE_TIMESTAMP`), o null. */
+function hwe_internal_server_header( string $name ): ?string {
+	$key = 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) );
+	return isset( $_SERVER[ $key ] ) ? (string) wp_unslash( $_SERVER[ $key ] ) : null;
+}
+
+/**
+ * Explica en el log, con límite, por qué se rechazó una firma (sin datos de la petición).
+ */
+function hwe_internal_log_rejection( string $reason ): void {
+	$hints = array(
+		'malformed'       => 'cabeceras de firma interna mal formadas.',
+		'expired'         => 'firma interna fuera de la ventana de ' . HWE_INTERNAL_SIGNATURE_TOLERANCE . ' s: ¿están en hora los relojes del BFF y de WordPress (NTP)?',
+		'unreadable-body' => 'firma interna sobre un cuerpo multipart/form-data, que PHP no expone: las llamadas internas van en JSON.',
+		'body'            => 'el cuerpo no coincide con X-HWE-Content-SHA256 (¿lo reescribe un proxy?).',
+		'signature'       => 'firma interna inválida: comprueba que HWE_REVALIDATION_SECRET coincide en el frontend y en WordPress, y que WORDPRESS_INTERNAL_API_URL llega a WordPress sin reescribir la ruta.',
+		'untimed-write'   => 'firma sin hora en una petición que no es de lectura: rechazada.',
+		'untimed-fresh'   => 'firma sin hora en una ruta que exige firma con hora: rechazada.',
+	);
+	if ( isset( $hints[ $reason ] ) ) {
+		hwe_bff_only_log_throttled( 'signature-' . $reason, $hints[ $reason ] );
+	}
+}
+
+/** Aviso (con límite) de que alguien usa todavía la cabecera antigua con el secreto en claro. */
+function hwe_internal_log_legacy(): void {
+	hwe_bff_only_log_throttled(
+		'legacy-secret',
+		'llamada con la cabecera antigua X-HWE-Internal-Secret (secreto en claro): se acepta hasta la v2.21.0. '
+		. 'El BFF del núcleo ya firma; si es un script propio, usa la firma (docs/UPGRADE.md §3.25).',
+		3600
+	);
+}
+
+/** Comparación de la cabecera antigua (transición): SHA-256 + hash_equals, sin delatar la longitud. */
+function hwe_internal_legacy_matches( ?string $received ): bool {
 	$expected = hwe_bff_only_expected_secret();
-	if ( '' === $expected ) {
+	$received = trim( (string) $received );
+	if ( '' === $expected || '' === $received || ! hwe_internal_legacy_secret_enabled() ) {
+		return false;
+	}
+	if ( hash_equals( hash( 'sha256', $expected ), hash( 'sha256', $received ) ) ) {
+		hwe_internal_log_legacy();
+		return true;
+	}
+	hwe_bff_only_log_throttled(
+		'bad-secret',
+		'secreto interno (cabecera antigua) inválido; si es el BFF, comprueba que HWE_REVALIDATION_SECRET '
+		. 'coincide en el frontend y en WordPress.'
+	);
+	return false;
+}
+
+/**
+ * ¿La petición HTTP en curso viene firmada por el BFF? Lee $_SERVER y el cuerpo crudo.
+ *
+ * Es la comprobación de la puerta (`hwe-bff-only.php`), del rate-limit y del ámbito; las rutas
+ * REST usan `hwe_has_internal_secret()`, que aplica la misma regla sobre su `WP_REST_Request`.
+ *
+ * @param string|null $raw_body Cuerpo crudo (para pruebas); por defecto, `php://input`.
+ */
+function hwe_bff_only_has_valid_secret( ?string $raw_body = null ): bool {
+	if ( '' === hwe_bff_only_expected_secret() ) {
 		hwe_bff_only_log_throttled(
 			'no-secret',
 			'HWE_REVALIDATION_SECRET no está definido: GraphQL, la Store API y hwe/v1/auth|consent|loyalty|memberships '
@@ -70,23 +328,111 @@ function hwe_bff_only_has_valid_secret(): bool {
 		return false;
 	}
 
-	$received = isset( $_SERVER[ HWE_BFF_ONLY_SERVER_KEY ] )
-		? trim( (string) wp_unslash( $_SERVER[ HWE_BFF_ONLY_SERVER_KEY ] ) )
-		: '';
-	if ( '' === $received ) {
+	$signature = hwe_internal_server_header( 'X-HWE-Internal-Signature' );
+	if ( null === $signature || '' === trim( $signature ) ) {
+		return hwe_internal_legacy_matches( $_SERVER[ HWE_BFF_ONLY_SERVER_KEY ] ?? null );
+	}
+
+	$trust = array();
+	foreach ( HWE_INTERNAL_SIGNED_HEADERS as $name ) {
+		$trust[ $name ] = (string) hwe_internal_server_header( $name );
+	}
+	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? (string) $_SERVER['REQUEST_METHOD'] : 'GET';
+	$body   = null !== $raw_body ? $raw_body : hwe_internal_raw_body();
+	$reason = '';
+	$mode   = hwe_internal_signature_check(
+		array(
+			'method'      => $method,
+			'path'        => isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/',
+			'timestamp'   => hwe_internal_server_header( 'X-HWE-Timestamp' ),
+			'content_sha' => hwe_internal_server_header( 'X-HWE-Content-SHA256' ),
+			'signature'   => $signature,
+			'body'        => $body,
+			'trust'       => $trust,
+		),
+		null,
+		$reason
+	);
+	if ( '' === $mode ) {
+		hwe_internal_log_rejection( $reason );
 		return false;
 	}
+	if ( 'untimed' === $mode && ! hwe_internal_untimed_read( $method, (string) $body ) ) {
+		hwe_internal_log_rejection( 'untimed-write' );
+		return false;
+	}
+	return true;
+}
 
-	if ( hash_equals( hash( 'sha256', $expected ), hash( 'sha256', $received ) ) ) {
-		return true;
+/**
+ * ¿Una firma sin hora es aceptable para esta petición? Solo lecturas: GraphQL por POST con un
+ * documento de solo lectura; fuera de GraphQL, GET o HEAD.
+ */
+function hwe_internal_untimed_read( string $method, string $body ): bool {
+	$method = strtoupper( $method );
+	$uri    = isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : '';
+	$path   = (string) parse_url( $uri, PHP_URL_PATH );
+	$query  = (string) parse_url( $uri, PHP_URL_QUERY );
+	$graphql = (bool) preg_match( '#(?:^|/)graphql/?$#', $path )
+		|| (bool) preg_match( '/(?:^|&)graphql(?:=|&|$)/', $query )
+		|| ( function_exists( 'is_graphql_http_request' ) && is_graphql_http_request() );
+	if ( $graphql ) {
+		return 'POST' === $method && hwe_internal_graphql_is_read_only( $body );
+	}
+	return 'GET' === $method || 'HEAD' === $method;
+}
+
+/**
+ * ¿La petición REST viene firmada por el BFF (server-to-server)? Es la comprobación de las
+ * rutas que solo llama el BFF: APIs internas del Control Center, `hwe/v1/access`, módulos e
+ * instancias (`permission_callback`). La firma y su ventana se explican en
+ * `hwe-bff-secret.php`; aquí se aplican sobre el `WP_REST_Request` (sus cabeceras y su cuerpo).
+ *
+ * `$require_fresh`: la ruta entrega secretos y exige la firma CON hora (la «sin hora», que el
+ * BFF usa para lecturas cacheables, no vale). Una firma sin hora solo vale para GET/HEAD.
+ *
+ * Durante la transición (hasta la v2.21.0) acepta también la cabecera antigua
+ * `X-HWE-Internal-Secret`, con aviso en el log.
+ */
+function hwe_has_internal_secret( WP_REST_Request $request, bool $require_fresh = false ): bool {
+	$signature = $request->get_header( 'x_hwe_internal_signature' );
+	if ( ! is_string( $signature ) || '' === trim( $signature ) ) {
+		$legacy = $request->get_header( 'x_hwe_internal_secret' );
+		return is_string( $legacy ) && hwe_internal_legacy_matches( $legacy );
 	}
 
-	// Presente pero incorrecto: casi siempre es el BFF con otro secreto (despliegue a
-	// medias, rotación). Sin este aviso la causa sería invisible: todo respondería 404.
-	hwe_bff_only_log_throttled(
-		'bad-secret',
-		'secreto interno inválido recibido; si es el BFF, comprueba que HWE_REVALIDATION_SECRET '
-		. 'coincide en el frontend y en WordPress.'
+	$trust = array();
+	foreach ( HWE_INTERNAL_SIGNED_HEADERS as $name ) {
+		$trust[ $name ] = (string) $request->get_header( str_replace( '-', '_', $name ) );
+	}
+	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? (string) $_SERVER['REQUEST_METHOD'] : $request->get_method();
+	$reason = '';
+	$mode   = hwe_internal_signature_check(
+		array(
+			'method'      => $method,
+			'path'        => isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/',
+			'timestamp'   => $request->get_header( 'x_hwe_timestamp' ),
+			'content_sha' => $request->get_header( 'x_hwe_content_sha256' ),
+			'signature'   => $signature,
+			'body'        => (string) $request->get_body(),
+			'trust'       => $trust,
+		),
+		null,
+		$reason
 	);
-	return false;
+	if ( '' === $mode ) {
+		hwe_internal_log_rejection( $reason );
+		return false;
+	}
+	if ( 'untimed' === $mode ) {
+		if ( $require_fresh ) {
+			hwe_internal_log_rejection( 'untimed-fresh' );
+			return false;
+		}
+		if ( ! in_array( strtoupper( $method ), array( 'GET', 'HEAD' ), true ) ) {
+			hwe_internal_log_rejection( 'untimed-write' );
+			return false;
+		}
+	}
+	return true;
 }

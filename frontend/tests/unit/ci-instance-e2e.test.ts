@@ -55,7 +55,9 @@ const INSTANCE_SPECS = "tests/e2e/instance/ --pass-with-no-tests";
 
 describe("CI: e2e en modo instancia (HWE_INSTANCE=true)", () => {
   it("el job `e2e` recibe el interruptor de repositorio", () => {
-    expect(job("e2e")).toMatch(/^ {6}HWE_INSTANCE: \$\{\{ vars\.HWE_INSTANCE \}\}$/m);
+    expect(job("e2e")).toMatch(
+      /^ {6}HWE_INSTANCE: \$\{\{ needs\.mode\.outputs\.instance \}\}$/m,
+    );
   });
 
   it("la primera pasada solo ejecuta los specs de la instancia", () => {

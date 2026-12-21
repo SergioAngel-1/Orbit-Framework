@@ -3,7 +3,7 @@
  * Plugin Name: HWE — Endpoints solo para el BFF
  * Description: GraphQL, la Store API de WooCommerce, /hwe/v1/auth/*, /hwe/v1/consent/*,
  *              /hwe/v1/loyalty/*, /hwe/v1/memberships/* y /hwe/v1/access/* solo atienden al BFF (Next.js), que se
- *              identifica con el secreto interno compartido (cabecera X-HWE-Internal-Secret), o a
+ *              identifica con una firma HMAC del secreto interno compartido (X-HWE-Internal-Signature), o a
  *              WP-CLI. Cualquier otra petición recibe un 404, llegue por la ruta o por parámetro.
  * Author:      Sergio Jauregui
  * Version:     2.1.0
@@ -30,9 +30,10 @@
  *
  * CÓMO SE IDENTIFICA EL BFF
  * -------------------------
- * Con un secreto compartido: el BFF añade `X-HWE-Internal-Secret` con el valor de
- * `HWE_REVALIDATION_SECRET` (la misma constante que ya usa el Control Center para firmar la
- * revalidación) en TODAS sus llamadas a WordPress. Es una credencial, no una suposición
+ * Con un secreto compartido: el BFF firma (`X-HWE-Internal-Signature`, HMAC con
+ * `HWE_REVALIDATION_SECRET` como clave: el secreto no viaja; formato en `hwe-bff-secret.php`)
+ * TODAS sus llamadas a WordPress; es la misma constante que ya usa el Control Center para firmar la
+ * revalidación. Es una credencial, no una suposición
  * sobre la red: la heurística de red privada (sin X-Forwarded-For y desde una IP privada) confía en
  * cualquier contenedor, VPN o proxy mal configurado que comparta red con WordPress.
  *

@@ -209,8 +209,9 @@ según **quién hace la petición**:
 Fuera de Docker, `frontend/.env.local` apunta a `localhost:8080`.
 
 > **Secreto interno (WordPress nativo).** El mu-plugin `hwe-bff-only` solo atiende a GraphQL,
-> la Store API y `hwe/v1/auth|consent` si la petición trae `X-HWE-Internal-Secret` (que el BFF
-> envía con el valor de `HWE_REVALIDATION_SECRET`) o viene de WP-CLI. En el modo híbrido hay que
+> la Store API y `hwe/v1/auth|consent` si la petición trae la firma interna (`X-HWE-Internal-Signature`:
+> un HMAC con `HWE_REVALIDATION_SECRET` como clave; el secreto no viaja, ver `docs/UPGRADE.md` §3.25)
+> o viene de WP-CLI. En el modo híbrido hay que
 > definir ese mismo valor en el `wp-config.php` del WordPress nativo:
 > `define( 'HWE_REVALIDATION_SECRET', '<el mismo valor que en frontend/.env.local>' );`
 > Sin él, todo responde 404 y el log de PHP avisa (`[hwe] bff-only: …`). En Docker ya lo hace

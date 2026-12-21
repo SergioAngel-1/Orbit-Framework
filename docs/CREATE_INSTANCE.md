@@ -354,13 +354,18 @@ instancia fallarían o probarían otra cosa:
   siempre. Tus E2E viven en `frontend/tests/e2e/instance/`, una carpeta reservada de la que el
   framework solo versiona su `README.md`.
 
-El interruptor es **una variable de repositorio de GitHub** (no un secreto; se lee como
-`vars.HWE_INSTANCE`): en el repositorio de la instancia, *Settings → Secrets and variables →
-Actions → Variables → New repository variable*, nombre `HWE_INSTANCE`, valor **`true`** exacto.
-Con ella, los dos jobs se saltan (`if: ${{ vars.HWE_INSTANCE != 'true' }}`), el job del frontend
-la recibe y `gitignore.test.ts` solo omite los bloques de la política del framework. El resto de
-la batería (lint, tipos, formato, i18n, tests, cobertura, build, PHPUnit, gitleaks) sigue
-corriendo igual y es la que dice si un merge del framework rompió tu instancia.
+El interruptor lo decide el primer job del CI (`mode`): tu repositorio está en **modo
+instancia** si tiene `tools/boundaries.local.json` (tus reglas de frontera; el framework nunca lo
+tiene) o si declaras **una variable de repositorio de GitHub** `HWE_INSTANCE` (no un secreto:
+*Settings → Secrets and variables → Actions → Variables → New repository variable*) con valor
+**`true`** exacto. La variable manda sobre el fichero: `false` fuerza el modo framework. En modo
+instancia, `anti-instance`, `contract` y `mono-language` se saltan, los jobs del frontend y de
+e2e reciben `HWE_INSTANCE=true` y `gitignore.test.ts` solo omite los bloques de la política del
+framework. El resto de la batería (lint, tipos, formato, i18n, tests, cobertura, build, PHPUnit,
+gitleaks) sigue corriendo igual y es la que dice si un merge del framework rompió tu instancia.
+
+El CI se dispara con un push o un pull request contra `main` **o** `master`: sirve tanto si tu
+rama por defecto es una como la otra.
 
 Con la variable puesta, el job `e2e` cambia de objetivo: sus **dos pasadas** (la normal y la de
 módulos apagados) ejecutan **solo** `tests/e2e/instance/`. La segunda pasada está pensada para
@@ -377,9 +382,10 @@ para que veas lo que verá el CI; con ella, Playwright también deja de ignorar 
 export HWE_INSTANCE=true
 ```
 
-Es **fail-closed**: cualquier otro valor (o su ausencia) mantiene el comportamiento del
-framework. Si el CI de tu instancia sigue ejecutando la puerta anti-instancia, la variable no
-está puesta o no vale exactamente `true`.
+Sin `tools/boundaries.local.json`, cualquier otro valor de la variable (o su ausencia) mantiene
+el comportamiento del framework. Si el CI de tu instancia sigue ejecutando la puerta
+anti-instancia, no tienes ese fichero y la variable no está puesta o no vale exactamente `true`
+(el log del job `mode` dice qué decidió).
 
 #### Qué puede probar tu e2e en CI (y qué no)
 

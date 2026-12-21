@@ -15,7 +15,7 @@ frontend. Un cupón se edita en **Marketing → Cupones**, cuya pantalla se reor
 
 El rechazo de cada regla llega al cliente con su motivo real (no el genérico «Cupón no válido»).
 
-## Endpoints internos (solo con `X-HWE-Internal-Secret`)
+## Endpoints internos (solo con la firma interna `X-HWE-Internal-Signature`)
 
 - `GET /wp-json/hwe/v1/coupons/public` → `{ items: [...] }`: cupones públicos vigentes o a punto
   de empezar (margen de 3 h por el ISR del frontend), con el alcance por **slug**. No se

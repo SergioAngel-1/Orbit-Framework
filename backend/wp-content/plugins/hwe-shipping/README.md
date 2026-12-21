@@ -21,7 +21,7 @@ instancia.
 | Distancia (`Distance\*`) | Proveedores intercambiables, caché en transients y respaldo automático a línea recta. Ver «Envío por distancia». |
 | Punto de entrega (`DeliveryPoint`) | El pin del cliente viaja por la Store API y se guarda en la sesión de WooCommerce. Ver «Punto de entrega». |
 | REST pública | `GET /wp-json/hwe-shipping/v1/{methods, rates, free-shipping/scope}`. `rates` solo expone **nombres y tipo** de ciudad, nunca importes ni referencias. |
-| REST interna (BFF) | `POST /wp-json/hwe-shipping/v1/{geocode, reverse-geocode}`, solo con `X-HWE-Internal-Secret`. Ver «Geocodificación para el BFF». |
+| REST interna (BFF) | `POST /wp-json/hwe-shipping/v1/{geocode, reverse-geocode}`, solo con la firma interna `X-HWE-Internal-Signature`. Ver «Geocodificación para el BFF». |
 | REST wp-admin | `POST /wp-json/hwe-shipping/v1/admin/{geocode, maps-test}`: capacidad `manage_woocommerce` y nonce `wp_rest`. Los usa «Validar» y «Probar conexión». |
 | Tag ISR `shipping` | Se registra en `hwe_revalidation_tags`. Al guardar una ciudad o el panel se invalidan la caché de ciudades y la versión del transient de envíos de WooCommerce (los carritos abiertos recalculan); las distancias no se invalidan (dependen de coordenadas, no de precios). |
 
@@ -247,7 +247,7 @@ las del comerciante.
 ## Geocodificación para el BFF
 
 Rutas internas de WordPress para el buscador y la confirmación del mapa del checkout. Solo con
-`X-HWE-Internal-Secret` (`hwe_has_internal_secret`): sin secreto, fallan cerradas (401).
+la firma interna `X-HWE-Internal-Signature` (`hwe_has_internal_secret`): sin ella, fallan cerradas (401).
 
 | Ruta | Entrada | Salida |
 |---|---|---|

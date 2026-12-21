@@ -150,6 +150,8 @@ final class ChangePasswordTest extends HweAuthTestCase
     public function test_el_permiso_exige_el_secreto_interno_Y_una_sesion(): void
     {
         define('HWE_REVALIDATION_SECRET', 's3cret');
+        // La cabecera antigua (transición hasta la v2.21.0) deja un aviso en el log.
+        Functions\when('error_log')->justReturn(true);
         $withSecret = new \WP_REST_Request([], ['X-HWE-Internal-Secret' => 's3cret']);
         $wrongSecret = new \WP_REST_Request([], ['X-HWE-Internal-Secret' => 'otro']);
         $noSecret = new \WP_REST_Request([]);

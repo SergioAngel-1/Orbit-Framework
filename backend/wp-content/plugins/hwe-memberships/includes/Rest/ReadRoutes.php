@@ -2,7 +2,7 @@
 /**
  * Rutas internas de lectura del módulo (`hwe/v1/memberships/…`).
  *
- * Solo las consume el BFF, con `X-HWE-Internal-Secret`; `hwe-bff-only` cierra todo
+ * Solo las consume el BFF, con la firma interna `X-HWE-Internal-Signature`; `hwe-bff-only` cierra todo
  * `/hwe/v1/memberships/` al navegador. El `user_id` lo pone el BFF desde la sesión verificada y
  * nunca viaja desde el cliente. Cinco lecturas, todas `GET` y todas sin escribir en la base de
  * datos (la caducidad se calcula por fechas):

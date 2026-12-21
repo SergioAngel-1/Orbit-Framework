@@ -141,8 +141,53 @@ export interface InstanceSitemapPage {
 }
 
 /**
+ * Una entrada que la instancia calcula al pedirse el sitemap (`InstanceSitemapProvider`): una
+ * página propia que además puede existir solo en algunos idiomas, cambiar de tramo con el
+ * idioma y llevar su fecha real de modificación.
+ */
+export interface InstanceSitemapDynamicEntry extends InstanceSitemapPage {
+  /** Idiomas en que existe (por defecto, todos). Siempre incluye el idioma por defecto. */
+  locales?: readonly string[];
+  /** Ruta INTERNA por idioma cuando el tramo cambia con el idioma; uno sin entrada usa `path`. */
+  paths?: Readonly<Record<string, string>>;
+  /** Fecha ISO de la última modificación REAL; sin ella no se emite `lastmod`. */
+  lastModified?: string;
+}
+
+/** Segmentos del sitemap en los que una instancia puede publicar entradas dinámicas. */
+export type InstanceSitemapSegment = "paginas" | "catalogo" | "blog";
+
+/**
+ * Proveedor de entradas dinámicas del sitemap (contrato 2.10): fichas que salen del CMS y
+ * cambian sin redesplegar. El núcleo lo llama al servir su segmento, guarda el resultado en la
+ * caché de datos de Next con `tags` y `revalidate` (una revalidación de esas etiquetas lo
+ * refresca) y, si falla o tarda, omite sus entradas con un evento en el log: el sitemap nunca
+ * se cae por él. Ver `lib/instance/sitemap-dynamic.ts`.
+ *
+ * El registro lo importa también el proxy: `load` debe cargar su código de forma PEREZOSA
+ * (`load: () => import("./lib/seo/sitemap-entries").then((m) => m.sitemapEntries())`), para
+ * que el lector del CMS no entre en el arranque de cada ruta.
+ */
+export interface InstanceSitemapProvider {
+  /** Nombre estable (clave de la caché y de los logs): `[a-z0-9-]`, único. */
+  id: string;
+  /** Segmento donde se publican. Por defecto, `"catalogo"`. */
+  segment?: InstanceSitemapSegment;
+  /**
+   * Etiquetas ISR que invalidan sus datos: las del núcleo (`products`, `posts`…) o las de
+   * `revalidationTags`. Al menos una.
+   */
+  tags: readonly string[];
+  /** Segundos de vida en la caché de datos. Por defecto, 300. */
+  revalidate?: number;
+  /** Las entradas, con rutas INTERNAS (`publicPaths` sigue mandando en la URL). */
+  load: () => Promise<readonly InstanceSitemapDynamicEntry[]>;
+}
+
+/**
  * Ajustes del sitemap y de `llms.txt` declarados por la instancia: páginas propias y rutas
- * que no se anuncian. Solo datos; ver `lib/instance/sitemap.ts`.
+ * que no se anuncian; ver `lib/instance/sitemap.ts`. `dynamic` es la única parte que no son
+ * datos: entradas calculadas al pedirse (`lib/instance/sitemap-dynamic.ts`).
  */
 export interface InstanceSitemap {
   /** Páginas propias, en el segmento `paginas`, expandidas a todos los idiomas. */
@@ -152,6 +197,11 @@ export interface InstanceSitemap {
    * (`"/products/*"`, que incluye las fichas y sus landings).
    */
   exclude?: readonly string[];
+  /**
+   * Proveedores de entradas dinámicas (contrato 2.10). Como `pages`, ganan a `exclude` y no
+   * se duplican con una ruta ya anunciada. No entran en `llms.txt`. Sin el campo, nada cambia.
+   */
+  dynamic?: readonly InstanceSitemapProvider[];
 }
 
 /**

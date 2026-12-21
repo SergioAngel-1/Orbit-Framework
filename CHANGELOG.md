@@ -6,6 +6,90 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.20.0] — 2026-12-21
+
+Las llamadas internas BFF ↔ WordPress van firmadas con HMAC y el secreto ya no viaja (la cabecera
+antigua se acepta hasta la v2.21.0), las copias de seguridad se cifran y salen del servidor, la
+instancia puede publicar fichas del CMS en el sitemap sin redesplegar y el CI se dispara también
+en `master`. El contrato pasa a **2.10.0** (`sitemap.dynamic`). Nota de actualización en
+`docs/UPGRADE.md` §3.25.
+
+### Cambiado
+
+- **El CI se dispara en `main` y en `master`**, y el modo instancia ya no depende solo de la
+  variable de repositorio. Un primer job, `mode`, decide: `HWE_INSTANCE` manda si vale `true` o
+  `false`; sin ella, el repo es una instancia si tiene `tools/boundaries.local.json` (la misma
+  regla que los tests, `tests/helpers/instance-mode.ts`). `anti-instance`, `contract` y
+  `mono-language` leen su salida, y `frontend` y `e2e` reciben `HWE_INSTANCE=true|false`. Antes,
+  una instancia con rama `master` no tenía CI y una sin la variable corría la puerta
+  anti-instancia contra su propio código. `tests/unit/ci-instance-mode.test.ts` ejecuta el script
+  del job con cada combinación.
+
+### Añadido
+
+- **Copias de seguridad cifradas y fuera del servidor.** El contenedor `backup` cifra cada
+  artefacto con `age` si hay claves públicas en `BACKUP_AGE_RECIPIENTS` (sale `<nombre>.age` y
+  no queda ninguno en claro; un cifrado fallido hace fallar la corrida sin dejar nada de ella) y
+  lo sube con `rclone` a `BACKUP_RCLONE_REMOTE`, con retención propia en el remoto
+  (`BACKUP_REMOTE_RETAIN_DAYS`, solo artefactos de copia). Una subida fallida hace fallar la
+  corrida, conserva la copia local y no borra ninguna anterior. La salida a Internet es
+  opt-in: la capa nueva `docker-compose.backup-offsite.yml` da al contenedor una red propia y
+  monta `./rclone` en solo lectura; la base sigue solo en `data`. La imagen trae `age` y
+  `rclone`. Sin cifrado o sin remoto, el arranque y cada corrida lo avisan (log, resumen del
+  panel y `encrypted`/`offsite`/`warnings` en `hwe-backup-status.json`); con ellos
+  configurados y sin el binario, el contenedor no arranca. `restore.sh` descifra con
+  `--identity` (o `BACKUP_AGE_IDENTITY`) a un temporal antes de comprobar nada, y el panel
+  lista y descarga los `.age`. Puesta en marcha y prueba de restauración en `docs/RUNBOOK.md`
+  §1–2; tests con dobles de `age` y `rclone` en `BackupEncryptionOffsiteTest`.
+
+- **Entradas dinámicas del sitemap para la instancia (contrato 2.10.0).** `InstanceRegistry.sitemap`
+  acepta `dynamic`: proveedores (`id`, `segment` —por defecto `catalogo`—, `tags`, `revalidate`
+  y `load`) que el núcleo llama al servir su segmento, guardando el resultado en la caché de
+  datos de Next con esas etiquetas (el webhook que refresca las fichas refresca el sitemap).
+  Cada entrada es una página propia con, además, `locales`, `paths` por idioma y
+  `lastModified`; como `pages`, gana a `exclude` y no se duplica. Un proveedor que lanza, no
+  devuelve una lista o tarda más de 10 s se omite con el evento
+  `instance.sitemap.provider_failed` y el resto del sitemap sale igual; una entrada mal formada
+  se descarta con su evento. Una instancia sin el campo no cambia. Antes, las fichas del CMS
+  solo entraban en el sitemap con un script que reescribía un JSON antes del build. `load` debe
+  importar su lector de forma perezosa (el proxy también importa el registro); ejemplo en
+  `examples/instance-minimal/`. `HWE_CORE_CONTRACT_VERSION` pasa a **2.10.0**.
+
+### Seguridad
+
+- **Firma de las llamadas internas BFF ↔ WordPress; el secreto ya no viaja.** Hasta ahora el BFF
+  enviaba `HWE_REVALIDATION_SECRET` en claro en `X-HWE-Internal-Secret`, y la revalidación de
+  WordPress firmaba solo el cuerpo (repetible para siempre): quien viera una cabecera una vez
+  (un log, un proxy, un volcado) entraba en GraphQL, la Store API, `hwe/v1/*` y las APIs que
+  entregan credenciales de pago. Ahora cada llamada lleva `X-HWE-Timestamp`,
+  `X-HWE-Content-SHA256` y `X-HWE-Internal-Signature: v1=<HMAC-SHA256>` con ese secreto como
+  clave, sobre un texto canónico (`HWE-HMAC-SHA256-V1`, método, ruta con consulta, hora, SHA-256
+  del cuerpo y las cabeceras de confianza `X-HWE-Access-User`, `X-HWE-Scope` y
+  `X-HWE-Scope-Isolation`). Ventana de **±300 s** (los relojes del BFF y de WordPress, en hora con
+  NTP); comparaciones en tiempo constante. Cubre las dos direcciones: BFF → WordPress (`wpFetch`,
+  GraphQL, wc/v3, Store API, refresco del JWT en el proxy, sonda de salud) y WordPress → BFF
+  (`/api/revalidate`, `/api/consent-stats`). **Firma «sin hora»:** las lecturas que Next guarda
+  en su caché de datos (GET/HEAD de `wpFetch` con `next.revalidate > 0`, etiquetas o
+  `force-cache`, y consultas GraphQL cacheadas sin mutaciones) se firman sin marca de tiempo,
+  porque las cabeceras son parte de la clave de esa caché y una marca por petición la anularía;
+  WordPress solo la acepta para lecturas y las APIs internas de pagos e integraciones exigen la
+  firma con hora (`hwe_has_internal_secret( $request, true )`). Transparente para quien use
+  `wpFetch`, los clientes del núcleo y `hwe_has_internal_secret()`; `wpFetch` rechaza ahora un
+  cuerpo que no se puede firmar (`FormData`, `Blob`, stream). **Transición:** WordPress y el BFF
+  siguen aceptando la cabecera antigua (y la revalidación con `X-HWE-Signature`), con aviso en el
+  log, hasta la **v2.21.0 (como tarde, 2027-03-31)**; se apaga antes con
+  `HWE_INTERNAL_LEGACY_SECRET=false` (frontend) y `define( 'HWE_INTERNAL_LEGACY_SECRET', false )`
+  (WordPress). Diseño en `mu-plugins/hwe-bff-secret.php` y `lib/security/internal-secret.ts`;
+  tests con un vector fijo compartido por PHPUnit (`InternalSignatureTest`) y Vitest.
+- **Dependencias con aviso, a la versión mínima que lo cierra** (solo el lockfile y el override
+  ya existente de `@sentry/bundler-plugins`): `vite` 8.3.5 → 8.3.7 (GHSA-p4f5-76q4-ffq7,
+  crítica, servidor de desarrollo; `npm run audit:gate` fallaba), `semver` 7.8.5 → 7.8.6 y
+  6.3.1 → 6.3.2 (GHSA-rfgr-cjwv-66j6, ReDoS; llega a producción por `sharp`), `minimatch` del
+  override de Sentry 11.0.8 → 11.0.10 (GHSA-3924-r96c-gp9w) y `typescript-eslint` 8.61.1 →
+  8.73.0 (su `minimatch` 10, GHSA-g3hv-75wg-m249 y GHSA-c859-jr93-m5j4; solo lint). Todas
+  publicadas hace más de 7 días y con procedencia SLSA de su repositorio oficial. `npm audit`:
+  0 avisos.
+
 ## [2.19.1] — 2026-12-20
 
 El CD y el job `config` de CI respetan las capas de Compose y la basic auth de una instancia, y

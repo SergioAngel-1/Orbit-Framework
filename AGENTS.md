@@ -43,7 +43,8 @@ repo y es clave no confundirlas:
   `hwe_banners_decor_presets`… `HWE_CORE_CONTRACT_VERSION` es la versión del contrato.
 - **Frontend:** `src/instance/registry.ts` exporta un `InstanceRegistry` (**solo datos**, nunca
   componentes: tags ISR, landings con sección única, campos de producto, visuales decorativos,
-  `publicPaths` y `sitemap` —páginas propias y exclusiones de sitemap/`llms.txt`—) y es
+  `publicPaths` y `sitemap` —páginas propias y exclusiones de sitemap/`llms.txt`—; la única
+  función es `sitemap.dynamic[].load`, que carga su lector de forma perezosa) y es
   el **único** módulo de instancia que el núcleo importa. Una regla de ESLint impide que
   `lib/`, `app/api/`, `proxy.ts` y `components/ui/` importen `@/components/**` (salvo `ui/`) o
   `@/instance/**` (salvo `@/instance/registry`). `config.d.ts` tipa `SiteConfig.instance`.
@@ -215,7 +216,7 @@ Cuando dudes de una ruta, **busca en `frontend/src/lib/`**: está organizado por
 ## 5. Estado del proyecto
 
 > Esta tabla se congela en cada release; el estado vivo entre releases está en
-> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.19.1**.
+> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.20.0**.
 > Estados realistas (✅ completo · 🟡 parcial · 🧪 stub).
 
 | Área | Estado |
@@ -322,8 +323,9 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   access token; `getSession` lo comprueba. `app/api/auth/logout-all` rota el secreto JWT del
   usuario en WP (invalida refresh tokens). Fail-open si Redis no responde.
 - **WordPress solo atiende al BFF**: el mu-plugin `hwe-bff-only` responde 404 a GraphQL, la Store
-  API y `hwe/v1/auth|consent|loyalty` salvo con `X-HWE-Internal-Secret` (= `HWE_REVALIDATION_SECRET`,
-  comparación en tiempo constante) o desde WP-CLI. **Toda** llamada del BFF a WordPress pasa por un
+  API y `hwe/v1/auth|consent|loyalty` salvo con la firma interna (`X-HWE-Internal-Signature`: HMAC con
+  `HWE_REVALIDATION_SECRET` como clave, el secreto no viaja; `mu-plugins/hwe-bff-secret.php`,
+  `docs/UPGRADE.md` §3.25) o desde WP-CLI. **Toda** llamada del BFF a WordPress pasa por un
   cliente que lo añade (`wpFetch` en `lib/wordpress/internal-fetch.ts`, o los clientes de GraphQL,
   wc/v3 y Store API); un test (`lib/security/wordpress-calls.test.ts`) rompe si una ruta nueva usa
   `fetch` a WordPress por su cuenta. `proxy.ts` es la única excepción (edge). Verificación en vivo:
@@ -381,7 +383,7 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   de uno en uno (`2fa-recovery/verify`). Sirven en `verify-2fa` (campo `recoveryCode`). La
   migración `hwe_2fa_recovery_v2_migrated` invalida los códigos del formato antiguo (40 bits).
 - **`2fa-status` no es público**: requiere el secreto interno del BFF
-  (`X-HWE-Internal-Secret` = `HWE_REVALIDATION_SECRET`) o que el usuario consulte su propio id.
+  (la firma interna con `HWE_REVALIDATION_SECRET`) o que el usuario consulte su propio id.
 - **Desactivar exige re-verificación** (código TOTP o de recuperación), no solo sesión.
 
 ### 6.5 WooCommerce (catálogo, carrito, pedidos, cuenta)
@@ -464,7 +466,9 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   sitemap segmentado (`app/_sitemap/entries.ts`), `robots.txt` (`app/_robots/build.ts`) y
   `llms.txt` por idioma (`app/_llms/build.ts`); una instancia añade páginas y excluye rutas del
   sitemap/`llms.txt` con **datos** en `InstanceRegistry.sitemap` (`lib/instance/sitemap.ts`), sin
-  editar `entries.ts`; las funciones puras viven en carpetas privadas
+  editar `entries.ts`, y publica fichas del CMS al pedirse el sitemap con un proveedor en
+  `sitemap.dynamic` (contrato 2.10, `lib/instance/sitemap-dynamic.ts`: caché de datos con sus
+  `tags`, y un proveedor caído solo omite sus entradas); las funciones puras viven en carpetas privadas
   `_x/` porque un route handler solo puede exportar métodos HTTP. Toda página indexable declara
   `pageMetadata`; toda vista privada `privateMetadata` (lo impone un test sobre `PRIVATE_PATHS`);
   todo listado con scroll infinito enlaza en su HTML inicial un índice estático que un rastreador
@@ -732,7 +736,8 @@ mayoría de problemas (límites server/client, RSC, edge runtime, prerender por 
   `wompi` y `avalpay` están de punta a punta; `noop` es solo de pruebas (su webhook solo se
   atiende si es la activa) y PayU/Bold siguen siendo stubs (501).
 - **El secreto interno del BFF** para llamadas server-to-server protegidas (p. ej. `2fa-status`)
-  es `HWE_REVALIDATION_SECRET`, enviado en la cabecera `X-HWE-Internal-Secret`.
+  es `HWE_REVALIDATION_SECRET`: con él se firma la petición (`X-HWE-Internal-Signature`, HMAC; el
+  secreto no viaja; `docs/UPGRADE.md` §3.25).
 - **No dupliques emails transaccionales**: WooCommerce ya los envía al cambiar el estado del
   pedido (ver `hwe-email-chrome.php` y las plantillas del tema base). El dispatcher de `order-events` es para
   integraciones, no para correos al cliente.

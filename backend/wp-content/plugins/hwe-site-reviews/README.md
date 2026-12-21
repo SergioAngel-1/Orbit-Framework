@@ -10,7 +10,7 @@ solo de su dueño, sin moderación (la compra es el filtro).
 |---|---|
 | CPT `hwe_site_review` | WooCommerce → «Reseñas del sitio». Lo que lee el equipo: pedido, cliente y nota. No se crea desde el panel. |
 | Order meta `_hwe_site_review` | Espejo `{ id, rating, content, date }` en el pedido. Llega en el `meta_data` de wc/v3 con el pedido: la cuenta sabe si ya se calificó sin otra petición. |
-| `POST /wp-json/hwe/v1/site-reviews` | Crea la reseña. Solo con el secreto interno (`X-HWE-Internal-Secret`). El BFF la llama desde `POST /api/store/orders/[id]/review`. |
+| `POST /wp-json/hwe/v1/site-reviews` | Crea la reseña. Solo con la firma interna del BFF (`X-HWE-Internal-Signature`). El BFF la llama desde `POST /api/store/orders/[id]/review`. |
 | Papelera | Mandar una reseña a la papelera retira el espejo (el cliente puede volver a calificar); restaurarla lo repone. |
 | Tag ISR `site-reviews` | Se registra en `hwe_revalidation_tags` y se revalida al publicar o cambiar de estado una reseña. |
 

@@ -7,6 +7,7 @@ import { storeFetch } from "@/lib/woocommerce/store-client";
 import { fetchRemoteConfig } from "@/lib/config/remote";
 import { getBanner } from "@/lib/banners";
 import { GET as health } from "@/app/api/health/route";
+import { verifyInternalSignature } from "@/lib/security/internal-secret";
 
 // Registro del framework: el resultado no depende del de la instancia.
 vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
@@ -15,10 +16,11 @@ vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: []
 //  Cada cliente del BFF presenta el secreto interno a WordPress.
 //
 //  Con `hwe-bff-only`, WordPress responde 404 a GraphQL, la Store API y
-//  `hwe/v1/auth|consent` sin `X-HWE-Internal-Secret`. Los tests de cada cliente
-//  simulan `fetch`, así que una cabecera olvidada no los rompería: este lo
-//  comprueba cliente por cliente. (Que NO haya llamadas por otra vía lo garantiza
-//  `wordpress-calls.test.ts`.)
+//  `hwe/v1/auth|consent` sin la firma interna. Los tests de cada cliente simulan
+//  `fetch`, así que una firma olvidada (o calculada sobre otra URL u otro cuerpo)
+//  no los rompería: este la comprueba cliente por cliente, verificándola sobre lo
+//  que de verdad se envió. Y el secreto no viaja en ninguna cabecera.
+//  (Que NO haya llamadas por otra vía lo garantiza `wordpress-calls.test.ts`.)
 // ============================================================================
 
 vi.mock("@/lib/redis/client", () => ({ getRedis: vi.fn(() => null) }));
@@ -27,7 +29,6 @@ vi.mock("@/lib/observability/logger", () => ({
 }));
 
 const SECRET = "secreto-interno-de-prueba";
-const HEADER = "X-HWE-Internal-Secret";
 
 const saved: Record<string, string | undefined> = {};
 const ENV: Record<string, string> = {
@@ -48,6 +49,21 @@ function sentHeaders(call = 0): Record<string, string> {
       v,
     ]),
   );
+}
+
+/**
+ * Verifica la firma de la llamada `call` tal como se envió (URL, método, cabeceras y
+ * cuerpo) y comprueba que el secreto no viaja. Devuelve el modo de la firma.
+ */
+function signedMode(call = 0): "timed" | "untimed" | null {
+  const [url, init] = fetchMock.mock.calls[call]! as [string | URL, RequestInit];
+  const headers = sentHeaders(call);
+  for (const value of Object.values(headers)) expect(value).not.toContain(SECRET);
+  const request = new Request(url, {
+    method: init.method ?? "GET",
+    headers: init.headers as HeadersInit,
+  });
+  return verifyInternalSignature(request, (init.body as string | undefined) ?? "");
 }
 
 beforeEach(() => {
@@ -72,12 +88,26 @@ afterEach(() => {
   }
 });
 
-describe("los clientes presentan X-HWE-Internal-Secret", () => {
-  it("GraphQL", async () => {
+describe("los clientes firman sus llamadas a WordPress", () => {
+  it("GraphQL: una lectura sin caché va con hora", async () => {
     await fetchGraphQL("query { ok }");
 
     expect(fetchMock.mock.calls[0]![0]).toBe("http://wp.interno/graphql");
-    expect(sentHeaders()[HEADER.toLowerCase()]).toBe(SECRET);
+    expect(signedMode()).toBe("timed");
+  });
+
+  it("GraphQL: una lectura que Next cachea va sin hora (la clave de caché no cambia)", async () => {
+    await fetchGraphQL("query { ok }", { revalidate: 300, tags: ["products"] });
+    await fetchGraphQL("query { ok }", { revalidate: 300, tags: ["products"] });
+
+    expect(signedMode(0)).toBe("untimed");
+    expect(sentHeaders(0)).toEqual(sentHeaders(1));
+  });
+
+  it("GraphQL: una mutación va siempre con hora, aunque pida caché", async () => {
+    await fetchGraphQL("mutation { ok }", { revalidate: 300 });
+
+    expect(signedMode()).toBe("timed");
   });
 
   it("GraphQL no tiene rama de navegador: ni con `window` definido usa otra URL ni omite el secreto", async () => {
@@ -98,9 +128,9 @@ describe("los clientes presentan X-HWE-Internal-Secret", () => {
     const { wcFetch: freshWcFetch } = await import("@/lib/woocommerce/client");
     fetchMock.mockImplementation(async () => new Response("[]", { status: 200 }));
 
-    await freshWcFetch("/orders");
+    await freshWcFetch("/orders", { query: { per_page: 5 } });
 
-    expect(sentHeaders()[HEADER.toLowerCase()]).toBe(SECRET);
+    expect(signedMode()).toBe("timed");
     expect(sentHeaders().authorization).toMatch(/^Basic /);
     expect(typeof wcFetch).toBe("function");
   });
@@ -113,7 +143,7 @@ describe("los clientes presentan X-HWE-Internal-Secret", () => {
 
     await freshStoreFetch("/cart", { cartToken: "tok" });
 
-    expect(sentHeaders()[HEADER.toLowerCase()]).toBe(SECRET);
+    expect(signedMode()).toBe("timed");
     expect(sentHeaders()["cart-token"]).toBe("tok");
     expect(typeof storeFetch).toBe("function");
   });
@@ -122,7 +152,7 @@ describe("los clientes presentan X-HWE-Internal-Secret", () => {
     await fetchRemoteConfig();
 
     expect(fetchMock.mock.calls[0]![0]).toBe("http://wp.interno/wp-json/hwe/v1/config");
-    expect(sentHeaders()[HEADER.toLowerCase()]).toBe(SECRET);
+    expect(signedMode()).not.toBeNull();
   });
 
   it("banners (hwe-banners/v1)", async () => {
@@ -131,17 +161,18 @@ describe("los clientes presentan X-HWE-Internal-Secret", () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain(
       "/wp-json/hwe-banners/v1/banners/carousel?lang=es&location=home",
     );
-    expect(sentHeaders()[HEADER.toLowerCase()]).toBe(SECRET);
+    // La consulta entra en la firma: WordPress la ve en REQUEST_URI.
+    expect(signedMode()).not.toBeNull();
   });
 
   it("sonda de salud", async () => {
     await health(new Request("https://tienda.example/api/health"));
 
-    expect(sentHeaders()[HEADER.toLowerCase()]).toBe(SECRET);
+    expect(signedMode()).toBe("timed");
   });
 });
 
-describe("el proxy (edge) presenta el secreto al refrescar el JWT", () => {
+describe("el proxy (edge) firma el refresco del JWT", () => {
   async function caducado(): Promise<string> {
     const key = new TextEncoder().encode("secreto-de-prueba-suficientemente-largo");
     return new SignJWT({ data: { user: { id: "7" } } })
@@ -151,7 +182,7 @@ describe("el proxy (edge) presenta el secreto al refrescar el JWT", () => {
       .sign(key);
   }
 
-  it("la mutación de refresh lleva el secreto interno", async () => {
+  it("la mutación de refresh va firmada con hora", async () => {
     vi.resetModules();
     vi.stubEnv("ALLOWED_ORIGIN", "https://tienda.example");
     const { proxy } = await import("@/proxy");
@@ -178,6 +209,6 @@ describe("el proxy (edge) presenta el secreto al refrescar el JWT", () => {
 
     expect(fetchMock).toHaveBeenCalled();
     expect(fetchMock.mock.calls[0]![0]).toBe("http://wp.interno/graphql");
-    expect(sentHeaders()[HEADER.toLowerCase()]).toBe(SECRET);
+    expect(signedMode()).toBe("timed");
   });
 });

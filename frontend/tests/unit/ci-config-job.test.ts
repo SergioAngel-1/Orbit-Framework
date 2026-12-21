@@ -97,12 +97,13 @@ describe("CI config: combinación de Compose de la instancia", () => {
     return { ...result, calls, env: readFileSync(githubEnv, "utf8") };
   }
 
-  it("valida siempre la base con -f docker-compose.prod.yml", () => {
+  it("valida siempre la base con -f docker-compose.prod.yml, sola y con la capa de copias", () => {
     const result = run();
 
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls).toEqual([
       "COMPOSE_FILE= ARGS=compose -f docker-compose.prod.yml config --quiet",
+      "COMPOSE_FILE= ARGS=compose -f docker-compose.prod.yml -f docker-compose.backup-offsite.yml config --quiet",
     ]);
     expect(result.env).toBe("PROD_COMPOSE_FILE=docker-compose.prod.yml\n");
   });

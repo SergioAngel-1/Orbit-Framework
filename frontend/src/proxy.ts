@@ -18,7 +18,7 @@ import {
 import { isPublicMachineRoute, isSignedRoute } from "@/lib/security/signed-routes";
 import {
   hasValidInternalSecret,
-  internalSecretHeaders,
+  signInternalRequest,
 } from "@/lib/security/internal-secret";
 import { toInternalPath, toPublicPath } from "@/lib/instance/public-paths";
 import {
@@ -241,14 +241,18 @@ async function refreshAuthToken(refreshToken: string): Promise<RefreshOutcome> {
   const endpoint =
     process.env.WORDPRESS_INTERNAL_API_URL ?? "http://localhost:8080/graphql";
   try {
+    const body = JSON.stringify({
+      query: REFRESH_TOKEN_MUTATION,
+      variables: { refreshToken },
+    });
     const res = await fetch(endpoint, {
       method: "POST",
-      // `hwe-bff-only` solo deja pasar a GraphQL a quien presente el secreto interno.
-      headers: { "Content-Type": "application/json", ...internalSecretHeaders() },
-      body: JSON.stringify({
-        query: REFRESH_TOKEN_MUTATION,
-        variables: { refreshToken },
-      }),
+      // `hwe-bff-only` solo deja pasar a GraphQL a quien llegue firmado por el BFF.
+      headers: {
+        "Content-Type": "application/json",
+        ...signInternalRequest({ method: "POST", url: endpoint, body }),
+      },
+      body,
       signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     });
     // El cuerpo se lee también con 401/403: es ahí donde WordPress dice que el

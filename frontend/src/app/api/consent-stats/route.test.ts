@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSiteConfig } from "@/lib/config";
 import { readConsentStats, recordConsentEvent } from "@/lib/analytics/consent-stats";
+import { signInternalRequest } from "@/lib/security/internal-secret";
 import { GET, POST } from "./route";
 
 // /api/consent-stats: totales anónimos de la respuesta al banner. POST lo manda
@@ -30,6 +31,14 @@ const get = (secret?: string, query = "") =>
   new Request(`https://tienda.example/api/consent-stats${query}`, {
     headers: secret ? { "X-HWE-Internal-Secret": secret } : {},
   });
+
+/** Como lo pide WordPress (`ConsentStats::fetch`): firmado, con hora. */
+const signedGet = (query = "", now?: number) => {
+  const url = `https://tienda.example/api/consent-stats${query}`;
+  return new Request(url, {
+    headers: signInternalRequest({ method: "GET", url, now }),
+  });
+};
 
 const modules = (enabled: boolean) =>
   vi.mocked(getSiteConfig).mockResolvedValue({
@@ -80,13 +89,30 @@ describe("GET (informe para WordPress)", () => {
     expect((await GET(get("otro-secreto-cualquiera"))).status).toBe(401);
   });
 
-  it("con el secreto devuelve el informe, con tope de días y zona válida", async () => {
+  it("con el secreto antiguo (transición hasta la v2.21.0) devuelve el informe, con tope de días y zona válida", async () => {
     const res = await GET(get(SECRET, "?days=9999&tz=Mars/Olympus"));
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body).toMatchObject({ period: 180, timeZone: "UTC" });
     expect(readConsentStats).toHaveBeenCalledWith(180, "UTC");
+  });
+
+  it("con la firma interna de WordPress devuelve el informe (el secreto no viaja)", async () => {
+    const res = await GET(signedGet("?days=7&tz=UTC"));
+
+    expect(res.status).toBe(200);
+    expect(readConsentStats).toHaveBeenCalledWith(7, "UTC");
+  });
+
+  it("una firma caducada o de otra consulta es un 401", async () => {
+    expect((await GET(signedGet("?days=7", Date.now() - 600_000))).status).toBe(401);
+
+    const signed = signedGet("?days=7");
+    const replayed = new Request("https://tienda.example/api/consent-stats?days=180", {
+      headers: signed.headers,
+    });
+    expect((await GET(replayed)).status).toBe(401);
   });
 
   it("sin Redis es un 503, distinto de «sin datos»", async () => {

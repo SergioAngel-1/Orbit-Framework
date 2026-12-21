@@ -30,7 +30,7 @@ import {
 // ============================================================================
 //  Registro de consentimientos de cookies: la PRUEBA de cada decisión.
 //
-//  Navegador ─POST /api/consent─► BFF ─(X-HWE-Internal-Secret)─► WordPress
+//  Navegador ─POST /api/consent─► BFF ─(firma interna)─────────► WordPress
 //   {decision, action, ruta,        añade usuario (sesión), IP     tabla
 //    variante, idioma,              truncada, user-agent, texto     wp_hwe_consent_log
 //    servicios que nombró}          enseñado (rehecho con esos      (+ hora del servidor

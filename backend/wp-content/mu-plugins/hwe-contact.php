@@ -3,8 +3,8 @@
  * Plugin Name: HWE Contact
  * Description: Recibe el formulario de contacto reenviado por el BFF y lo entrega
  *              por email (usa el SMTP de hwe-smtp si está activo). Solo el BFF
- *              puede llamarlo (X-HWE-Internal-Secret = HWE_REVALIDATION_SECRET),
- *              igual que el resto de llamadas servidor a servidor.
+ *              puede llamarlo (firma interna X-HWE-Internal-Signature, HMAC con
+ *              HWE_REVALIDATION_SECRET), igual que el resto de llamadas servidor a servidor.
  * Author:      Sergio Jauregui
  * Version:     2.0.0
  *
