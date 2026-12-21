@@ -43,7 +43,8 @@ repo y es clave no confundirlas:
   `hwe_banners_decor_presets`… `HWE_CORE_CONTRACT_VERSION` es la versión del contrato.
 - **Frontend:** `src/instance/registry.ts` exporta un `InstanceRegistry` (**solo datos**, nunca
   componentes: tags ISR, landings con sección única, campos de producto, visuales decorativos,
-  `publicPaths` y `sitemap` —páginas propias y exclusiones de sitemap/`llms.txt`—) y es
+  `publicPaths` y `sitemap` —páginas propias y exclusiones de sitemap/`llms.txt`—; la única
+  función es `sitemap.dynamic[].load`, que carga su lector de forma perezosa) y es
   el **único** módulo de instancia que el núcleo importa. Una regla de ESLint impide que
   `lib/`, `app/api/`, `proxy.ts` y `components/ui/` importen `@/components/**` (salvo `ui/`) o
   `@/instance/**` (salvo `@/instance/registry`). `config.d.ts` tipa `SiteConfig.instance`.
@@ -465,7 +466,9 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   sitemap segmentado (`app/_sitemap/entries.ts`), `robots.txt` (`app/_robots/build.ts`) y
   `llms.txt` por idioma (`app/_llms/build.ts`); una instancia añade páginas y excluye rutas del
   sitemap/`llms.txt` con **datos** en `InstanceRegistry.sitemap` (`lib/instance/sitemap.ts`), sin
-  editar `entries.ts`; las funciones puras viven en carpetas privadas
+  editar `entries.ts`, y publica fichas del CMS al pedirse el sitemap con un proveedor en
+  `sitemap.dynamic` (contrato 2.10, `lib/instance/sitemap-dynamic.ts`: caché de datos con sus
+  `tags`, y un proveedor caído solo omite sus entradas); las funciones puras viven en carpetas privadas
   `_x/` porque un route handler solo puede exportar métodos HTTP. Toda página indexable declara
   `pageMetadata`; toda vista privada `privateMetadata` (lo impone un test sobre `PRIVATE_PATHS`);
   todo listado con scroll infinito enlaza en su HTML inicial un índice estático que un rastreador

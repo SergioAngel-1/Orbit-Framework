@@ -34,6 +34,19 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   lista y descarga los `.age`. Puesta en marcha y prueba de restauración en `docs/RUNBOOK.md`
   §1–2; tests con dobles de `age` y `rclone` en `BackupEncryptionOffsiteTest`.
 
+- **Entradas dinámicas del sitemap para la instancia (contrato 2.10.0).** `InstanceRegistry.sitemap`
+  acepta `dynamic`: proveedores (`id`, `segment` —por defecto `catalogo`—, `tags`, `revalidate`
+  y `load`) que el núcleo llama al servir su segmento, guardando el resultado en la caché de
+  datos de Next con esas etiquetas (el webhook que refresca las fichas refresca el sitemap).
+  Cada entrada es una página propia con, además, `locales`, `paths` por idioma y
+  `lastModified`; como `pages`, gana a `exclude` y no se duplica. Un proveedor que lanza, no
+  devuelve una lista o tarda más de 10 s se omite con el evento
+  `instance.sitemap.provider_failed` y el resto del sitemap sale igual; una entrada mal formada
+  se descarta con su evento. Una instancia sin el campo no cambia. Antes, las fichas del CMS
+  solo entraban en el sitemap con un script que reescribía un JSON antes del build. `load` debe
+  importar su lector de forma perezosa (el proxy también importa el registro); ejemplo en
+  `examples/instance-minimal/`. `HWE_CORE_CONTRACT_VERSION` pasa a **2.10.0**.
+
 ### Seguridad
 
 - **Firma de las llamadas internas BFF ↔ WordPress; el secreto ya no viaja.** Hasta ahora el BFF

@@ -10,6 +10,10 @@ const registry = vi.hoisted(() => ({
   sitemap: undefined as unknown,
 }));
 vi.mock("@/instance/registry", () => ({ instanceRegistry: registry }));
+// Caché de datos de Next (proveedores dinámicos del sitemap): aquí llama directamente.
+vi.mock("next/cache", () => ({
+  unstable_cache: (load: () => unknown) => load,
+}));
 
 let currentConfig: SiteConfig;
 let degraded = false;
@@ -475,8 +479,88 @@ describe("buildSitemapEntries", () => {
 
     it("sin el campo, la salida es idéntica a la de listas vacías", async () => {
       const baseline = JSON.stringify(await buildSitemapEntries("paginas"));
-      registry.sitemap = { pages: [], exclude: [] };
+      registry.sitemap = { pages: [], exclude: [], dynamic: [] };
       expect(JSON.stringify(await buildSitemapEntries("paginas"))).toBe(baseline);
+    });
+  });
+
+  describe("entradas dinámicas de la instancia (sitemap.dynamic, contrato 2.10)", () => {
+    const urls = async (segmento: "paginas" | "catalogo") =>
+      (await buildSitemapEntries(segmento)).map((entry) => entry.url);
+
+    it("las fichas del proveedor salen en su segmento, por idioma, con su ruta y su fecha", async () => {
+      registry.sitemap = {
+        exclude: ["/courses/*"],
+        dynamic: [
+          {
+            id: "cursos",
+            tags: ["products"],
+            load: async () => [
+              {
+                path: "/courses/uno",
+                paths: { en: "/courses/one" },
+                changeFrequency: "weekly",
+                priority: 0.7,
+                lastModified: "2026-12-01T10:00:00Z",
+              },
+              { path: "/courses/solo-es", locales: ["es"] },
+            ],
+          },
+        ],
+      };
+
+      const catalog = await buildSitemapEntries("catalogo");
+      const uno = catalog.find(
+        (e) => e.url === "https://mitienda.example/courses/uno",
+      )!;
+      expect(uno.lastModified).toEqual(new Date("2026-12-01T10:00:00Z"));
+      expect(uno.alternates!.languages).toMatchObject({
+        en: "https://mitienda.example/en/courses/one",
+      });
+      const list = catalog.map((e) => e.url);
+      // Ganan a `exclude`, como las páginas propias.
+      expect(list).toContain("https://mitienda.example/en/courses/one");
+      expect(list).toContain("https://mitienda.example/courses/solo-es");
+      expect(list).not.toContain("https://mitienda.example/en/courses/solo-es");
+      // Las fichas del núcleo siguen ahí.
+      expect(list).toContain("https://mitienda.example/products/camiseta");
+      expect(await urls("paginas")).not.toContain(
+        "https://mitienda.example/courses/uno",
+      );
+    });
+
+    it("un proveedor caído no tumba el segmento: salen las fichas del núcleo", async () => {
+      const baseline = await urls("catalogo");
+      registry.sitemap = {
+        dynamic: [
+          {
+            id: "roto",
+            tags: ["products"],
+            load: async () => Promise.reject(new Error("CMS caído")),
+          },
+        ],
+      };
+
+      expect(await urls("catalogo")).toEqual(baseline);
+    });
+
+    it("no duplica una ruta que el núcleo ya anuncia", async () => {
+      registry.sitemap = {
+        dynamic: [
+          {
+            id: "dup",
+            segment: "paginas",
+            tags: ["site-config"],
+            load: async () => [{ path: "/about", priority: 0.9 }],
+          },
+        ],
+      };
+
+      const about = (await buildSitemapEntries("paginas")).filter(
+        (entry) => entry.url === "https://mitienda.example/about",
+      );
+      expect(about).toHaveLength(1);
+      expect(about[0]!.priority).toBe(0.5);
     });
   });
 

@@ -49,7 +49,7 @@ export interface InstanceSitemapRules {
   prefixes: string[];
 }
 
-function warnInvalid(reason: string, entry: unknown): void {
+export function warnInvalid(reason: string, entry: unknown): void {
   logger.warn(
     { event: "instance.sitemap.invalid_entry", reason, entry },
     "sitemap: entrada del registro de la instancia descartada",
@@ -60,7 +60,7 @@ function warnInvalid(reason: string, entry: unknown): void {
  * Valida una ruta interna. Devuelve la ruta recortada o `null` (y ya deja el
  * evento). `allowWildcard` acepta el sufijo `/*` de las exclusiones de prefijo.
  */
-function normalizeRoute(
+export function normalizeRoute(
   raw: unknown,
   label: string,
   allowWildcard: boolean,
@@ -94,7 +94,7 @@ function normalizeRoute(
   return value;
 }
 
-function normalizePage(entry: unknown): InstanceSitemapPageEntry | null {
+export function normalizePage(entry: unknown): InstanceSitemapPageEntry | null {
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
     warnInvalid("página: no es un objeto", entry);
     return null;

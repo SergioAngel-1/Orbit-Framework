@@ -956,6 +956,16 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
   (cabecera antigua) y envía a `/api/revalidate` las dos firmas, para un frontend aún sin
   actualizar; un frontend nuevo contra un WordPress viejo recibiría 404 en todo, porque ya no
   envía el secreto.
+- **Sitemap con fichas del CMS sin redesplegar (contrato 2.10.0, opcional).** Si tu instancia
+  generaba sus entradas del sitemap antes del build (un script que escribía un JSON leído por
+  `sitemap.pages`), puedes pasarlas a un proveedor en `InstanceRegistry.sitemap.dynamic`:
+  `{ id: "catalogo", tags: ["products"], load: () => import("./lib/seo/sitemap-entries").then((m) => m.sitemapEntries()) }`.
+  `load` devuelve las entradas con rutas INTERNAS (`path`, y si hace falta `locales`, `paths`
+  por idioma y `lastModified` ISO); el núcleo las guarda en la caché de datos con `tags`
+  (etiquetas del núcleo o de tus `revalidationTags`) y `revalidate` (300 s por defecto), y las
+  publica en `segment` (por defecto `catalogo`). Importa el lector de forma perezosa: el registro
+  lo carga también el proxy. Si el proveedor falla, el sitemap sale sin sus entradas y el log
+  dice `instance.sitemap.provider_failed`. Sin el campo, nada cambia.
 
 ## 4. Reglas para el framework (para que esto siga funcionando)
 

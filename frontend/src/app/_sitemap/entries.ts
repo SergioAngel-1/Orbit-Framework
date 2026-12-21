@@ -19,6 +19,7 @@ import {
 } from "@/lib/seo/urls";
 import { isEntityAnnounced } from "@/lib/seo/entity-index";
 import { isSitemapPathExcluded, resolveInstanceSitemap } from "@/lib/instance/sitemap";
+import { resolveDynamicSitemapEntries } from "@/lib/instance/sitemap-dynamic";
 import { entityPathsByLocale } from "@/lib/instance/entity-paths";
 import { entityAnnouncePaths } from "@/lib/seo/announce";
 import type { SitemapSegment } from "@/lib/seo/sitemap-segments";
@@ -326,8 +327,8 @@ export async function buildSitemapEntries(
       !isSitemapPathExcluded(entry.path, rules) &&
       !(entry.aliases ?? []).some((alias) => isSitemapPathExcluded(alias, rules)),
   );
+  const present = new Set(announced.map((entry) => entry.path));
   if (segmento === "paginas") {
-    const present = new Set(announced.map((entry) => entry.path));
     for (const page of rules.pages) {
       if (present.has(page.path)) continue;
       present.add(page.path);
@@ -337,6 +338,13 @@ export async function buildSitemapEntries(
         priority: page.priority,
       });
     }
+  }
+  // Entradas dinámicas de la instancia (`sitemap.dynamic`, contrato 2.10): como las páginas
+  // propias, ganan a `exclude` y no se duplican. Un proveedor caído se omite (con su evento).
+  for (const entry of await resolveDynamicSitemapEntries(segmento)) {
+    if (present.has(entry.path)) continue;
+    present.add(entry.path);
+    announced.push(entry);
   }
 
   const published =
