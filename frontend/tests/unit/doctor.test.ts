@@ -28,6 +28,7 @@ import {
   parseEnvFile,
   parseSitemap,
   productFindings,
+  serverRegistryVerdict,
   sitemapUrlVerdict,
   softNotFoundVerdict,
   summarize,
@@ -521,6 +522,26 @@ describe("doctor: integración con una pila falsa", () => {
     await Promise.all([healthy?.close(), broken?.close(), mismatch?.close()]);
   });
 
+  it("una instancia sin registro de servidor da un aviso (check 9), sin tocar la red", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "doctor-registro-"));
+    try {
+      mkdirSync(path.join(root, "frontend/src/instance"), { recursive: true });
+      writeFileSync(
+        path.join(root, "frontend/src/instance/registry.ts"),
+        "export const instanceRegistry = {};\n",
+      );
+      const results = await runDoctor({
+        frontend: healthy.frontend,
+        wordpress: healthy.wordpress,
+        secret: SECRET,
+        rootDir: root,
+      });
+      expect(results.find((r) => r.check === 9)?.status).toBe("warn");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("una pila sana no da ningún fail ni warn", async () => {
     const results = await runDoctor({
       frontend: healthy.frontend,
@@ -645,5 +666,31 @@ describe("doctor: integración con una pila falsa", () => {
         (r) => r.check === 5 && r.message.includes("solo se comprueban 1 de"),
       ),
     ).toBe(true);
+  });
+});
+
+describe("serverRegistryVerdict (check 9)", () => {
+  it("ok con el registro de servidor y sin proveedores en el registro normal", () => {
+    expect(
+      serverRegistryVerdict({
+        hasServerRegistry: true,
+        registrySource: "export const instanceRegistry = { sitemap: { pages: [] } };",
+      }).status,
+    ).toBe("ok");
+  });
+
+  it("aviso si falta registry.server.ts", () => {
+    expect(
+      serverRegistryVerdict({ hasServerRegistry: false, registrySource: "" }).status,
+    ).toBe("warn");
+  });
+
+  it("fallo si registry.ts sigue declarando proveedores dinámicos (rompen next build)", () => {
+    const v = serverRegistryVerdict({
+      hasServerRegistry: true,
+      registrySource: "sitemap: { dynamic: [{ id: 'x', load: () => import('./x') }] }",
+    });
+    expect(v.status).toBe("fail");
+    expect(v.hint).toContain("registry.server.ts");
   });
 });

@@ -25,17 +25,8 @@ export const instanceRegistry: InstanceRegistry = {
   sitemap: {
     pages: [{ path: "/example", changeFrequency: "yearly", priority: 0.3 }],
     exclude: ["/legal/cookies"],
-    // Entradas dinámicas (contrato 2.10): el núcleo llama al proveedor al servir su segmento,
-    // con la caché de datos y la etiqueta `example`. La carga es perezosa: el registro lo
-    // importa también el proxy y el lector no debe entrar en su arranque.
-    dynamic: [
-      {
-        id: "example",
-        segment: "paginas",
-        tags: ["example"],
-        load: () => import("./lib/sitemap-entries").then((m) => m.exampleSitemapEntries()),
-      },
-    ],
+    // Las entradas dinámicas (contrato 2.10) NO van aquí: este registro acaba en el bundle del
+    // cliente. Están en `registry.server.ts`.
   },
   // Redirecciones de legado (contrato 2.9): una ruta retirada responde 410 con `noindex` y la
   // página mínima de `goneResponse` (solo datos). El test estricto del proxy compila este

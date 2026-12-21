@@ -1,5 +1,6 @@
+import "server-only";
 import { unstable_cache } from "next/cache";
-import { instanceRegistry } from "@/instance/registry";
+import { instanceServerRegistry } from "@/instance/registry.server";
 import { routing } from "@/i18n/routing";
 import { logger } from "@/lib/observability/logger";
 import { normalizePage, normalizeRoute, warnInvalid } from "./sitemap";
@@ -26,6 +27,10 @@ import type {
 //    sale igual (el contenido falla de forma suave, como `resolveInstanceSitemap`);
 //  - cada entrada se valida como una página propia, más idiomas, rutas por idioma
 //    y fecha; una mal formada se descarta con su evento.
+//
+//  Los proveedores vienen del registro de SERVIDOR de la instancia
+//  (`src/instance/registry.server.ts`), no de `InstanceRegistry`: leen el CMS con
+//  código `server-only` y el registro normal acaba en el bundle del cliente.
 //
 //  Módulo con los proveedores inyectables: los tests no dependen del registro real.
 // ============================================================================
@@ -195,14 +200,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  */
 export async function resolveDynamicSitemapEntries(
   segment: InstanceSitemapSegment,
-  providers: readonly InstanceSitemapProvider[] | undefined = instanceRegistry.sitemap
-    ?.dynamic,
+  providers: readonly InstanceSitemapProvider[] | undefined = instanceServerRegistry
+    .sitemap?.dynamic,
   cache: CacheWrapper = nextCache,
   timeoutMs: number = PROVIDER_TIMEOUT_MS,
 ): Promise<DynamicSitemapEntry[]> {
   if (providers === undefined || providers === null) return [];
   if (!Array.isArray(providers)) {
-    warnInvalid("sitemap.dynamic: el campo debe ser una lista", providers);
+    warnInvalid(
+      "instanceServerRegistry.sitemap.dynamic: el campo debe ser una lista",
+      providers,
+    );
     return [];
   }
   const seen = new Set<string>();

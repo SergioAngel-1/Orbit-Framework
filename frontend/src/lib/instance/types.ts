@@ -164,9 +164,9 @@ export type InstanceSitemapSegment = "paginas" | "catalogo" | "blog";
  * refresca) y, si falla o tarda, omite sus entradas con un evento en el log: el sitemap nunca
  * se cae por él. Ver `lib/instance/sitemap-dynamic.ts`.
  *
- * El registro lo importa también el proxy: `load` debe cargar su código de forma PEREZOSA
- * (`load: () => import("./lib/seo/sitemap-entries").then((m) => m.sitemapEntries())`), para
- * que el lector del CMS no entre en el arranque de cada ruta.
+ * Se declara en el registro de SERVIDOR (`InstanceServerRegistry`, en
+ * `src/instance/registry.server.ts`), nunca en `InstanceRegistry`: `load` lee el CMS con código
+ * `server-only`, y el registro normal acaba en el bundle del cliente.
  */
 export interface InstanceSitemapProvider {
   /** Nombre estable (clave de la caché y de los logs): `[a-z0-9-]`, único. */
@@ -186,8 +186,8 @@ export interface InstanceSitemapProvider {
 
 /**
  * Ajustes del sitemap y de `llms.txt` declarados por la instancia: páginas propias y rutas
- * que no se anuncian; ver `lib/instance/sitemap.ts`. `dynamic` es la única parte que no son
- * datos: entradas calculadas al pedirse (`lib/instance/sitemap-dynamic.ts`).
+ * que no se anuncian; ver `lib/instance/sitemap.ts`. Solo datos: las entradas calculadas al
+ * pedirse van en `InstanceServerRegistry.sitemap.dynamic`.
  */
 export interface InstanceSitemap {
   /** Páginas propias, en el segmento `paginas`, expandidas a todos los idiomas. */
@@ -197,11 +197,27 @@ export interface InstanceSitemap {
    * (`"/products/*"`, que incluye las fichas y sus landings).
    */
   exclude?: readonly string[];
-  /**
-   * Proveedores de entradas dinámicas (contrato 2.10). Como `pages`, ganan a `exclude` y no
-   * se duplican con una ruta ya anunciada. No entran en `llms.txt`. Sin el campo, nada cambia.
-   */
-  dynamic?: readonly InstanceSitemapProvider[];
+}
+
+/**
+ * Registro de SERVIDOR de la instancia (contrato 2.10): lo que solo puede ejecutarse en el
+ * servidor. Lo exporta `src/instance/registry.server.ts` como `instanceServerRegistry`, un
+ * módulo con `import "server-only"` que solo importan módulos de servidor del núcleo
+ * (`lib/instance/sitemap-dynamic.ts`); la regla «Registro de servidor» de ESLint lo impone.
+ *
+ * Existe porque `InstanceRegistry` (`registry.ts`) está en el grafo del CLIENTE (lo leen el
+ * routing, el `Link` traducido o los mensajes del cliente) y el bundler sigue hasta los
+ * `import()` perezosos: un lector del CMS declarado allí rompe `next build`.
+ */
+export interface InstanceServerRegistry {
+  sitemap?: {
+    /**
+     * Proveedores de entradas dinámicas del sitemap. Como `InstanceSitemap.pages`, ganan a
+     * `exclude` y no se duplican con una ruta ya anunciada. No entran en `llms.txt`. Sin el
+     * campo, nada cambia.
+     */
+    dynamic?: readonly InstanceSitemapProvider[];
+  };
 }
 
 /**

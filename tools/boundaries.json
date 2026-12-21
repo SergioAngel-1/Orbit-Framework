@@ -1,7 +1,16 @@
 {
   "$comment": "Frontera núcleo/instancia: fuente única. La leen ESLint (frontend/eslint.config.mjs, reglas con lint=true), tools/upgrade-check.mjs y los tests de frontera. Gana la PRIMERA regla que casa, así que las excepciones van antes que la regla general. owner: core (gana el framework al actualizar) | instance (gana lo local; el framework nunca lo toca) | gray (se revisa a mano). Una instancia añade sus reglas en tools/boundaries.local.json, que se evalúan antes que estas. Documentado en docs/UPGRADE.md §1.",
+  "serverOnlyModules": [
+    {
+      "$comment": "Registro de SERVIDOR de la instancia (contrato 2.10): lleva `server-only` y solo pueden importarlo los módulos de servidor del núcleo de `importers` (y los tests). ESLint (regla «Registro de servidor») lo prohíbe en cualquier otro fichero, que podría acabar en el bundle del cliente. tools/create-instance.sh y tools/upgrade-check.mjs avisan si falta.",
+      "path": "frontend/src/instance/registry.server.ts",
+      "specifier": "@/instance/registry.server",
+      "importers": ["frontend/src/lib/instance/sitemap-dynamic.ts"]
+    }
+  ],
   "rules": [
     { "path": "tools/boundaries.local.json", "owner": "instance" },
+    { "path": "frontend/src/instance/registry.server.ts", "owner": "instance" },
 
     { "path": "frontend/src/app/api/instance/**", "owner": "instance" },
     { "path": "frontend/src/components/ui/**", "owner": "core", "lint": true },

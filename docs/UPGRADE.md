@@ -958,16 +958,19 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
   (cabecera antigua) y envía a `/api/revalidate` las dos firmas, para un frontend aún sin
   actualizar; un frontend nuevo contra un WordPress viejo recibiría 404 en todo, porque ya no
   envía el secreto.
-- **Sitemap con fichas del CMS sin redesplegar (contrato 2.10.0, opcional).** Si tu instancia
-  generaba sus entradas del sitemap antes del build (un script que escribía un JSON leído por
-  `sitemap.pages`), puedes pasarlas a un proveedor en `InstanceRegistry.sitemap.dynamic`:
-  `{ id: "catalogo", tags: ["products"], load: () => import("./lib/seo/sitemap-entries").then((m) => m.sitemapEntries()) }`.
+- **Sitemap con fichas del CMS sin redesplegar (contrato 2.10.0, opcional; forma corregida en la
+  v2.20.2).** Si tu instancia generaba sus entradas del sitemap antes del build (un script que
+  escribía un JSON leído por `sitemap.pages`), puedes pasarlas a un proveedor en el registro de
+  SERVIDOR, `src/instance/registry.server.ts` (`instanceServerRegistry.sitemap.dynamic`, con
+  `import "server-only"`; el framework trae el fichero vacío):
+  `{ id: "catalogo", tags: ["products"], load: sitemapEntries }`, con `sitemapEntries` importado
+  de tu `lib/`. No lo declares en `registry.ts`: ese registro va al bundle del cliente y un
+  lector del CMS rompe `next build`, también con un `import()` perezoso.
   `load` devuelve las entradas con rutas INTERNAS (`path`, y si hace falta `locales`, `paths`
   por idioma y `lastModified` ISO); el núcleo las guarda en la caché de datos con `tags`
   (etiquetas del núcleo o de tus `revalidationTags`) y `revalidate` (300 s por defecto), y las
-  publica en `segment` (por defecto `catalogo`). Importa el lector de forma perezosa: el registro
-  lo carga también el proxy. Si el proveedor falla, el sitemap sale sin sus entradas y el log
-  dice `instance.sitemap.provider_failed`. Sin el campo, nada cambia.
+  publica en `segment` (por defecto `catalogo`). Si el proveedor falla, el sitemap sale sin sus
+  entradas y el log dice `instance.sitemap.provider_failed`. Sin el campo, nada cambia.
 
 ## 3.26 v2.20.0 → v2.20.1 (nota de actualización)
 
@@ -988,6 +991,22 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
 - **CDN delante de Caddy.** `TRUSTED_PROXY_COUNT` llega ya al frontend en producción. Si tienes
   un CDN en modo proxy, ponla a `2` y declara sus rangos en `trusted_proxies` de Caddy
   (`docs/DEPLOYMENT.md`, «IP real detrás de un CDN»); sin CDN no hay nada que hacer.
+
+## 3.27 v2.20.1 → v2.20.2 (nota de actualización)
+
+- **Proveedores dinámicos del sitemap: en `src/instance/registry.server.ts`.** En la v2.20.0
+  y la v2.20.1 iban en `InstanceRegistry.sitemap.dynamic` con un `import()` perezoso, pero el
+  registro normal está en el bundle del cliente y Turbopack sigue también esos `import()`: un
+  proveedor que leyera WordPress rompía `next build` («depends on "server-only"»). El campo sale
+  de `InstanceRegistry` y pasa al registro de servidor:
+  1. Si no tienes `frontend/src/instance/registry.server.ts`, el merge de la release lo trae
+     vacío (o cópialo del framework). Sin él, el núcleo no compila.
+  2. Si declaraste `sitemap.dynamic` en `registry.ts`, muévelo a
+     `instanceServerRegistry.sitemap.dynamic` de ese fichero e importa el lector de forma
+     estática (`load: sitemapEntries`). `type-check` señala el campo que ya no existe.
+  3. Solo el núcleo de servidor importa ese fichero; la regla «Registro de servidor» de ESLint
+     lo impone, y `tests/unit/instance-registry-client-graph.test.ts` falla si `registry.ts`
+     alcanza algún módulo `server-only`.
 
 ## 4. Reglas para el framework (para que esto siga funcionando)
 

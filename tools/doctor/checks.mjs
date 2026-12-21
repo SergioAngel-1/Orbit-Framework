@@ -22,7 +22,32 @@ export const CHECK_NAMES = Object.freeze({
   6: "JSON-LD de producto",
   7: "404 real",
   8: "imágenes del BFF en next/image",
+  9: "registro de servidor de la instancia",
 });
+
+/**
+ * 9. Registro de servidor de la instancia (`frontend/src/instance/registry.server.ts`, contrato
+ * 2.10): sin él, `lib/instance/sitemap-dynamic.ts` no resuelve su import; con proveedores del
+ * sitemap en `registry.ts`, `next build` arrastra `server-only` al cliente.
+ * @param {{ hasServerRegistry: boolean, registrySource: string | null }} files
+ */
+export function serverRegistryVerdict({ hasServerRegistry, registrySource }) {
+  if (registrySource !== null && /\bdynamic\s*:/.test(registrySource)) {
+    return verdict(
+      STATUS.FAIL,
+      "frontend/src/instance/registry.ts declara proveedores dinámicos del sitemap (dynamic): ese registro va al bundle del cliente",
+      "Muévelos a instanceServerRegistry.sitemap.dynamic de frontend/src/instance/registry.server.ts (docs/UPGRADE.md §3.27).",
+    );
+  }
+  if (!hasServerRegistry) {
+    return verdict(
+      STATUS.WARN,
+      "falta frontend/src/instance/registry.server.ts: el núcleo lo importa para el sitemap y el build no resolverá el import",
+      "Cópialo del framework (vacío: export const instanceServerRegistry = {}) o tráelo con la release (docs/UPGRADE.md §3.27).",
+    );
+  }
+  return verdict(STATUS.OK, "registro de servidor presente y registro normal sin proveedores dinámicos");
+}
 
 export const FORGOT_5XX_HINT =
   "NEXT_PUBLIC_SITE_URL / HEADLESS_ALLOWED_ORIGINS no coinciden con el origen del frontend";

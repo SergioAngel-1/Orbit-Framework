@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { instanceRegistry } from "@/instance/registry";
 import { resolveTimeZone } from "@/i18n/request";
 import { catalogFor } from "@/i18n/messages/catalogs";
@@ -9,6 +9,13 @@ import {
   resolveInstanceSitemap,
 } from "@/lib/instance/sitemap";
 import { resolveDynamicSitemapEntries } from "@/lib/instance/sitemap-dynamic";
+import { instanceServerRegistry } from "@/instance/registry.server";
+
+// El proveedor del ejemplo lee la config del sitio (WordPress, `server-only`); aquí no hay CMS.
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  getSiteConfig: async () => ({}),
+}));
 
 // ============================================================================
 //  Campos del registro del ejemplo que llegan con el contrato 2.2: una ruta pública de bajo
@@ -42,10 +49,11 @@ describe("registro del ejemplo (contrato 2.2)", () => {
     expect(isSitemapPathExcluded("/legal/privacy", rules)).toBe(false);
   });
 
-  it("declara un proveedor dinámico del sitemap y el núcleo lo resuelve (contrato 2.10)", async () => {
+  it("declara un proveedor dinámico del sitemap en el registro de servidor y el núcleo lo resuelve (contrato 2.10)", async () => {
+    expect(instanceRegistry.sitemap).not.toHaveProperty("dynamic");
     const entries = await resolveDynamicSitemapEntries(
       "paginas",
-      instanceRegistry.sitemap?.dynamic,
+      instanceServerRegistry.sitemap?.dynamic,
       (load) => load,
     );
     expect(entries).toEqual([

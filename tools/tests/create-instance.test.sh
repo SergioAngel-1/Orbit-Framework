@@ -93,6 +93,15 @@ check "secretos: HWE_SECRETS_KEY y HWE_2FA_KEY generados" bash -c "[ -n \"\$(awk
 check "secretos: HWE_REVALIDATION_SECRET del frontend = el de la raíz" test "$(env_get .env HWE_REVALIDATION_SECRET)" = "$(env_get frontend/.env.local HWE_REVALIDATION_SECRET)"
 check "salida: no imprime ningún valor secreto" not bash -c "for k in GRAPHQL_JWT_AUTH_SECRET_KEY HWE_SECRETS_KEY HWE_2FA_KEY; do v=\$(awk -F= -v k=\$k '\$1==k{print \$2}' .env); grep -qF -- \"\$v\" '$TMP/run1.out' && exit 0; done; exit 1"
 check "sin --up no se llama a docker" not test -s "$DOCKER_LOG"
+check "registro de servidor: avisa si falta frontend/src/instance/registry.server.ts" grep -qF "falta frontend/src/instance/registry.server.ts" "$TMP/run1.out"
+mkdir -p frontend/src/instance
+printf 'export const instanceServerRegistry = {};\n' > frontend/src/instance/registry.server.ts
+printf 'export const instanceRegistry = { sitemap: { dynamic: [] } };\n' > frontend/src/instance/registry.ts
+bash tools/create-instance.sh pelaz --name "Ferretería Pelaz" \
+	--frontend-port 3101 --wordpress-port 8101 --db-port 3401 --redis-port 6401 > "$TMP/run-registry.out"
+check "registro de servidor: presente, sin aviso de que falte" not grep -qF "falta frontend/src/instance/registry.server.ts" "$TMP/run-registry.out"
+check "registro de servidor: avisa del sitemap dinámico en registry.ts" grep -qF "declara proveedores dinámicos del sitemap" "$TMP/run-registry.out"
+rm -rf frontend/src
 
 echo "== Idempotencia =="
 cp .env "$TMP/env1"

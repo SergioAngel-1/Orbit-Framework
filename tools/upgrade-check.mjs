@@ -88,6 +88,33 @@ function releaseBoundaries() {
 
 const rules = releaseBoundaries();
 
+// ── 0) Módulos solo de servidor que la release espera en la instancia ────────
+// `serverOnlyModules` de la release (hoy, `frontend/src/instance/registry.server.ts`): son
+// de la instancia, pero el núcleo los importa. Si faltan, el merge los trae vacíos desde la
+// release (o, si la instancia los borró, no compilará); se avisa para revisarlos.
+{
+  const shown = git(["show", `${ref}:tools/boundaries.json`], { allowFail: true });
+  const modules =
+    shown.status === 0 ? (JSON.parse(shown.stdout).serverOnlyModules ?? []) : [];
+  for (const module of modules) {
+    if (existsSync(join(root, module.path))) continue;
+    const inRelease =
+      git(["cat-file", "-e", `${ref}:${module.path}`], { allowFail: true }).status === 0;
+    console.log(
+      inRelease
+        ? `Aviso: falta ${module.path}; el merge lo trae vacío desde ${ref}. Revísalo (docs/UPGRADE.md §3.27).`
+        : `Aviso: falta ${module.path} y ${ref} no lo trae: el núcleo no compilará sin él (docs/UPGRADE.md §3.27).`,
+    );
+  }
+  const registry = join(root, "frontend/src/instance/registry.ts");
+  if (modules.length > 0 && existsSync(registry) && /\bdynamic\s*:/.test(readFileSync(registry, "utf8"))) {
+    console.log(
+      "Aviso: frontend/src/instance/registry.ts declara proveedores dinámicos del sitemap (dynamic): " +
+        "muévelos a frontend/src/instance/registry.server.ts (docs/UPGRADE.md §3.27).",
+    );
+  }
+}
+
 // ── 1) Deriva respecto de la base común ──────────────────────────────────────
 const base = git(["merge-base", "HEAD", ref], {
   allowFail: true,

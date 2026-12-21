@@ -35,6 +35,7 @@ import {
   productImageUrls,
   respondsText,
   robotsVerdict,
+  serverRegistryVerdict,
   sitemapUrlVerdict,
   softNotFoundVerdict,
   verdict,
@@ -138,6 +139,7 @@ export async function runDoctor({
   secret = "",
   maxUrls = 50,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  rootDir = REPO_ROOT,
 }) {
   const front = normalizeBase(frontend);
   const wp = normalizeBase(wordpress);
@@ -347,6 +349,17 @@ export async function runDoctor({
       }
     }
   }
+
+  // 9. Registro de servidor de la instancia (en disco, no por HTTP) ----------
+  const instanceDir = path.join(rootDir, "frontend", "src", "instance");
+  const registryFile = path.join(instanceDir, "registry.ts");
+  push(
+    9,
+    serverRegistryVerdict({
+      hasServerRegistry: existsSync(path.join(instanceDir, "registry.server.ts")),
+      registrySource: existsSync(registryFile) ? readFileSync(registryFile, "utf8") : null,
+    }),
+  );
 
   return results;
 }

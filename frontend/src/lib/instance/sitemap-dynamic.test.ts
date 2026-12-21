@@ -5,6 +5,7 @@ import type { InstanceSitemapProvider } from "./types";
 
 // Registro del framework: los proveedores se inyectan por parámetro.
 vi.mock("@/instance/registry", () => ({ instanceRegistry: { revalidationTags: [] } }));
+vi.mock("@/instance/registry.server", () => ({ instanceServerRegistry: {} }));
 vi.mock("next/cache", () => ({ unstable_cache: vi.fn() }));
 vi.mock("@/lib/observability/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },

@@ -232,6 +232,24 @@ describe("tools/upgrade-check.mjs", () => {
     expect(r.status).toBe(0);
   });
 
+  it("avisa si la instancia no tiene el registro de servidor o declara el sitemap dinámico en el registro normal", () => {
+    const server = "frontend/src/instance/registry.server.ts";
+    const r = scenario(["frontend/src/instance/registry.ts"], (dir) => {
+      write(dir, server, "export const instanceServerRegistry = {};\n");
+      run(dir, "git", ["add", server]);
+    });
+    expect(r.stdout).toContain(
+      `Aviso: falta ${server}; el merge lo trae vacío desde v9.9.9`,
+    );
+    expect(r.status).toBe(0);
+
+    const dir = workdir!;
+    write(dir, "frontend/src/instance/registry.ts", "sitemap: { dynamic: [] }\n");
+    run(dir, "git", ["commit", "-q", "-am", "dinámico en el registro normal"]);
+    const again = spawnSync("node", [SCRIPT, "v9.9.9"], { cwd: dir, encoding: "utf8" });
+    expect(again.stdout).toContain("declara proveedores dinámicos del sitemap");
+  });
+
   it("una ref inexistente sale con 2", () => {
     const r = scenario(["frontend/src/instance/registry.ts"]);
     expect(r.status).toBe(0);
