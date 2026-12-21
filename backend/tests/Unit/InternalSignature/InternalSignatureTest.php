@@ -417,6 +417,46 @@ final class InternalSignatureTest extends TestCase
         $this->assertTrue(hwe_has_internal_secret($request));
     }
 
+    public function testTheGateRejectsAnUntimedReadWithTheIdentityOfACustomer(): void
+    {
+        $uri   = '/wp-json/wc/v3/products';
+        $trust = ['x-hwe-access-user' => '7'];
+        $this->serverRequest('GET', $uri, self::sign('GET', $uri, '', null, $trust), $trust);
+
+        $this->assertFalse(hwe_bff_only_has_valid_secret(''));
+        $this->assertStringContainsString('identidad de un cliente', implode("\n", $this->logged));
+    }
+
+    public function testTheGateRejectsAnUntimedQueryWithACustomerJwtButNotWithWooKeys(): void
+    {
+        $uri  = '/graphql';
+        $body = '{"query":"{ ok }"}';
+        $this->serverRequest('POST', $uri, self::sign('POST', $uri, $body, null));
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer jwt-del-cliente';
+        $this->assertFalse(hwe_bff_only_has_valid_secret($body));
+
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Basic Y2s6Y3M=';
+        $this->assertTrue(hwe_bff_only_has_valid_secret($body));
+    }
+
+    public function testTheGateAcceptsATimedReadWithTheIdentityOfACustomer(): void
+    {
+        $uri   = '/wp-json/wc/v3/products';
+        $trust = ['x-hwe-access-user' => '7'];
+        $this->serverRequest('GET', $uri, self::sign('GET', $uri, '', time(), $trust), $trust);
+
+        $this->assertTrue(hwe_bff_only_has_valid_secret(''));
+    }
+
+    public function testRestRejectsAnUntimedReadWithACustomerJwt(): void
+    {
+        $uri     = '/wp-json/hwe/v1/wishlist';
+        $request = $this->restRequest('GET', $uri, '', self::sign('GET', $uri, '', null));
+        $request->set_header('Authorization', 'Bearer jwt-del-cliente');
+
+        $this->assertFalse(hwe_has_internal_secret($request));
+    }
+
     public function testRestRejectsAMissingSignature(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';

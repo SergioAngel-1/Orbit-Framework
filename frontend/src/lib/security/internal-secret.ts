@@ -20,6 +20,10 @@
 //  una marca por petición la anularía (cada render sería un fallo de caché y una
 //  entrada nueva en disco). WordPress solo la acepta para lecturas (GET/HEAD, o una
 //  consulta GraphQL sin mutaciones) y las rutas que entregan secretos la rechazan.
+//  Nunca para una petición que lleve la identidad de un cliente (`X-HWE-Access-User`
+//  o un `Authorization: Bearer`): capturada, se podría repetir para siempre y leer
+//  sus datos. `signInternalRequest()` la firma con hora aunque se pida sin ella, y
+//  WordPress rechaza la combinación.
 //
 //  Sin `server-only` a propósito: lo usa también el proxy, que no puede importar
 //  módulos de servidor. Es seguro: la variable no lleva `NEXT_PUBLIC_`, así que en un
@@ -89,6 +93,16 @@ function headerValue(headers: HeaderBag, name: string): string {
   return found ? String(found[1] ?? "") : "";
 }
 
+/**
+ * ¿Lleva la petición la identidad de un cliente? (`X-HWE-Access-User`, o un
+ * `Authorization: Bearer` con su JWT; las claves de Woo van en `Basic` y no cuentan).
+ * Entonces nunca se firma sin hora: una firma sin hora no caduca.
+ */
+export function carriesUserIdentity(headers: HeaderBag): boolean {
+  if (headerValue(headers, "x-hwe-access-user").trim() !== "") return true;
+  return /^bearer\s+\S/i.test(headerValue(headers, "authorization").trim());
+}
+
 /** Ruta y consulta tal como se piden (lo que WordPress ve en `REQUEST_URI`). */
 function requestPath(url: string | URL): string {
   const parsed = typeof url === "string" ? new URL(url) : url;
@@ -123,7 +137,8 @@ function hmac(key: string, canonical: string): string {
  * configurado (WordPress la rechazará: el guard de arranque ya exige el secreto en
  * producción). `headers` son las cabeceras FINALES de la petición: de ellas se firman
  * las de confianza (ámbito, usuario de acceso). `timed: false` solo para lecturas que
- * Next guarda en caché (ver la cabecera del archivo).
+ * Next guarda en caché (ver la cabecera del archivo); se ignora si la petición lleva la
+ * identidad de un cliente (`carriesUserIdentity`).
  */
 export function signInternalRequest(request: {
   method?: string;
@@ -136,10 +151,11 @@ export function signInternalRequest(request: {
   const key = secretKey();
   if (!key) return {};
   const contentSha = sha256Hex(request.body);
-  const timestamp =
-    request.timed === false
-      ? null
-      : String(Math.floor((request.now ?? Date.now()) / 1000));
+  // Con la identidad de un cliente, siempre con hora (ver la cabecera del archivo).
+  const untimed = request.timed === false && !carriesUserIdentity(request.headers);
+  const timestamp = untimed
+    ? null
+    : String(Math.floor((request.now ?? Date.now()) / 1000));
   const signature = hmac(
     key,
     canonicalInternalRequest({

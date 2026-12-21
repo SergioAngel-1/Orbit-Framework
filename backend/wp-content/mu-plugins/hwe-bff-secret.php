@@ -282,6 +282,7 @@ function hwe_internal_log_rejection( string $reason ): void {
 		'signature'       => 'firma interna inválida: comprueba que HWE_REVALIDATION_SECRET coincide en el frontend y en WordPress, y que WORDPRESS_INTERNAL_API_URL llega a WordPress sin reescribir la ruta.',
 		'untimed-write'   => 'firma sin hora en una petición que no es de lectura: rechazada.',
 		'untimed-fresh'   => 'firma sin hora en una ruta que exige firma con hora: rechazada.',
+		'untimed-user'    => 'firma sin hora con la identidad de un cliente (X-HWE-Access-User o Authorization: Bearer): rechazada.',
 		'method-override' => 'petición firmada con un método y reescrita a otro (?_method= o X-HTTP-Method-Override): rechazada.',
 	);
 	if ( isset( $hints[ $reason ] ) ) {
@@ -371,7 +372,20 @@ function hwe_bff_only_has_valid_secret( ?string $raw_body = null ): bool {
 		hwe_internal_log_rejection( 'untimed-write' );
 		return false;
 	}
+	if ( 'untimed' === $mode && hwe_internal_carries_user( $trust['x-hwe-access-user'] ?? '', (string) hwe_internal_server_header( 'Authorization' ) ) ) {
+		hwe_internal_log_rejection( 'untimed-user' );
+		return false;
+	}
 	return true;
+}
+
+/**
+ * ¿Lleva la petición la identidad de un cliente? (`X-HWE-Access-User` o un `Authorization:
+ * Bearer`; las claves de Woo van en `Basic` y no cuentan). Una firma sin hora no caduca: con la
+ * identidad de un cliente, capturada, se podría repetir para siempre. El BFF nunca la envía así.
+ */
+function hwe_internal_carries_user( string $access_user, string $authorization ): bool {
+	return '' !== trim( $access_user ) || (bool) preg_match( '/^bearer\s+\S/i', trim( $authorization ) );
 }
 
 /**
@@ -450,6 +464,10 @@ function hwe_has_internal_secret( WP_REST_Request $request, bool $require_fresh 
 		}
 		if ( ! in_array( strtoupper( $method ), array( 'GET', 'HEAD' ), true ) ) {
 			hwe_internal_log_rejection( 'untimed-write' );
+			return false;
+		}
+		if ( hwe_internal_carries_user( $trust['x-hwe-access-user'] ?? '', (string) $request->get_header( 'authorization' ) ) ) {
+			hwe_internal_log_rejection( 'untimed-user' );
 			return false;
 		}
 	}

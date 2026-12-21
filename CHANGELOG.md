@@ -30,6 +30,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   WordPress aplica `?_method=` y `X-HTTP-Method-Override` a la petición REST: un GET firmado
   (incluso sin hora) podía ejecutarse como DELETE. `hwe_has_internal_secret()` rechaza ya
   cualquier petición cuyo método REST difiera del del transporte.
+- **Sin firma «sin hora» con la identidad de un cliente.** Una lectura cacheable que llevara
+  `X-HWE-Access-User` o el JWT del cliente (`Authorization: Bearer`) salía sin hora y,
+  capturada, valía para siempre. `signInternalRequest()` la firma ya siempre con hora (lo
+  heredan `wpFetch` y `fetchGraphQL`) y WordPress rechaza la combinación; las claves de Woo
+  (`Basic`) no cuentan como identidad y las lecturas del catálogo siguen cacheándose.
 
 ## [2.20.0] — 2026-12-21
 

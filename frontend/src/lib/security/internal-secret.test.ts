@@ -276,6 +276,21 @@ describe("la firma interna", () => {
     expect(verifyInternalSignature(request, "", NOW)).toBe("untimed");
   });
 
+  it.each([
+    ["X-HWE-Access-User", { "X-HWE-Access-User": "7" }],
+    ["Authorization: Bearer", { Authorization: "Bearer jwt" }],
+  ])("con la identidad de un cliente (%s) nunca firma sin hora", (_label, headers) => {
+    const signed = signInternalRequest({
+      method: "GET",
+      url: "http://wp/wp-json/hwe/v1/x",
+      headers,
+      timed: false,
+      now: NOW * 1000,
+    });
+
+    expect(signed).toHaveProperty("X-HWE-Timestamp", String(NOW));
+  });
+
   it("solo los documentos sin mutaciones ni suscripciones se firman sin hora", () => {
     expect(isReadOnlyGraphqlDocument("query P { products { id } }")).toBe(true);
     expect(isReadOnlyGraphqlDocument("{ ok }")).toBe(true);
