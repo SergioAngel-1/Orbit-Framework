@@ -52,6 +52,20 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   detrás de un CDN») y GO-LIVE explican que con un CDN va a `2` junto con sus rangos en
   `trusted_proxies` de Caddy, y que el núcleo solo lee `X-Forwarded-For`.
 
+### Pruebas
+
+- **Pasada de mutantes de la firma interna (v2.20.0, la que pedía el plan).** Se mutó a mano la
+  implementación y se ejecutaron `InternalSignatureTest` (PHPUnit) y los tests de Vitest de la
+  firma; murieron todos. En PHP: sin ventana de tiempo, sin cuerpo en el canónico, sin cabeceras
+  de confianza, sin la hora en el canónico, sin la restricción de lectura de la firma «sin hora»
+  en la puerta, sin `require_fresh`, la comparación de la firma ignorada y la cabecera antigua
+  sin interruptor. En TypeScript: sin ventana, sin cuerpo, sin cabeceras de confianza, el proxy
+  aceptando la firma sin hora, el handler aceptándola, la cabecera antigua sin interruptor, todo
+  con hora, todo sin hora, el llamador imponiendo sus cabeceras de firma, una mutación GraphQL
+  sin hora y `/api/revalidate` aceptando la firma sin hora (este último sobrevivió en la primera
+  pasada y murió con un test añadido antes de publicar la v2.20.0). En la v2.20.1, cada
+  corrección se comprobó en rojo contra el código anterior antes de pasar a verde.
+
 ## [2.20.0] — 2026-12-21
 
 Las llamadas internas BFF ↔ WordPress van firmadas con HMAC y el secreto ya no viaja (la cabecera
