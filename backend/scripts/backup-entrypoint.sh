@@ -69,7 +69,20 @@ else
     echo "[backup] ⚠️  AVISO: las copias salen SIN CIFRAR (BACKUP_AGE_RECIPIENTS vacío): quien lea ./backups lee la base de datos."
 fi
 if [ -n "${BACKUP_RCLONE_REMOTE:-}" ]; then
-    echo "[backup] Copia fuera del servidor: ${BACKUP_RCLONE_REMOTE} (retención ${BACKUP_REMOTE_RETAIN_DAYS:-30} días)."
+    # Un remoto en línea o con parámetros puede llevar credenciales: no se imprimen, y
+    # backup-cron.sh no lo usa (debe ser el nombre de un remoto de rclone.conf).
+    case "${BACKUP_RCLONE_REMOTE}" in
+        :*) REMOTE_NAME="" ;;
+        *) REMOTE_NAME="${BACKUP_RCLONE_REMOTE%%:*}" ;;
+    esac
+    case "$REMOTE_NAME" in
+        ''|*,*)
+            echo "[backup] ✗ BACKUP_RCLONE_REMOTE no es el nombre de un remoto de rclone.conf (remoto en línea o con parámetros): no se sube nada. Ver docs/RUNBOOK.md §1."
+            ;;
+        *)
+            echo "[backup] Copia fuera del servidor: ${BACKUP_RCLONE_REMOTE} (retención ${BACKUP_REMOTE_RETAIN_DAYS:-30} días)."
+            ;;
+    esac
 else
     echo "[backup] ⚠️  AVISO: SIN COPIA FUERA DEL SERVIDOR (BACKUP_RCLONE_REMOTE vacío): si se pierde el servidor, se pierden las copias."
 fi

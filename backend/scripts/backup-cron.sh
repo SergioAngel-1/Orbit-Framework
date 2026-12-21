@@ -32,7 +32,11 @@
 #    BACKUP_RCLONE_REMOTE    → destino de `rclone` (`remoto:bucket/carpeta`). Con él
 #                              cada artefacto se sube al acabar; su configuración la
 #                              lee rclone de RCLONE_CONFIG (capa
-#                              docker-compose.backup-offsite.yml).
+#                              docker-compose.backup-offsite.yml). `remoto` es el NOMBRE
+#                              de un remoto de rclone.conf: un remoto en línea
+#                              (`:s3,clave=…:`) o con parámetros (`remoto,clave=…:`)
+#                              pondría credenciales en el entorno, en `ps` y en el log,
+#                              y se rechaza.
 #    BACKUP_REMOTE_RETAIN_DAYS → días que se conservan en el remoto (30; 0 = nunca
 #                              se borra nada allí). Independiente de retain_days.
 #  Sin cifrado o sin remoto, la corrida lo dice en el log y en el status.
@@ -344,13 +348,33 @@ fi
 REMOTE="${BACKUP_RCLONE_REMOTE:-}"
 REMOTE="${REMOTE%/}"
 OFFSITE="off"
-if [ "$SUCCESS" = "true" ] && [ -n "$REMOTE" ]; then
+# Un remoto en línea (`:s3,…:`) o con parámetros (`nombre,clave=…:`) puede llevar
+# credenciales: no se usa, y en el log va solo su nombre (lo que haya antes de la primera
+# `,` o `:`). Un remoto con nombre de rclone.conf (`nombre:bucket/carpeta`) se muestra entero.
+REMOTE_INLINE="false"
+case "$REMOTE" in
+    :*) REMOTE_INLINE="true" ;;
+esac
+case "${REMOTE%%:*}" in
+    *,*) REMOTE_INLINE="true" ;;
+esac
+REMOTE_LOG="$REMOTE"
+if [ "$REMOTE_INLINE" = "true" ]; then
+    REMOTE_LOG="${REMOTE%%[,:]*}"
+    [ -n "$REMOTE_LOG" ] || REMOTE_LOG="(remoto en línea)"
+fi
+if [ "$SUCCESS" = "true" ] && [ -n "$REMOTE" ] && [ "$REMOTE_INLINE" = "true" ]; then
+    OFFSITE="failed"
+    SUCCESS="false"
+    ERROR_MSG="BACKUP_RCLONE_REMOTE (${REMOTE_LOG}) no es el nombre de un remoto de rclone.conf: un remoto en línea o con parámetros llevaría credenciales en el entorno y en el log. Defínelo en rclone.conf y usa \`nombre:bucket/carpeta\`. No se sube nada; la copia local se conserva."
+    echo "[$(date -Iseconds)] ✗ ${ERROR_MSG}"
+elif [ "$SUCCESS" = "true" ] && [ -n "$REMOTE" ]; then
     if ! command -v rclone >/dev/null 2>&1; then
         OFFSITE="failed"
         SUCCESS="false"
         ERROR_MSG="BACKUP_RCLONE_REMOTE está definido pero falta \`rclone\` (reconstruye la imagen: docker compose build backup). La copia local se conserva."
     else
-        echo "[$(date -Iseconds)] → Subiendo a ${REMOTE}..."
+        echo "[$(date -Iseconds)] → Subiendo a ${REMOTE_LOG}..."
         OFFSITE="ok"
         for f in "$DB_FILE" "$UPLOADS_FILE" "$CONFIG_FILE_OUT"; do
             [ -n "$f" ] && [ -f "$f" ] || continue
@@ -359,7 +383,7 @@ if [ "$SUCCESS" = "true" ] && [ -n "$REMOTE" ]; then
             else
                 OFFSITE="failed"
                 SUCCESS="false"
-                ERROR_MSG="Falló la subida de $(basename "$f") a ${REMOTE} (¿red o credenciales de rclone?). La copia local se conserva."
+                ERROR_MSG="Falló la subida de $(basename "$f") a ${REMOTE_LOG} (¿red o credenciales de rclone?). La copia local se conserva."
                 break
             fi
         done
@@ -408,12 +432,12 @@ case "$REMOTE_RETAIN" in
     ''|*[!0-9]*) REMOTE_RETAIN=30 ;;
 esac
 if [ "$SUCCESS" = "true" ] && [ "$OFFSITE" = "ok" ] && [ "$REMOTE_RETAIN" -ge 1 ]; then
-    echo "[$(date -Iseconds)] → Limpiando en ${REMOTE} las copias de más de ${REMOTE_RETAIN} días..."
+    echo "[$(date -Iseconds)] → Limpiando en ${REMOTE_LOG} las copias de más de ${REMOTE_RETAIN} días..."
     rclone delete "$REMOTE" --max-depth 1 --min-age "${REMOTE_RETAIN}d" \
         --include 'db-*.sql.gz' --include 'db-*.sql.gz.age' \
         --include 'uploads-*.tar.gz' --include 'uploads-*.tar.gz.age' \
         --include 'config-*.json' --include 'config-*.json.age' \
-        || echo "[$(date -Iseconds)] ⚠ No se pudo limpiar ${REMOTE}: revisa la retención del remoto a mano."
+        || echo "[$(date -Iseconds)] ⚠ No se pudo limpiar ${REMOTE_LOG}: revisa la retención del remoto a mano."
 fi
 
 # ── Resumen + status.json ──────────────────────────────────────────────────────

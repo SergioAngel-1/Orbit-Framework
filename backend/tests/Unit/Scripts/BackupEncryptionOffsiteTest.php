@@ -278,6 +278,53 @@ SH);
         $this->assertSame([], $status['warnings']);
     }
 
+    /** @return iterable<string, array{string, string}> */
+    public static function inlineRemotes(): iterable
+    {
+        yield 'en línea' => [':s3,access_key_id=AKIAEJEMPLO,secret_access_key=SECRETOEJEMPLO:bucket/copias', '(remoto en línea)'];
+        yield 'con parámetros' => ['offsite,secret_access_key=SECRETOEJEMPLO:bucket/copias', 'offsite'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('inlineRemotes')]
+    public function testAnInlineRemoteIsRefusedAndItsParametersNeverReachTheLog(string $remote, string $shown): void
+    {
+        $result = $this->runCron(['BACKUP_AGE_RECIPIENTS' => 'age1clave', 'BACKUP_RCLONE_REMOTE' => $remote]);
+
+        $this->assertNotSame(0, $result['code']);
+        $out = $this->combined($result) . json_encode($this->backupStatus());
+        $this->assertStringNotContainsString('SECRETOEJEMPLO', $out);
+        $this->assertStringNotContainsString('AKIAEJEMPLO', $out);
+        $this->assertStringContainsString($shown, $out);
+        $this->assertStringContainsString('rclone.conf', $this->backupStatus()['summary']);
+        $this->assertSame('failed', $this->backupStatus()['offsite']);
+        $this->assertStringNotContainsString('rclone copyto', $this->calls(), 'No se sube nada.');
+        $this->assertNotSame([], $this->artifacts(), 'La copia local se conserva.');
+    }
+
+    public function testTheEntrypointNeverPrintsTheParametersOfAnInlineRemote(): void
+    {
+        $this->fakeBinary('jq', 'exit 0');
+        $this->fakeBinary('crond', 'exit 0');
+
+        $result = $this->sh($this->script('backup-entrypoint.sh'), [], [
+            'BACKUP_DIR' => $this->dir . '/out',
+            'BACKUP_AGE_RECIPIENTS' => 'age1una',
+            'BACKUP_RCLONE_REMOTE' => ':s3,secret_access_key=SECRETOEJEMPLO:bucket',
+        ]);
+
+        $out = $this->combined($result);
+        $this->assertStringNotContainsString('SECRETOEJEMPLO', $out);
+        $this->assertStringContainsString('rclone.conf', $out);
+    }
+
+    public function testANamedRemoteWithACommaInItsPathIsStillANamedRemote(): void
+    {
+        $result = $this->runCron(['BACKUP_AGE_RECIPIENTS' => 'age1clave', 'BACKUP_RCLONE_REMOTE' => 'offsite:bucket/a,b']);
+
+        $this->assertSame(0, $result['code'], $this->combined($result));
+        $this->assertSame('ok', $this->backupStatus()['offsite']);
+    }
+
     public function testAFailedUploadFailsTheRunButKeepsTheLocalCopyAndPrunesNothing(): void
     {
         $old = $this->write('out/db-20200101-000000.sql.gz', 'copia anterior');

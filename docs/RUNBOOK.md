@@ -78,7 +78,12 @@ El contenedor `backup` lo hace en cada corrida si se configura (`.env.prod`):
   Ojo con los dos patrones: `config-*.json` no casa con `hwe-backup-config.json` (la
   configuración del panel) ni los `-name` con un `.age`.
 - **Subida con `rclone`** (`BACKUP_RCLONE_REMOTE`, con la capa
-  `docker-compose.backup-offsite.yml`): cada artefacto se sube al acabar. Si la subida falla,
+  `docker-compose.backup-offsite.yml`): cada artefacto se sube al acabar.
+  `BACKUP_RCLONE_REMOTE` es `nombre:bucket/carpeta`, con `nombre` definido en `rclone.conf`
+  (paso 3): las credenciales viven solo en ese fichero. Un remoto en línea
+  (`:s3,secret_access_key=…:bucket`) o con parámetros (`nombre,clave=…:bucket`) las pondría en
+  el entorno del contenedor (`docker inspect`), en `ps` y en el log: la corrida lo rechaza (falla
+  sin subir nada y conserva la copia local) y en el log aparece solo el nombre. Si la subida falla,
   la corrida falla (el panel y el correo de aviso lo dicen), la copia local se conserva y no se
   borra ninguna anterior. En el remoto se borran solo artefactos de copia más viejos que
   `BACKUP_REMOTE_RETAIN_DAYS` (90 en el ejemplo; `0` = nunca).

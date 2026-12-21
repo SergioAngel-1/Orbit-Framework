@@ -42,6 +42,10 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   la repetida. Para que un reintento legítimo no choque, toda firma con hora lleva un nonce
   aleatorio (`X-HWE-Nonce`), que entra en el canónico solo si viaja: los vectores sin nonce no
   cambian y hay uno nuevo con nonce, compartido por PHP, TypeScript y shell. UPGRADE §3.26.
+- **`BACKUP_RCLONE_REMOTE` es el nombre de un remoto de `rclone.conf`.** Un remoto en línea
+  (`:s3,secret_access_key=…:`) o con parámetros (`nombre,clave=…:`) llevaría credenciales al
+  entorno, a `ps` y al log: la corrida lo rechaza (sin subir nada, con la copia local) y el
+  log y el panel muestran solo el nombre. Documentado en RUNBOOK §1 y `.env.prod.example`.
 
 ## [2.20.0] — 2026-12-21
 
