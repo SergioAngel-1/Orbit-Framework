@@ -6,6 +6,15 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.20.1] — 2026-12-21
+
+Correcciones de la revisión de la v2.20.0: la firma interna no se puede reescribir de método ni
+repetir en una escritura, nunca va sin hora con la identidad de un cliente, y los scripts del
+núcleo ya firman; las copias cifradas no pasan en claro por `./backups`, el remoto de rclone no
+admite credenciales en línea, y `HWE_INTERNAL_LEGACY_SECRET` y `TRUSTED_PROXY_COUNT` llegan a
+los dos lados con la pila de serie. Contrato sin cambios (**2.10.0**). Nota de actualización en
+`docs/UPGRADE.md` §3.26.
+
 ### Seguridad
 
 - **El interruptor de la transición de la firma interna llega a los dos lados.** Con la pila de
