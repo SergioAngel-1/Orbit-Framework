@@ -6,6 +6,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.20.0] — 2026-12-21
+
+Las llamadas internas BFF ↔ WordPress van firmadas con HMAC y el secreto ya no viaja (la cabecera
+antigua se acepta hasta la v2.21.0), las copias de seguridad se cifran y salen del servidor, la
+instancia puede publicar fichas del CMS en el sitemap sin redesplegar y el CI se dispara también
+en `master`. El contrato pasa a **2.10.0** (`sitemap.dynamic`). Nota de actualización en
+`docs/UPGRADE.md` §3.25.
+
 ### Cambiado
 
 - **El CI se dispara en `main` y en `master`**, y el modo instancia ya no depende solo de la
