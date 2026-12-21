@@ -75,6 +75,11 @@ done
 
 strip_slash() { printf '%s' "${1%/}"; }
 
+# Firma interna (la del BFF): lib/internal-sign.sh.
+HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
+# shellcheck source=lib/internal-sign.sh
+. "$HERE/lib/internal-sign.sh"
+
 WP_URL="$(strip_slash "${WP_URL:-http://localhost:8080}")"
 BFF_URL="$(strip_slash "${BFF_URL:-http://localhost:3000}")"
 PUBLIC_URL="$(strip_slash "${PUBLIC_URL:-}")"
@@ -183,10 +188,15 @@ expect_404 "GraphQL por ruta (POST /graphql)" POST "$WP_URL/graphql" -H 'Content
 expect_404 "Store API por parámetro (?rest_route=/wc/store)" GET "$WP_URL/wp-json/?rest_route=/wc/store/v1/cart"
 expect_404 "Store API por ruta (/wp-json/wc/store)" GET "$WP_URL/wp-json/wc/store/v1/cart"
 expect_404 "hwe/v1/auth por ruta" GET "$WP_URL/wp-json/hwe/v1/auth/me"
-expect_404 "GraphQL con un secreto INCORRECTO" POST "$WP_URL/graphql" -H 'X-HWE-Internal-Secret: secreto-incorrecto' -H 'Content-Type: application/json' --data-binary "$GQL"
+expect_404 "GraphQL con la cabecera antigua y un secreto INCORRECTO" POST "$WP_URL/graphql" -H 'X-HWE-Internal-Secret: secreto-incorrecto' -H 'Content-Type: application/json' --data-binary "$GQL"
+if hwe_sign POST "$WP_URL/graphql" "$GQL" "secreto-incorrecto"; then
+	hwe_sign_header_file "$TMP/hsecret"
+	expect_404 "GraphQL firmado con un secreto INCORRECTO" POST "$WP_URL/graphql" -H "@$TMP/hsecret" -H 'Content-Type: application/json' --data-binary "$GQL"
+fi
 
-if [ -n "$SECRET" ]; then
-	printf 'X-HWE-Internal-Secret: %s\n' "$SECRET" >"$TMP/hsecret"
+# Control positivo, como el BFF: firma interna con hora (el secreto no viaja).
+if [ -n "$SECRET" ] && hwe_sign POST "$WP_URL/graphql" "$GQL" "$SECRET"; then
+	hwe_sign_header_file "$TMP/hsecret"
 	http POST "$WP_URL/graphql" -H "@$TMP/hsecret" -H 'Content-Type: application/json' --data-binary "$GQL"
 	if [ "$HTTP_CODE" = "200" ] && body_has '"data"'; then
 		ok "Control positivo: con el secreto correcto GraphQL SÍ responde (los 404 de arriba son del mu-plugin, no de una pila rota)"
@@ -194,7 +204,7 @@ if [ -n "$SECRET" ]; then
 		bad "Control positivo: con el secreto correcto GraphQL no responde (HTTP $HTTP_CODE): los 404 de arriba no prueban nada. ¿Coincide HWE_REVALIDATION_SECRET en wp-config.php y en el frontend?"
 	fi
 else
-	skip "Control positivo (sin HWE_REVALIDATION_SECRET no se puede comprobar que con el secreto SÍ responde)"
+	skip "Control positivo (sin HWE_REVALIDATION_SECRET u openssl no se puede comprobar que con la firma SÍ responde)"
 fi
 
 # ── 2. Webhooks y barrera de Origin ──────────────────────────────────────────

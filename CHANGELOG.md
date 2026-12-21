@@ -6,6 +6,20 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Seguridad
+
+- **El interruptor de la transición de la firma interna llega a los dos lados.** Con la pila de
+  serie, `HWE_INTERNAL_LEGACY_SECRET=false` no apagaba nada: el frontend no recibía la variable y
+  WordPress no definía la constante. Ahora `docker-compose.yml` y `docker-compose.prod.yml` la
+  pasan al servicio `frontend` y la definen en los bloques de `wp-config` desde
+  `${HWE_INTERNAL_LEGACY_SECRET:-true}`, y WordPress lee el texto igual que el BFF (solo
+  `false`/`0`/`off`/`no` la apagan). Comentada en `.env.example` y `.env.prod.example`.
+- **Los scripts de shell del núcleo firman.** `warm-cache.sh`, `verify-security.sh`,
+  `verify-modules.sh` y `verify-integration.sh` ya no envían el secreto en claro: firman con
+  `backend/scripts/lib/internal-sign.sh` (`openssl dgst -sha256 -hmac`, el mismo canónico que
+  Node y PHP; los dos vectores fijos se comprueban en `InternalSignShellTest`). La pila de pega
+  de `verify-security.sh` comprueba la firma con el `hwe-bff-secret.php` real.
+
 ## [2.20.0] — 2026-12-21
 
 Las llamadas internas BFF ↔ WordPress van firmadas con HMAC y el secreto ya no viaja (la cabecera

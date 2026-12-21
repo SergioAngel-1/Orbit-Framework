@@ -63,6 +63,11 @@
 
 set -eu
 
+# Firma interna (la misma que el BFF y WordPress): lib/internal-sign.sh.
+WARM_HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/internal-sign.sh
+. "$WARM_HERE/lib/internal-sign.sh"
+
 # ── Modo trabajador ──────────────────────────────────────────────────────────
 # `xargs` no puede llamar a una función del shell padre, así que cada worker es
 # este mismo script invocado con `--una <url>`: imprime una línea TSV con el
@@ -124,8 +129,9 @@ leer_secreto() {
 }
 
 # Devuelve 0 si `/api/revalidate` aceptó la revalidación de todas las etiquetas.
-# La firma es la de `verifyHweSignature`: HMAC-SHA256 del cuerpo, en hex, con
-# `sha256=` delante. Al curl solo le llega la firma, nunca el secreto.
+# La firma es la interna, con hora (`lib/internal-sign.sh`, la misma que usa WordPress):
+# HMAC-SHA256 sobre método, ruta, hora y cuerpo. Al curl solo le llega la firma, nunca el
+# secreto.
 revalidar_todo() {
     secreto=$(leer_secreto)
     if [ -z "$secreto" ]; then
@@ -141,11 +147,13 @@ revalidar_todo() {
         return 1
     fi
     cuerpo='{"tag":"*"}'
-    firma=$(printf '%s' "$cuerpo" | openssl dgst -sha256 -hmac "$secreto" | awk '{print $NF}')
+    hwe_sign POST "${BASE}/api/revalidate" "$cuerpo" "$secreto" || true
     secreto=""
     cod=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -X POST \
         -H 'content-type: application/json' \
-        -H "x-hwe-signature: sha256=${firma}" \
+        -H "X-HWE-Timestamp: ${HWE_SIGN_TS}" \
+        -H "X-HWE-Content-SHA256: ${HWE_SIGN_SHA}" \
+        -H "X-HWE-Internal-Signature: ${HWE_SIGN_SIG}" \
         --data-binary "$cuerpo" \
         "${BASE}/api/revalidate" 2>/dev/null || echo 000)
     if [ "$cod" = "200" ]; then

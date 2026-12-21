@@ -63,6 +63,9 @@ cd "$HERE/../.." || exit 1
 # servicio de Compose, con anulación por variable y abortando si el contenedor es de otra pila.
 # shellcheck source=lib/compose-containers.sh
 . "$HERE/lib/compose-containers.sh"
+# Firma interna (la del BFF): lib/internal-sign.sh.
+# shellcheck source=lib/internal-sign.sh
+. "$HERE/lib/internal-sign.sh"
 
 # `.env` del repo como DATOS (nunca se ejecuta). Solo afecta al `compose run` de respaldo: con
 # un contenedor en marcha no se usa. Si no hay archivo, `hwe_load_env` no hace nada.
@@ -255,22 +258,34 @@ setup_secret() {
   [ -n "$SECRET" ] || SECRET="$(cli eval 'echo defined("HWE_REVALIDATION_SECRET") ? HWE_REVALIDATION_SECRET : "";')"
 }
 
-# wp_get <ruta> — código HTTP de un GET, dentro del contenedor (sin proxy) y con el secreto
-# interno (como el BFF). Una ruta no registrada responde 404 SIEMPRE, también si solo admite POST;
-# por eso el «encendido» solo se sondea en las rutas que admiten GET (no tienen efectos).
-wp_get() {
-  docker exec "$(wp_container)" curl -s -o /dev/null -w '%{http_code}' \
-    -H "X-HWE-Internal-Secret: $SECRET" "http://localhost$1"
+# bff_curl <método> <ruta> <cuerpo> [args de curl…] — curl dentro del contenedor de WordPress
+# (sin proxy) firmado como el BFF (`lib/internal-sign.sh`, firma con hora; el secreto no viaja).
+# Sin secreto u openssl sale sin firma, y WordPress responde 404 (la comprobación falla).
+bff_curl() {
+  _bm=$1 _bp=$2 _bb=$3
+  shift 3
+  if hwe_sign "$_bm" "$_bp" "$_bb" "$SECRET"; then
+    set -- -H "X-HWE-Timestamp: $HWE_SIGN_TS" -H "X-HWE-Content-SHA256: $HWE_SIGN_SHA" \
+      -H "X-HWE-Internal-Signature: $HWE_SIGN_SIG" "$@"
+  fi
+  if [ -n "$_bb" ]; then set -- --data-binary "$_bb" "$@"; fi
+  docker exec "$(wp_container)" curl -s -X "$_bm" "http://localhost$_bp" "$@"
 }
 
-# wp_get_body <ruta> — cuerpo de un GET con el secreto interno (como el BFF).
+# wp_get <ruta> — código HTTP de un GET firmado como el BFF. Una ruta no registrada responde 404
+# SIEMPRE, también si solo admite POST; por eso el «encendido» solo se sondea en las rutas que
+# admiten GET (no tienen efectos).
+wp_get() {
+  bff_curl GET "$1" "" -o /dev/null -w '%{http_code}'
+}
+
+# wp_get_body <ruta> — cuerpo de un GET firmado como el BFF.
 wp_get_body() {
-  docker exec "$(wp_container)" curl -s -H "X-HWE-Internal-Secret: $SECRET" "http://localhost$1"
+  bff_curl GET "$1" ""
 }
 
 bff() { # <json> — POST a /graphql como el BFF
-  docker exec "$(wp_container)" curl -s -X POST http://localhost/graphql \
-    -H 'Content-Type: application/json' -H "X-HWE-Internal-Secret: $SECRET" -d "$1"
+  bff_curl POST /graphql "$1" -H 'Content-Type: application/json'
 }
 
 plugin_present() { docker exec "$(wp_container)" test -f "/var/www/html/wp-content/plugins/hwe-$1/hwe-$1.php"; }
@@ -347,8 +362,7 @@ loyalty_checks() {
   [ "$code" = 404 ] && ok "loyalty: las rutas internas se cierran sin el secreto (404)" \
     || fail "loyalty: una ruta interna respondió $code sin el secreto" "debía ser 404"
 
-  cart="$(docker exec "$(wp_container)" curl -s -H "X-HWE-Internal-Secret: $SECRET" \
-    http://localhost/wp-json/wc/store/v1/cart)"
+  cart="$(bff_curl GET /wp-json/wc/store/v1/cart "")"
   check "loyalty activo: la Store API publica extensions.hwe-loyalty" "$cart" '"hwe-loyalty"'
 }
 
@@ -716,7 +730,7 @@ section_country() {
   check "el núcleo trae el paquete genérico" "$packs" '(^|,)generic(,|$)'
   check "el núcleo trae el paquete de Colombia (co)" "$packs" '(^|,)co(,|$)'
 
-  out="$(docker exec "$(wp_container)" curl -s -H "X-HWE-Internal-Secret: $SECRET" http://localhost/wp-json/hwe/v1/geo)"
+  out="$(bff_curl GET /wp-json/hwe/v1/geo "")"
   lower="$(printf '%s' "$COUNTRY" | tr 'A-Z' 'a-z')"
   if printf ',%s,' "$packs" | grep -q ",$lower,"; then
     check "/hwe/v1/geo sirve el paquete de $COUNTRY, sin fallback" "$out" "\"country\":\"$COUNTRY\".*\"fallback\":false"

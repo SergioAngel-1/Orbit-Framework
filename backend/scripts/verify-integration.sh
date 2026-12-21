@@ -21,7 +21,7 @@
 #  `X-Forwarded-For: <IP de pruebas>`. Como localhost es un
 #  proxy de confianza para mod_remoteip, PHP ve esa IP en `REMOTE_ADDR`, igual que con Caddy en
 #  producción. La llamada «de una IP ajena» usa otra IP en la misma cabecera. El BFF se simula
-#  con la cabecera `X-HWE-Internal-Secret`.
+#  con la firma interna (`lib/internal-sign.sh`), como lo hace el BFF de verdad.
 #
 #  Lo que NO se puede verificar en local: que Caddy vea la IP real del integrador ni que la
 #  cabecera `Authorization` llegue a PHP a través de Caddy → Apache. Se comprueba en el despliegue.
@@ -36,6 +36,9 @@ cd "$HERE/../.." || exit 1
 # `HWE_WP_CONTAINER` y abortando si el contenedor es de otra pila).
 # shellcheck source=lib/compose-containers.sh
 . "$HERE/lib/compose-containers.sh"
+# Firma interna (la del BFF): lib/internal-sign.sh.
+# shellcheck source=lib/internal-sign.sh
+. "$HERE/lib/internal-sign.sh"
 
 SECTION="${1:-all}"
 FAILS=0
@@ -91,10 +94,14 @@ gql() {
   fi
 }
 
-# bff <json> — POST a /graphql como el BFF (secreto interno, sin X-Forwarded-For).
+# bff <json> — POST a /graphql como el BFF (firma interna con hora, sin X-Forwarded-For; el
+# secreto no viaja: `lib/internal-sign.sh`).
 bff() {
+  hwe_sign POST /graphql "$1" "$SECRET" || true
   docker exec "$(wp_container)" curl -s -X POST http://localhost/graphql \
-    -H 'Content-Type: application/json' -H "X-HWE-Internal-Secret: $SECRET" -d "$1"
+    -H 'Content-Type: application/json' -H "X-HWE-Timestamp: $HWE_SIGN_TS" \
+    -H "X-HWE-Content-SHA256: $HWE_SIGN_SHA" -H "X-HWE-Internal-Signature: $HWE_SIGN_SIG" \
+    --data-binary "$1"
 }
 
 check() { # nombre, salida, patrón que DEBE aparecer (grep -E)

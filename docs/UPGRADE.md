@@ -944,10 +944,10 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
   3. **Scripts propios** que llamen a WordPress con `X-HWE-Internal-Secret` (o a
      `/api/revalidate` con `X-HWE-Signature`) siguen funcionando hasta la v2.21.0, con un aviso
      en el log; pásalos a la firma (en Node, `signInternalRequest()` de
-     `frontend/src/lib/security/internal-secret.ts` hace la cuenta; en otro lenguaje, la receta
-     está en la cabecera de `hwe-bff-secret.php`). Los `backend/scripts/verify-*.sh` y
-     `warm-cache.sh` del núcleo usan todavía la cabecera antigua y se migran antes de la
-     v2.21.0.
+     `frontend/src/lib/security/internal-secret.ts` hace la cuenta; en shell,
+     `backend/scripts/lib/internal-sign.sh`, que ya usan `warm-cache.sh` y los `verify-*.sh` del
+     núcleo desde la v2.20.1; en otro lenguaje, la receta está en la cabecera de
+     `hwe-bff-secret.php`).
   4. **Cuando todo firme**, apaga la cabecera antigua: `HWE_INTERNAL_LEGACY_SECRET=false` en el
      `.env` (desde la v2.20.1 Compose la pasa al frontend y la define en WordPress; sin Compose,
      en el entorno del frontend y `define( 'HWE_INTERNAL_LEGACY_SECRET', false );` en
