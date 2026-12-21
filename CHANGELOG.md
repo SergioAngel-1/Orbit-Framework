@@ -27,6 +27,10 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   los imports (estáticos, re-exports e `import()`) desde `src/instance/registry.ts` y falla, con
   la cadena entera, si alcanza un módulo `server-only`: lo que antes solo descubría `next build`.
   Corre en el framework, en el job «contrato» con el ejemplo vivo y en cada instancia.
+- **Avisos para la instancia.** `tools/create-instance.sh` y `tools/upgrade-check.mjs` avisan si
+  falta `frontend/src/instance/registry.server.ts` (el segundo, también si la release lo trae
+  vacío) o si `registry.ts` sigue declarando proveedores dinámicos; `tools/doctor.mjs` lo
+  comprueba en disco como check 9 («registro de servidor de la instancia»).
 
 ## [2.20.1] — 2026-12-21
 

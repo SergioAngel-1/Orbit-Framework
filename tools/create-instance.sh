@@ -383,6 +383,19 @@ if [ "$WITH_PLUGIN" = 1 ]; then
 	fi
 fi
 
+# Registro de servidor de la instancia (contrato 2.10): es de la instancia, pero el núcleo lo
+# importa (proveedores dinámicos del sitemap). Un clon del framework lo trae vacío; si falta,
+# el build no resuelve el import. Y los proveedores no van en registry.ts, que va al cliente.
+step "Registro de servidor de la instancia (frontend/src/instance/registry.server.ts)"
+if [ -f frontend/src/instance/registry.server.ts ]; then
+	say "    ✓ presente"
+else
+	say "    (aviso) falta frontend/src/instance/registry.server.ts: cópialo del framework (vacío) o el build fallará (docs/UPGRADE.md §3.27)"
+fi
+if [ -f frontend/src/instance/registry.ts ] && grep -Eq '\bdynamic[[:space:]]*:' frontend/src/instance/registry.ts; then
+	say "    (aviso) frontend/src/instance/registry.ts declara proveedores dinámicos del sitemap: muévelos a registry.server.ts (va al bundle del cliente)"
+fi
+
 DOCTOR_RC=0
 if [ "$UP" = 1 ]; then
 	if [ "$DRY_RUN" = 1 ]; then
