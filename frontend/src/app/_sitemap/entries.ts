@@ -339,7 +339,8 @@ export async function buildSitemapEntries(
       });
     }
   }
-  // Entradas dinámicas de la instancia (`sitemap.dynamic`, contrato 2.10): como las páginas
+  // Entradas dinámicas de la instancia (`instanceServerRegistry.sitemap.dynamic`, contrato
+  // 2.10, en `src/instance/registry.server.ts`): como las páginas
   // propias, ganan a `exclude` y no se duplican. Un proveedor caído se omite (con su evento).
   for (const entry of await resolveDynamicSitemapEntries(segmento)) {
     if (present.has(entry.path)) continue;

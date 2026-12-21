@@ -12,11 +12,34 @@
 import coreWebVitals from "eslint-config-next/core-web-vitals";
 import typescript from "eslint-config-next/typescript";
 import jsxA11y from "eslint-plugin-jsx-a11y";
-import { eslintBoundary, loadBoundaries } from "../tools/boundaries.mjs";
+import {
+  eslintBoundary,
+  eslintServerOnly,
+  loadBoundaries,
+  loadServerOnlyModules,
+} from "../tools/boundaries.mjs";
 
 // Qué ficheros son núcleo sale del manifiesto común (`tools/boundaries.json`),
 // el mismo que usa la comprobación de actualización: una sola lista que mantener.
 const boundary = eslintBoundary(loadBoundaries());
+// Módulos de la instancia solo de servidor (`serverOnlyModules`): el registro de servidor.
+const serverOnly = eslintServerOnly(loadServerOnlyModules());
+
+const COMPONENTS_PATTERN = {
+  group: ["@/components/**", "!@/components/ui", "!@/components/ui/**"],
+  message:
+    "El núcleo del framework no puede importar código de instancia (components/**, salvo ui/). Mueve el tipo/lógica a lib/ o invierte la dependencia.",
+};
+const INSTANCE_PATTERN = {
+  group: ["@/instance/**", "!@/instance/registry"],
+  message:
+    "El núcleo solo puede leer la instancia vía @/instance/registry (InstanceRegistry). Importa el dato desde lib/ o declara el campo en el registro.",
+};
+/** Prohíbe importar un módulo solo de servidor de la instancia. */
+const serverOnlyPatterns = serverOnly.map((module) => ({
+  group: module.patterns,
+  message: `${module.specifier} lleva "server-only": solo pueden importarlo los módulos de servidor del núcleo que lista tools/boundaries.json (serverOnlyModules). Desde aquí acabaría en el bundle del cliente y rompería next build.`,
+}));
 
 const eslintConfig = [
   {
@@ -60,6 +83,33 @@ const eslintConfig = [
       "react-hooks/set-state-in-effect": "warn",
     },
   },
+  // ── Registro de servidor ───────────────────────────────────────────────────
+  // `src/instance/registry.server.ts` lleva `server-only`: solo lo importan los módulos
+  // de servidor del núcleo que lista `tools/boundaries.json` (y los tests). Cualquier
+  // otro fichero podría acabar en el bundle del cliente (el registro normal ya está
+  // en él), y Turbopack sigue también los `import()` perezosos.
+  {
+    files: ["**/*.{ts,tsx,js,jsx,mjs}"],
+    ignores: [
+      "**/*.test.{ts,tsx}",
+      "tests/**",
+      ...serverOnly.flatMap((module) => module.importers),
+    ],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: serverOnlyPatterns }],
+      // `no-restricted-imports` no mira los `import()`; el bundler sí los sigue.
+      "no-restricted-syntax": [
+        "error",
+        ...serverOnly.map((module) => ({
+          selector: `ImportExpression[source.value=/(^|\\/)${module.specifier
+            .split("/")
+            .pop()
+            .replace(/\./g, "\\.")}$/]`,
+          message: `${module.specifier} lleva "server-only": tampoco se importa con import() fuera de los módulos de servidor del núcleo (tools/boundaries.json, serverOnlyModules).`,
+        })),
+      ],
+    },
+  },
   // ── Frontera núcleo/instancia (AGENTS.md §1.1) ─────────────────────────────
   // El núcleo del framework (lib/, app/api/, proxy, primitivas ui/) NO puede
   // depender de código de instancia (components/** salvo ui/, instance/** salvo
@@ -74,22 +124,30 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
+          patterns: [...serverOnlyPatterns, COMPONENTS_PATTERN, INSTANCE_PATTERN],
+        },
+      ],
+    },
+  },
+  // Los módulos de servidor del núcleo que SÍ pueden importar el registro de servidor (y,
+  // como núcleo, siguen sin poder importar el resto de la instancia).
+  ...serverOnly.map((module) => ({
+    files: module.importers,
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
           patterns: [
+            COMPONENTS_PATTERN,
             {
-              group: ["@/components/**", "!@/components/ui", "!@/components/ui/**"],
-              message:
-                "El núcleo del framework no puede importar código de instancia (components/**, salvo ui/). Mueve el tipo/lógica a lib/ o invierte la dependencia.",
-            },
-            {
-              group: ["@/instance/**", "!@/instance/registry"],
-              message:
-                "El núcleo solo puede leer la instancia vía @/instance/registry (InstanceRegistry). Importa el dato desde lib/ o declara el campo en el registro.",
+              ...INSTANCE_PATTERN,
+              group: [...INSTANCE_PATTERN.group, `!${module.specifier}`],
             },
           ],
         },
       ],
     },
-  },
+  })),
 ];
 
 export default eslintConfig;

@@ -124,3 +124,48 @@ export function eslintBoundary(rules) {
     .map((rule) => rule.path);
   return { files: files.map(toEslintGlob), ignores: ignores.map(toEslintGlob) };
 }
+
+/**
+ * Módulos de la instancia que solo pueden ejecutarse en el servidor (`serverOnlyModules` de
+ * `tools/boundaries.json`): hoy, el registro de servidor (`src/instance/registry.server.ts`).
+ * Cada uno, con el especificador con que se importa y los módulos del núcleo que pueden
+ * importarlo. Falla en voz alta si el manifiesto está mal formado.
+ * @param {string} [root] raíz del repositorio (por defecto, la de este fichero)
+ * @returns {{ path: string, specifier: string, importers: string[] }[]}
+ */
+export function loadServerOnlyModules(root = join(TOOLS_DIR, "..")) {
+  const file = "tools/boundaries.json";
+  const list = JSON.parse(readFileSync(join(root, file), "utf8")).serverOnlyModules ?? [];
+  if (!Array.isArray(list)) throw new Error(`${file}: "serverOnlyModules" debe ser una lista.`);
+  return list.map((entry, index) => {
+    if (
+      !entry ||
+      typeof entry.path !== "string" ||
+      typeof entry.specifier !== "string" ||
+      !Array.isArray(entry.importers) ||
+      entry.importers.some((importer) => typeof importer !== "string")
+    ) {
+      throw new Error(
+        `${file}: serverOnlyModules[${index}] necesita "path", "specifier" e "importers".`,
+      );
+    }
+    return { path: entry.path, specifier: entry.specifier, importers: [...entry.importers] };
+  });
+}
+
+/**
+ * Para ESLint: los patrones que prohíben importar un módulo solo de servidor (por su alias y,
+ * dentro de su carpeta, por ruta relativa) y los ficheros que sí pueden (sus `importers`, en
+ * globs de ESLint relativos a `frontend/`).
+ * @param {ReturnType<typeof loadServerOnlyModules>} modules
+ */
+export function eslintServerOnly(modules) {
+  return modules.map((module) => {
+    const base = module.specifier.split("/").pop();
+    return {
+      specifier: module.specifier,
+      patterns: [module.specifier, `./${base}`, `**/${base}`],
+      importers: module.importers.map(toEslintGlob),
+    };
+  });
+}

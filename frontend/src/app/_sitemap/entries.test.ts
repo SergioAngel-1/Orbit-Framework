@@ -10,6 +10,11 @@ const registry = vi.hoisted(() => ({
   sitemap: undefined as unknown,
 }));
 vi.mock("@/instance/registry", () => ({ instanceRegistry: registry }));
+// Registro de servidor (proveedores dinámicos del sitemap), también mutable.
+const serverRegistry = vi.hoisted(() => ({ sitemap: undefined as unknown }));
+vi.mock("@/instance/registry.server", () => ({
+  instanceServerRegistry: serverRegistry,
+}));
 // Caché de datos de Next (proveedores dinámicos del sitemap): aquí llama directamente.
 vi.mock("next/cache", () => ({
   unstable_cache: (load: () => unknown) => load,
@@ -129,6 +134,7 @@ beforeEach(() => {
   learn.locales = {};
   registry.publicPaths = undefined;
   registry.sitemap = undefined;
+  serverRegistry.sitemap = undefined;
   currentConfig = structuredClone(CONFIG_DEFAULTS);
   currentConfig.brand.url = "https://mitienda.example/";
 });
@@ -479,18 +485,19 @@ describe("buildSitemapEntries", () => {
 
     it("sin el campo, la salida es idéntica a la de listas vacías", async () => {
       const baseline = JSON.stringify(await buildSitemapEntries("paginas"));
-      registry.sitemap = { pages: [], exclude: [], dynamic: [] };
+      registry.sitemap = { pages: [], exclude: [] };
+      serverRegistry.sitemap = { dynamic: [] };
       expect(JSON.stringify(await buildSitemapEntries("paginas"))).toBe(baseline);
     });
   });
 
-  describe("entradas dinámicas de la instancia (sitemap.dynamic, contrato 2.10)", () => {
+  describe("entradas dinámicas de la instancia (registro de servidor, contrato 2.10)", () => {
     const urls = async (segmento: "paginas" | "catalogo") =>
       (await buildSitemapEntries(segmento)).map((entry) => entry.url);
 
     it("las fichas del proveedor salen en su segmento, por idioma, con su ruta y su fecha", async () => {
-      registry.sitemap = {
-        exclude: ["/courses/*"],
+      registry.sitemap = { exclude: ["/courses/*"] };
+      serverRegistry.sitemap = {
         dynamic: [
           {
             id: "cursos",
@@ -531,7 +538,7 @@ describe("buildSitemapEntries", () => {
 
     it("un proveedor caído no tumba el segmento: salen las fichas del núcleo", async () => {
       const baseline = await urls("catalogo");
-      registry.sitemap = {
+      serverRegistry.sitemap = {
         dynamic: [
           {
             id: "roto",
@@ -545,7 +552,7 @@ describe("buildSitemapEntries", () => {
     });
 
     it("no duplica una ruta que el núcleo ya anuncia", async () => {
-      registry.sitemap = {
+      serverRegistry.sitemap = {
         dynamic: [
           {
             id: "dup",

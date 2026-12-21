@@ -6,6 +6,28 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- **Los proveedores dinámicos del sitemap rompían `next build`.** `InstanceRegistry` está en el
+  bundle del cliente (lo leen el routing, el `Link` traducido y los mensajes del cliente) y
+  Turbopack sigue también los `import()` perezosos: un `sitemap.dynamic[].load` que leyera
+  WordPress arrastraba `server-only` al cliente y el build fallaba («You're importing a module
+  that depends on "server-only"»). Ni Vitest ni el type-check lo veían. Los proveedores se
+  declaran ahora en el registro de SERVIDOR de la instancia, `src/instance/registry.server.ts`
+  (`instanceServerRegistry: InstanceServerRegistry`, con `import "server-only"`), que solo
+  importa `lib/instance/sitemap-dynamic.ts`; `dynamic` sale de `InstanceSitemap`. El framework y
+  `examples/instance-minimal/` traen el fichero. Como la v2.20.x no se publicó, no hay periodo
+  de transición; el contrato sigue siendo **2.10.0** con esta forma. UPGRADE §3.27.
+- **Frontera del registro de servidor.** `tools/boundaries.json` declara los módulos de la
+  instancia solo de servidor (`serverOnlyModules`) y quién puede importarlos; ESLint (regla
+  «Registro de servidor») prohíbe importar `@/instance/registry.server` —también por ruta
+  relativa o con `import()`— desde cualquier otro fichero, que podría acabar en el bundle del
+  cliente. Los tests pueden.
+- **Guarda del grafo del cliente.** `tests/unit/instance-registry-client-graph.test.ts` recorre
+  los imports (estáticos, re-exports e `import()`) desde `src/instance/registry.ts` y falla, con
+  la cadena entera, si alcanza un módulo `server-only`: lo que antes solo descubría `next build`.
+  Corre en el framework, en el job «contrato» con el ejemplo vivo y en cada instancia.
+
 ## [2.20.1] — 2026-12-21
 
 Correcciones de la revisión de la v2.20.0: la firma interna no se puede reescribir de método ni
@@ -111,8 +133,9 @@ en `master`. El contrato pasa a **2.10.0** (`sitemap.dynamic`). Nota de actualiz
   lista y descarga los `.age`. Puesta en marcha y prueba de restauración en `docs/RUNBOOK.md`
   §1–2; tests con dobles de `age` y `rclone` en `BackupEncryptionOffsiteTest`.
 
-- **Entradas dinámicas del sitemap para la instancia (contrato 2.10.0).** `InstanceRegistry.sitemap`
-  acepta `dynamic`: proveedores (`id`, `segment` —por defecto `catalogo`—, `tags`, `revalidate`
+- **Entradas dinámicas del sitemap para la instancia (contrato 2.10.0).** (Forma corregida en la
+  v2.20.2: los proveedores van en `src/instance/registry.server.ts`, no en `InstanceRegistry`.)
+  `InstanceRegistry.sitemap` acepta `dynamic`: proveedores (`id`, `segment` —por defecto `catalogo`—, `tags`, `revalidate`
   y `load`) que el núcleo llama al servir su segmento, guardando el resultado en la caché de
   datos de Next con esas etiquetas (el webhook que refresca las fichas refresca el sitemap).
   Cada entrada es una página propia con, además, `locales`, `paths` por idioma y
