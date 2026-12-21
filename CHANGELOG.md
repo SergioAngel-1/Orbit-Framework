@@ -46,6 +46,11 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   (`:s3,secret_access_key=…:`) o con parámetros (`nombre,clave=…:`) llevaría credenciales al
   entorno, a `ps` y al log: la corrida lo rechaza (sin subir nada, con la copia local) y el
   log y el panel muestran solo el nombre. Documentado en RUNBOOK §1 y `.env.prod.example`.
+- **`TRUSTED_PROXY_COUNT` llega también al frontend en producción.** `docker-compose.prod.yml`
+  solo la usaba para la constante de WordPress: con un CDN en modo proxy delante de Caddy, el
+  rate-limit del BFF seguía contando un salto y veía la IP del borde. DEPLOYMENT («IP real
+  detrás de un CDN») y GO-LIVE explican que con un CDN va a `2` junto con sus rangos en
+  `trusted_proxies` de Caddy, y que el núcleo solo lee `X-Forwarded-For`.
 
 ## [2.20.0] — 2026-12-21
 

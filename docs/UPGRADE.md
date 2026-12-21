@@ -985,6 +985,9 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
   `X-HWE-Access-User` o `Authorization: Bearer` se rechaza; los clientes del núcleo ya no la envían.
 - **Método reescrito.** Una ruta REST firmada con un método y reescrita a otro (`?_method=`,
   `X-HTTP-Method-Override`) se rechaza.
+- **CDN delante de Caddy.** `TRUSTED_PROXY_COUNT` llega ya al frontend en producción. Si tienes
+  un CDN en modo proxy, ponla a `2` y declara sus rangos en `trusted_proxies` de Caddy
+  (`docs/DEPLOYMENT.md`, «IP real detrás de un CDN»); sin CDN no hay nada que hacer.
 
 ## 4. Reglas para el framework (para que esto siga funcionando)
 

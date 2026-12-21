@@ -581,6 +581,11 @@ services:
       HWE_REVALIDATION_SECRET:          "${HWE_REVALIDATION_SECRET}"
       # Transición de la firma interna (docs/UPGRADE.md §3.25); el mismo valor llega a WordPress.
       HWE_INTERNAL_LEGACY_SECRET:       "${HWE_INTERNAL_LEGACY_SECRET:-true}"
+      # Proxies de confianza delante del BFF (`lib/http/request-ip.ts`: la IP real para el
+      # rate-limit, desde X-Forwarded-For). El mismo valor llega a WordPress
+      # (HWE_TRUSTED_PROXY_COUNT). Caddy solo = 1; un CDN en modo proxy delante = 2
+      # (docs/DEPLOYMENT.md, «IP real detrás de un CDN»).
+      TRUSTED_PROXY_COUNT:              "${TRUSTED_PROXY_COUNT:-1}"
       # Sentry del servidor: opcional y en tiempo de ejecución. Vacío = se usa el DSN
       # del Control Center (Integraciones). Con valor, manda sobre el del panel.
       SENTRY_DSN:                       "${SENTRY_DSN:-}"

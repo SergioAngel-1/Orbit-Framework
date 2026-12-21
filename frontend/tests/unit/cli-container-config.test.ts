@@ -104,3 +104,18 @@ describe.each(COMPOSES)(
     });
   },
 );
+
+describe("docker-compose.prod.yml: proxies de confianza", () => {
+  const compose = read("docker-compose.prod.yml");
+
+  it("pasa TRUSTED_PROXY_COUNT al frontend y a WordPress con el mismo valor", () => {
+    // Antes solo llegaba a WordPress: con un CDN en modo proxy (2 saltos) el rate-limit del
+    // BFF seguía contando 1 y veía la IP del borde del CDN.
+    expect(service(compose, "frontend")).toMatch(
+      /^\s+TRUSTED_PROXY_COUNT:\s+"\$\{TRUSTED_PROXY_COUNT:-1\}"$/m,
+    );
+    expect(wordpressConfigAnchor(compose)).toMatch(
+      /define\(\s*'HWE_TRUSTED_PROXY_COUNT',\s*\$\{TRUSTED_PROXY_COUNT:-1\}\s*\);/,
+    );
+  });
+});

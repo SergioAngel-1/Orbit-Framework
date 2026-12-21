@@ -261,6 +261,19 @@ medioteca, pero `/api/*` tiene su propio bloque con **1 MB**: son JSON y webhook
 medios. Es una segunda red de seguridad; la aplicación ya responde **413** por encima de
 64 KiB (JSON) o 256 KiB (webhooks) con `lib/api/body.ts`.
 
+### IP real detrás de un CDN
+
+El rate-limit del BFF y el de WordPress toman la IP del cliente de `X-Forwarded-For`, contando
+`TRUSTED_PROXY_COUNT` saltos desde el final (Compose la pasa al frontend y, como
+`HWE_TRUSTED_PROXY_COUNT`, a WordPress). Con solo Caddy delante vale `1`. Con un **CDN en modo
+proxy** delante de Caddy (dos saltos), ponla a `2` **y** declara los rangos del CDN como
+proxies de confianza de Caddy (`trusted_proxies static <rangos>` dentro de `servers { … }` en
+el bloque global del `Caddyfile`): sin eso, Caddy descarta el `X-Forwarded-For` que trae el CDN
+y lo sustituye por la IP del borde, y con `2` el rate-limit seguiría viendo esa IP. El núcleo
+solo lee `X-Forwarded-For`: la cabecera propia del CDN con la IP real (la que documente cada
+proveedor) no se usa; los CDN habituales añaden esa IP a `X-Forwarded-For`, que es lo que hace
+falta.
+
 ### Qué publica `/wp-content/*`
 
 Caddy lee `wp-content` del disco, así que decide él qué es público (no mira los `.htaccess`):
