@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { instanceRegistry } from "@/instance/registry";
 import { resolveTimeZone } from "@/i18n/request";
 import { catalogFor } from "@/i18n/messages/catalogs";
@@ -10,6 +10,12 @@ import {
 } from "@/lib/instance/sitemap";
 import { resolveDynamicSitemapEntries } from "@/lib/instance/sitemap-dynamic";
 import { instanceServerRegistry } from "@/instance/registry.server";
+
+// El proveedor del ejemplo lee la config del sitio (WordPress, `server-only`); aquí no hay CMS.
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  getSiteConfig: async () => ({}),
+}));
 
 // ============================================================================
 //  Campos del registro del ejemplo que llegan con el contrato 2.2: una ruta pública de bajo

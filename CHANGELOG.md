@@ -31,6 +31,10 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   falta `frontend/src/instance/registry.server.ts` (el segundo, también si la release lo trae
   vacío) o si `registry.ts` sigue declarando proveedores dinámicos; `tools/doctor.mjs` lo
   comprueba en disco como check 9 («registro de servidor de la instancia»).
+- **El contrato se prueba en Turbopack, no solo en Vitest.** El proveedor de
+  `examples/instance-minimal/` lee la config del sitio (`getSiteConfig`, `server-only`) como lo
+  haría uno real, y el job «contrato» ya construye el frontend con el ejemplo superpuesto: si el
+  proveedor volviera al bundle del cliente, `next build` fallaría en CI.
 
 ## [2.20.1] — 2026-12-21
 
