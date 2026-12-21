@@ -775,6 +775,9 @@ services:
       # fuera del servidor con rclone. Vacíos: copia en claro y solo local, y el
       # contenedor lo avisa al arrancar y en cada corrida. Ver docs/RUNBOOK.md §1.
       BACKUP_AGE_RECIPIENTS: "${BACKUP_AGE_RECIPIENTS:-}"
+      # Con cifrado, el volcado en claro se escribe aquí (0700) y no en ./backups; vacío:
+      # /tmp del contenedor. Un tmpfs cuenta contra el límite de memoria de abajo.
+      BACKUP_WORK_DIR: "${BACKUP_WORK_DIR:-}"
       BACKUP_RCLONE_REMOTE: "${BACKUP_RCLONE_REMOTE:-}"
       BACKUP_REMOTE_RETAIN_DAYS: "${BACKUP_REMOTE_RETAIN_DAYS:-30}"
     entrypoint: ["/bin/sh", "/opt/hwe/scripts/backup-entrypoint.sh"]

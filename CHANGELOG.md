@@ -19,6 +19,13 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   `backend/scripts/lib/internal-sign.sh` (`openssl dgst -sha256 -hmac`, el mismo canónico que
   Node y PHP; los dos vectores fijos se comprueban en `InternalSignShellTest`). La pila de pega
   de `verify-security.sh` comprueba la firma con el `hwe-bff-secret.php` real.
+- **Copias cifradas sin paso en claro por `./backups`.** Con `BACKUP_AGE_RECIPIENTS`, el
+  volcado, los uploads y la configuración se generan en un directorio de trabajo `0700` fuera
+  de `$DEST` (`BACKUP_WORK_DIR`; vacío, el `/tmp` del contenedor: el `/dev/shm` de Docker mide
+  64 MB y un tmpfs cuenta contra el límite de memoria del contenedor) y a `./backups` solo
+  llega el `.age`. Al empezar, cada corrida retira los restos de una anterior interrumpida.
+  Las copias en claro anteriores al cifrado siguen hasta que la retención las alcance;
+  `docs/RUNBOOK.md` §1 explica cómo borrarlas a mano.
 
 ## [2.20.0] — 2026-12-21
 

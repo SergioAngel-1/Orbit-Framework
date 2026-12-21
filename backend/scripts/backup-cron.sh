@@ -84,7 +84,8 @@ echo "$$" > "$LOCK_DIR/pid"
 # contenedor: es lo único que le permite a BackupConfig::readRunning() (panel
 # de wp-admin) saber que hay una corrida en curso ahora mismo.
 mkdir -p "$DEST"
-trap 'rm -f "$RUNNING_FILE"; rm -rf "$LOCK_DIR"' EXIT
+WORK=""
+trap 'rm -f "$RUNNING_FILE"; [ -z "$WORK" ] || rm -rf "$WORK"; rm -rf "$LOCK_DIR"' EXIT
 jq -n --arg started_at "$(date -Iseconds)" --arg trigger "$TRIGGER" \
     '{started_at: $started_at, trigger: $trigger}' \
     > "$RUNNING_FILE"
@@ -119,14 +120,62 @@ mkdir -p "$DEST"
 
 echo "[$(date -Iseconds)] ── Iniciando backup ${STAMP} (trigger: ${TRIGGER}) ──"
 
+# ── Dónde se escribe (cifrado: nada en claro en $DEST) ────────────────────────
+# Con BACKUP_AGE_RECIPIENTS, los artefactos se generan en un directorio de trabajo
+# 0700 FUERA de $DEST y a $DEST solo llega el `.age`: un corte a medias (OOM, `docker
+# kill`) ya no deja el volcado en claro en el volumen de copias. El directorio sale de
+# BACKUP_WORK_DIR (apúntalo a un tmpfs con sitio para la copia, si lo hay) o de
+# ${TMPDIR:-/tmp} del contenedor. No se usa /dev/shm por defecto: en Docker mide 64 MB y
+# los uploads no cabrían. Sin cifrado se escribe en $DEST, como siempre.
+AGE_RECIPIENTS="${BACKUP_AGE_RECIPIENTS:-}"
+WORK_BASE="${BACKUP_WORK_DIR:-${TMPDIR:-/tmp}}"
+WORK_BASE="${WORK_BASE%/}"
+
+# Restos de corridas que murieron antes (tenemos el lock: ninguna otra corre ahora).
+# · directorios de trabajo de este script;
+# · en $DEST: `.age.part` a medio cifrar, el volcado intermedio `db-*.sql` y un artefacto
+#   en claro cuyo `.age` ya existe (corte entre cifrar y borrar el original).
+# Las copias en claro de ANTES de activar el cifrado no se tocan: las retira la retención
+# (docs/RUNBOOK.md §1).
+for orphan in "$WORK_BASE"/hwe-backup-work.*; do
+    [ -d "$orphan" ] || continue
+    rm -rf "$orphan" && echo "[$(date -Iseconds)] ℹ Directorio de trabajo huérfano retirado: ${orphan}"
+done
+for orphan in "$DEST"/*.age.part "$DEST"/db-*.sql \
+              "$DEST"/db-*.sql.gz "$DEST"/uploads-*.tar.gz "$DEST"/config-*.json; do
+    [ -f "$orphan" ] || continue
+    case "$orphan" in
+        *.age.part|*/db-*.sql) ;;
+        *) [ -f "${orphan}.age" ] || continue ;;
+    esac
+    rm -f "$orphan" && echo "[$(date -Iseconds)] ℹ Resto de una corrida interrumpida retirado: $(basename "$orphan")"
+done
+
+OUT="$DEST"
+if [ -n "$AGE_RECIPIENTS" ]; then
+    if mkdir -p "$WORK_BASE" 2>/dev/null && WORK="$(umask 077 && mktemp -d "$WORK_BASE/hwe-backup-work.XXXXXX")"; then
+        chmod 700 "$WORK"
+        OUT="$WORK"
+    else
+        WORK=""
+        echo "[$(date -Iseconds)] ✗ No se pudo crear el directorio de trabajo en ${WORK_BASE} (BACKUP_WORK_DIR)."
+        OUT=""
+    fi
+fi
+
 SUCCESS="true"
 ERROR_MSG=""
+if [ -z "$OUT" ]; then
+    SUCCESS="false"
+    ERROR_MSG="No se pudo crear el directorio de trabajo cifrado en ${WORK_BASE}; no se deja ninguna copia en claro."
+    OUT="$DEST"
+fi
 
 # ── Base de datos ─────────────────────────────────────────────────────────────
 DB_HOST="${MYSQL_HOST:-db}"
 DB_USER="${MYSQL_USER:-wordpress}"
 DB_NAME="${MYSQL_DATABASE:-wordpress}"
-DB_FILE="${DEST}/db-${STAMP}.sql.gz"
+DB_FILE="${OUT}/db-${STAMP}.sql.gz"
 DB_SIZE="0"
 
 # MYSQL_PWD (no -p"$MYSQL_PASSWORD"): evita que la contraseña quede visible
@@ -137,8 +186,8 @@ export MYSQL_PWD="${MYSQL_PASSWORD}"
 # mariadb-dump fallido no abortaría el script (el exit status del pipe es
 # el de gzip). Se escribe a un archivo intermedio y se comprueba el
 # resultado del dump explícitamente en el `if`.
-DB_DUMP_FILE="${DEST}/db-${STAMP}.sql"
-if mariadb-dump \
+DB_DUMP_FILE="${OUT}/db-${STAMP}.sql"
+if [ "$SUCCESS" = "true" ] && mariadb-dump \
     -h "$DB_HOST" \
     -u "$DB_USER" \
     --single-transaction \
@@ -150,18 +199,20 @@ then
     gzip "$DB_DUMP_FILE"
     DB_SIZE="$(du -h "$DB_FILE" | cut -f1)"
     echo "[$(date -Iseconds)] ✓ BD: ${DB_FILE} (${DB_SIZE})"
-else
+elif [ "$SUCCESS" = "true" ]; then
     SUCCESS="false"
     ERROR_MSG="Falló mariadb-dump de la base de datos."
     echo "[$(date -Iseconds)] ✗ ${ERROR_MSG}"
     rm -f "$DB_DUMP_FILE"
+else
+    echo "[$(date -Iseconds)] ✗ ${ERROR_MSG}"
 fi
 
 # ── Uploads / medios ──────────────────────────────────────────────────────────
 UPLOADS_FILE=""
 UP_SIZE=""
 if [ "$SUCCESS" = "true" ] && [ "$INCLUDE_UPLOADS" = "true" ] && [ -d /wp-content/uploads ] && [ "$(ls -A /wp-content/uploads 2>/dev/null)" ]; then
-    UPLOADS_FILE="${DEST}/uploads-${STAMP}.tar.gz"
+    UPLOADS_FILE="${OUT}/uploads-${STAMP}.tar.gz"
     UPLOADS_LIST="$(mktemp)"
     TAR_STATUS="$(mktemp)"
     echo "[$(date -Iseconds)] → Empaquetando uploads..."
@@ -214,7 +265,7 @@ fi
 # ── Configuración del panel (opcional) ────────────────────────────────────────
 CONFIG_FILE_OUT=""
 if [ "$SUCCESS" = "true" ] && [ "$INCLUDE_CONFIG" = "true" ]; then
-    CONFIG_FILE_OUT="${DEST}/config-${STAMP}.json"
+    CONFIG_FILE_OUT="${OUT}/config-${STAMP}.json"
     echo "[$(date -Iseconds)] → Exportando configuración del panel..."
     HWE_CONFIG_RAW=$(mariadb -N -B -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" \
         -e "SELECT option_value FROM wp_options WHERE option_name = 'hwe_config' LIMIT 1" 2>/dev/null || echo '')
@@ -229,21 +280,25 @@ elif [ "$INCLUDE_CONFIG" = "false" ]; then
 fi
 
 # ── Cifrado (opcional, con age) ───────────────────────────────────────────────
-# Si está configurado, ningún artefacto de esta corrida queda en claro: se cifra a
-# `<nombre>.age` y se borra el original. Si el cifrado falla (o falta `age`), la
-# corrida falla y se borra TODO lo de esta corrida, también lo que estaba en claro:
+# Si está configurado, ningún artefacto de esta corrida llega en claro a $DEST: se
+# generan en el directorio de trabajo ($WORK) y se cifran a `$DEST/<nombre>.age`. Si
+# el cifrado falla (o falta `age`), la corrida falla y se borra TODO lo de esta corrida:
 # dejarlo contradiría la configuración. Las copias anteriores no se tocan.
 ENCRYPTED="false"
-AGE_RECIPIENTS="${BACKUP_AGE_RECIPIENTS:-}"
 discard_run_artifacts() {
     for f in "$DB_FILE" "$UPLOADS_FILE" "$CONFIG_FILE_OUT"; do
         [ -n "$f" ] || continue
         base="${f%.age}"
-        rm -f "$base" "${base}.age" "${base}.age.part"
+        name="$(basename "$base")"
+        rm -f "$base" "${DEST}/${name}" "${DEST}/${name}.age" "${DEST}/${name}.age.part"
     done
+    [ -z "$WORK" ] || rm -rf "$WORK"
     UPLOADS_FILE=""
     CONFIG_FILE_OUT=""
 }
+if [ "$SUCCESS" != "true" ] && [ -n "$AGE_RECIPIENTS" ]; then
+    discard_run_artifacts
+fi
 if [ "$SUCCESS" = "true" ] && [ -n "$AGE_RECIPIENTS" ]; then
     RECIPIENTS_FILE="$(mktemp)"
     # Una clave por línea (`age -R`): las ssh-ed25519 llevan espacios, así que el
@@ -261,9 +316,10 @@ if [ "$SUCCESS" = "true" ] && [ -n "$AGE_RECIPIENTS" ]; then
         for VAR in DB_FILE UPLOADS_FILE CONFIG_FILE_OUT; do
             eval "f=\${$VAR}"
             [ -n "$f" ] && [ -f "$f" ] || continue
-            if age -R "$RECIPIENTS_FILE" -o "${f}.age.part" "$f" && mv "${f}.age.part" "${f}.age"; then
+            enc="${DEST}/$(basename "$f").age"
+            if age -R "$RECIPIENTS_FILE" -o "${enc}.part" "$f" && mv "${enc}.part" "$enc"; then
                 rm -f "$f"
-                eval "$VAR=\"\${f}.age\""
+                eval "$VAR=\"\$enc\""
             else
                 SUCCESS="false"
                 ERROR_MSG="Falló el cifrado con age de $(basename "$f"); no se deja ninguna copia de esta corrida."
