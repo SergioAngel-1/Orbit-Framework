@@ -17,6 +17,17 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   anti-instancia contra su propio código. `tests/unit/ci-instance-mode.test.ts` ejecuta el script
   del job con cada combinación.
 
+### Seguridad
+
+- **Dependencias con aviso, a la versión mínima que lo cierra** (solo el lockfile y el override
+  ya existente de `@sentry/bundler-plugins`): `vite` 8.3.5 → 8.3.7 (GHSA-p4f5-76q4-ffq7,
+  crítica, servidor de desarrollo; `npm run audit:gate` fallaba), `semver` 7.8.5 → 7.8.6 y
+  6.3.1 → 6.3.2 (GHSA-rfgr-cjwv-66j6, ReDoS; llega a producción por `sharp`), `minimatch` del
+  override de Sentry 11.0.8 → 11.0.10 (GHSA-3924-r96c-gp9w) y `typescript-eslint` 8.61.1 →
+  8.73.0 (su `minimatch` 10, GHSA-g3hv-75wg-m249 y GHSA-c859-jr93-m5j4; solo lint). Todas
+  publicadas hace más de 7 días y con procedencia SLSA de su repositorio oficial. `npm audit`:
+  0 avisos.
+
 ## [2.19.1] — 2026-12-20
 
 El CD y el job `config` de CI respetan las capas de Compose y la basic auth de una instancia, y
