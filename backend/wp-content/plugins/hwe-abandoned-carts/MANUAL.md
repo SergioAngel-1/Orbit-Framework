@@ -3,6 +3,40 @@
 Este módulo anota los carritos de la tienda para saber cuántos no terminan en compra. Empieza a
 contar **desde que se enciende**: no puede recuperar lo anterior.
 
+## Dónde verlo
+
+**WooCommerce → Carritos abandonados.** Elige 7, 30 o 90 días arriba. Cuentan los carritos que
+**empezaron** en ese periodo.
+
+| Bloque | Qué te dice |
+|---|---|
+| Tasa de abandono | De los carritos que ya terminaron, cuántos no acabaron en compra. Debajo, la diferencia en puntos con el periodo anterior. |
+| Valor abandonado | Lo que sumaban los productos de esos carritos, con descuentos e impuestos y sin envío. No es dinero perdido seguro: hay quien solo mira. |
+| Vaciados por el cliente | Carritos abandonados que la persona dejó sin productos. |
+| Recuperados | Compras hechas tras una pausa larga. Cuentan como compra. |
+| En qué paso se pierden | Cuántos abren el checkout, crean el pedido y pagan, y cuántos se quedan en cada paso. |
+| Evolución por semanas | La tasa de cada semana, hasta 12. |
+| Productos más abandonados | Los 10 que están en más carritos abandonados. «Producto #123» es uno que ya se borró de la tienda. |
+| Quién abandona más | La tasa según dispositivo, cliente con cuenta o invitado, y uso de cupón. |
+| De dónde venían | La tasa por origen de la visita. Solo cubre a quien aceptó las cookies, así que no representa a toda la tienda. |
+| Cuánto tardan en hacer el pedido | El tiempo desde el primer producto hasta el pedido, de quienes compraron. |
+
+**La semana en curso no es definitiva.** Una compra se cuenta al momento, pero un abandono tarda en
+contarse las horas que tengas fijadas. Por eso la tasa de los últimos días sale más baja de lo que
+será. Compara semanas ya cerradas.
+
+**Con pocos carritos, el porcentaje engaña.** Mira siempre la base: «1 de 2» es un 50 %, pero no dice nada.
+
+## Carritos que no entran en la tasa
+
+- **Activos**: todavía pueden acabar en compra.
+- **En espera de pago**: pedido hecho que se cobra a mano (por ejemplo, transferencia).
+- **Descartados al iniciar sesión**: alguien llenó el carrito como invitado y lo perdió al entrar en
+  su cuenta. **Vigila este número**: si es alto en comparación con los demás, pedir sesión a mitad de
+  la compra te está costando carritos. Valora permitir la compra como invitado o invitar a entrar
+  antes de comprar.
+- **Duplicados**: la misma persona dejó un pedido sin pagar en un dispositivo y compró desde otro.
+
 ## Qué puedes ajustar
 
 **HWE Control Center → Carritos abandonados:**

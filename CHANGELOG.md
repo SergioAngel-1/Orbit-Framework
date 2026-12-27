@@ -12,7 +12,9 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   defecto). Guarda una fila por intento de compra —abierto, con checkout, con pedido, comprado— a
   partir de los hooks de WooCommerce, sin correo, nombre, IP ni user-agent. Ajustes en Control
   Center → Carritos abandonados: horas para darlo por abandonado (24) y meses de conservación (24).
-  Las métricas y su pantalla llegan después.
+- **Panel WooCommerce → Carritos abandonados**: tasa con su base y su comparación, embudo hasta el
+  pago, evolución semanal, productos más abandonados, tasa por dispositivo, cliente, cupón y origen,
+  y tiempo hasta crear el pedido.
 
 ## [2.20.2] — 2026-12-21
 

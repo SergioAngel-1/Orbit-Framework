@@ -314,7 +314,7 @@ el icono, la intro, los accesos o que su módulo no se pueda desactivar con `hwe
 | `loyalty` | Monedero de puntos (ganar, caducar, canjear y transferir) y referidos de dos niveles | Control Center → Fidelización (`loyalty.*`); menú «Fidelización» de wp-admin |
 | `memberships` | Niveles y beneficios editables, compra y renovación de membresías, catálogo exclusivo con acceso anticipado, descuento de socio, envíos gratis, carné con QR y regalos por referido | Control Center → Membresías (`memberships.*`); menú «Membresías» de wp-admin; pestaña «Membresía» de cada producto y rango mínimo en productos y categorías |
 | `external-integration` | Acceso de un integrador externo a pedidos | `HWE_INTEGRATION_ALLOWED_IPS` |
-| `abandoned-carts` | Registro propio de los carritos (abiertos, con checkout, con pedido, comprados) para medir la tasa real de abandono, sin datos personales | Control Center → Carritos abandonados (`abandoned_carts.*`, no público) |
+| `abandoned-carts` | Registro propio de los carritos (abiertos, con checkout, con pedido, comprados) para medir la tasa real de abandono, sin datos personales | Control Center → Carritos abandonados (`abandoned_carts.*`, no público); cifras en WooCommerce → Carritos abandonados |
 
 Comprobar que cada módulo está completo y que encender/apagar hace lo prometido:
 `sh backend/scripts/verify-modules.sh` (ver `RUNBOOK.md`).

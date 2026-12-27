@@ -11,6 +11,7 @@ se pierden. Solo mide: no contacta con nadie.
 | Tabla `{prefijo}hwe_cart_items` | La última instantánea con productos: una fila por producto y variación. |
 | Meta de pedido `_hwe_cart_id` | Une el pedido con su intento. |
 | Control Center → Carritos abandonados | Horas sin actividad para darlo por abandonado (24; 1–168) y meses que se conserva el registro (24; 0 = siempre). No públicos. |
+| WooCommerce → Carritos abandonados | El panel: tasa, embudo, semanas, productos, grupos, origen y tiempo hasta el pedido. Capacidad `manage_woocommerce`. |
 | Purga diaria (`hwe_abandoned_carts_purge`) | Borra por lotes lo que supera los meses de conservación. |
 | Privacidad de WordPress | Al borrar la cuenta o atender una supresión se corta el vínculo con la persona; los totales se conservan. |
 
@@ -34,10 +35,24 @@ se pierden. Solo mide: no contacta con nadie.
 
 ## Resultado de un intento
 
-`HWE_Abandoned_Carts_Outcome::of( $fila, $ahora, $umbral )` es la **única** definición: excluido,
-recuperado, comprado, en espera de pago, abandonado o activo, en ese orden. Se calcula al leer, así
-que cambiar el umbral recalcula también el pasado.
+`HWE_Abandoned_Carts_Outcome` es la **única** definición: excluido, recuperado, comprado, en espera
+de pago, abandonado o activo, en ese orden. `of()` la aplica a una fila y `sql()` es la misma regla
+para agregar en la base de datos: si cambia una, cambia la otra (un test las compara).
+Se calcula al leer, así que cambiar el umbral recalcula también el pasado.
 Tasa = abandonados / (abandonados + comprados + recuperados).
+
+## Panel
+
+`Metrics` hace las consultas (agregadas en SQL y acotadas por `created_at`) y `Panel` las pinta.
+
+- El periodo va por la fecha de **inicio** del carrito. Días y semanas empiezan a medianoche en la
+  zona del sitio; la semana, en el día de Ajustes → Generales.
+- El embudo reparte el total de la tasa: no abrieron el checkout + no crearon el pedido + no lo
+  pagaron + pagaron.
+- El periodo anterior solo se compara si el registro lo cubre entero.
+- La evolución enseña hasta 12 semanas, sea cual sea el periodo.
+- La apertura del checkout llega con `X-HWE-Cart-Event: checkout`. Si el frontend no la envía,
+  «abrieron el checkout» solo cuenta a quien creó el pedido.
 
 ## Cabeceras que acepta (Store API)
 
@@ -52,3 +67,7 @@ Lo inválido se ignora. Sin cabeceras el registro funciona igual, sin dispositiv
 ## Pruebas
 
 `backend/tests/Unit/AbandonedCarts/` (PHPUnit + Brain Monkey, `$wpdb` simulado en memoria).
+
+`MetricsDatabaseTest` ejecuta las consultas del panel en una base real y las compara con el recuento
+fila a fila. Se salta salvo que `HWE_TEST_MYSQL_SOCKET` apunte al socket de una MariaDB o MySQL
+**desechable** (root sin contraseña): borra y crea tablas en `hwe_metrics_test`.
