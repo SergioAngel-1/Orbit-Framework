@@ -12,6 +12,9 @@ use HWE\ControlCenter\Walkers\DefaultsWalker;
  * - Navegación lateral en tres capas (Negocio / Marca y visibilidad / Puesta en marcha) y un
  *   panel por pestaña, con secciones que dicen para qué sirven. Qué campo va dónde lo decide
  *   `PanelMap` y lo reparte `PanelLayout`; este archivo solo pinta el marco.
+ * - Columna lateral: guardar, estado de la web (`WebSync`) y avisos de wp-admin (`PanelNotices`).
+ *   El resultado de lo que se acaba de hacer (guardar, probar el correo, copias) va aparte, encima
+ *   de los ajustes.
  * - Campos generados recursivamente desde el esquema (AdminFormWalker).
  * - La marca de la tienda (cabecera y color de acento) sale de `AdminSkin`.
  *
@@ -21,12 +24,16 @@ class AdminPage {
 
     private const MENU_SLUG  = 'hwe-config';
 
+    /** Id del formulario de configuración: el botón de guardar está fuera y lo referencia. */
+    private const FORM_ID = 'hwe-config-form';
+
     /** Transient (por usuario) con los avisos del último guardado, para pintarlos tras redirigir. */
     private const NOTICE_TRANSIENT = 'hwe_cc_saved_notice_';
 
     public static function register(): void {
         add_action('admin_menu', [self::class, 'addMenuPage']);
         add_action('load-toplevel_page_' . self::MENU_SLUG, [self::class, 'handlePost']);
+        add_action('load-toplevel_page_' . self::MENU_SLUG, [PanelNotices::class, 'capture']);
         add_action('admin_enqueue_scripts', [self::class, 'enqueueAssets']);
     }
 
@@ -108,13 +115,19 @@ class AdminPage {
         echo '<div class="wrap hwe-wrap" data-hwe-initial-tab="' . esc_attr($initial) . '" data-hwe-default-lang="' . esc_attr($languages['default']) . '">';
 
         self::renderHeader($identity);
-        echo '<hr class="wp-header-end">';
 
-        echo $notice;
-        echo self::smtpTestNotice();
-        echo BackupActions::notice();
+        // Orden en el documento: resultado de la última acción, columna lateral y formulario. El
+        // CSS pone la lateral a la derecha cuando hay ancho (`assets/admin.css`, «Estructura»).
+        echo '<div class="hwe-shell">';
+        $feedback = $notice . self::smtpTestNotice() . BackupActions::notice();
+        if ($feedback !== '') {
+            echo '<div class="hwe-feedback">' . $feedback . '</div>';
+        }
+        // Fuera del formulario principal: la tarjeta de la web tiene el suyo y un aviso de un
+        // plugin puede traer otro.
+        self::renderSide();
 
-        echo '<form method="post" action="' . $formUrl . '" class="hwe-form" data-hwe-form>';
+        echo '<form id="' . self::FORM_ID . '" method="post" action="' . $formUrl . '" class="hwe-form" data-hwe-form>';
         wp_nonce_field(AdminSave::NONCE_KEY, 'hwe_nonce');
 
         echo '<div class="hwe-layout">';
@@ -124,12 +137,12 @@ class AdminPage {
         foreach ($tabs as $key => $tab) {
             self::renderPanel((string) $key, $tab, $key === $initial, $languages);
         }
-        self::renderSaveBar();
 
         echo '</div>'; // .hwe-main
         echo '</div>'; // .hwe-layout
 
         echo '</form>';
+        echo '</div>'; // .hwe-shell
 
         // Formularios fuera del form principal: HTML prohíbe <form> anidados (el navegador
         // descarta el interior y su botón envía el formulario de configuración), y estas
@@ -204,8 +217,20 @@ class AdminPage {
         echo '<p class="hwe-header__sub">Control Center</p>';
         echo '</div>';
         echo '</div>';
-        echo WebSync::render();
         echo '</header>';
+    }
+
+    /** Columna lateral: estado de la web, avisos de wp-admin y barra de guardado. */
+    private static function renderSide(): void {
+        echo '<div class="hwe-side">';
+        echo '<div class="hwe-side__info" role="region" aria-label="' . esc_attr__('Estado de la web y avisos', 'hwe') . '">';
+        echo WebSync::render();
+        echo PanelNotices::take();
+        // Al final de la zona: `common.js` pone detrás los avisos que mueve (ver `PanelNotices`).
+        echo '<hr class="wp-header-end">';
+        echo '</div>';
+        self::renderSaveBar();
+        echo '</div>';
     }
 
     /**
@@ -366,7 +391,7 @@ class AdminPage {
 
     /**
      * Barra de guardado: único sitio con botón primario, y bajo él el de abrir/cerrar todo.
-     * `admin.js` la mantiene al día.
+     * `admin.js` la mantiene al día. Va fuera del formulario: el botón lo referencia por `form`.
      */
     private static function renderSaveBar(): void {
         echo '<div class="hwe-savebar">';
@@ -377,7 +402,7 @@ class AdminPage {
             . ' data-more="' . esc_attr__('%s y %d más', 'hwe') . '">';
         echo esc_html__('Sin cambios por guardar. Lo que guardes se aplica a la tienda de inmediato.', 'hwe');
         echo '</p>';
-        echo '<button type="submit" name="submit" id="submit" class="button button-primary hwe-savebar__btn">' . esc_html__('Guardar configuración', 'hwe') . '</button>';
+        echo '<button type="submit" form="' . self::FORM_ID . '" name="submit" id="submit" class="button button-primary hwe-savebar__btn">' . esc_html__('Guardar configuración', 'hwe') . '</button>';
         // Abre o cierra todos los bloques plegables de la pestaña activa; `admin.js` pone la etiqueta según el estado real.
         echo '<button type="button" class="button hwe-savebar__fold" data-hwe-fold-all'
             . ' data-open="' . esc_attr__('Abrir todo', 'hwe') . '"'

@@ -10,10 +10,15 @@ namespace HWE\ControlCenter;
  */
 final class AdminNotices {
 
+    /**
+     * Resultado de una acción del panel. `inline` evita que `common.js` lo mueva a la columna
+     * lateral con los demás avisos, y el `role` hace que un lector de pantalla lo anuncie.
+     */
     public static function notice(string $type, string $message): string {
         return sprintf(
-            '<div class="notice notice-%s is-dismissible"><p>%s</p></div>',
+            '<div class="notice notice-%s inline is-dismissible" role="%s"><p>%s</p></div>',
             esc_attr($type),
+            $type === 'error' ? 'alert' : 'status',
             esc_html($message)
         );
     }
