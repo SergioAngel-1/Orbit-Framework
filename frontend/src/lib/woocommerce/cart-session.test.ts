@@ -9,11 +9,26 @@ import {
   pushCartDestination,
   readDestinationAddresses,
 } from "@/lib/woocommerce/cart-destination";
+import { getSiteConfig } from "@/lib/config";
+import { logger } from "@/lib/observability/logger";
 import { syncAuthenticatedCart } from "./cart-session";
 
 // Tras abrir sesión el carrito de la cuenta prevalece y, con el id de la cuenta y el módulo
 // `shipping`, se le fija el destino de la dirección predeterminada.
 
+// `after()` solo existe dentro de una petición de Next: las tareas se guardan y se corren a mano.
+const afterTasks: Array<() => unknown> = [];
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: vi.fn((task: () => unknown) => {
+    afterTasks.push(task);
+  }),
+}));
+async function runAfter() {
+  for (const task of afterTasks.splice(0)) await task();
+}
+
+vi.mock("@/lib/config", () => ({ getSiteConfig: vi.fn() }));
 vi.mock("@/lib/auth/session", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/woocommerce/store-client", () => ({ storeFetch: vi.fn() }));
 vi.mock("@/lib/woocommerce/cart-cookie", () => ({
@@ -32,8 +47,16 @@ vi.mock("@/lib/observability/logger", () => ({
 const CART = { items: [], items_count: 0, totals: {} };
 const ADDRESSES = [{ id: "a1", city: "Bogotá", is_default: true }];
 
+function moduleOn(on: boolean) {
+  vi.mocked(getSiteConfig).mockResolvedValue({
+    modules: { "abandoned-carts": on },
+  } as never);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  afterTasks.length = 0;
+  moduleOn(true);
   vi.mocked(readCartToken).mockResolvedValue("invitado" as never);
   vi.mocked(storeFetch).mockResolvedValue({
     data: CART,
@@ -116,5 +139,56 @@ describe("syncAuthenticatedCart", () => {
     vi.mocked(storeFetch).mockRejectedValue(new Error("502"));
 
     await expect(syncAuthenticatedCart("jwt", 7)).resolves.toBeUndefined();
+  });
+});
+
+describe("carrito de invitado descartado (módulo `abandoned-carts`)", () => {
+  const DISCARDED = ["/cart", { cartToken: "invitado", cartEvent: "discarded" }];
+
+  it("se marca después de responder, con su token y sin el JWT", async () => {
+    await syncAuthenticatedCart("jwt", 7);
+    expect(storeFetch).toHaveBeenCalledTimes(1);
+
+    await runAfter();
+    expect(storeFetch).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(storeFetch).mock.calls[1]).toEqual(DISCARDED);
+  });
+
+  it("sin carrito de invitado no hay nada que marcar", async () => {
+    vi.mocked(readCartToken).mockResolvedValue(null as never);
+
+    await syncAuthenticatedCart("jwt", 7);
+    await runAfter();
+
+    expect(storeFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("con el módulo apagado no se envía", async () => {
+    moduleOn(false);
+
+    await syncAuthenticatedCart("jwt", 7);
+    await runAfter();
+
+    expect(storeFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("si la sincronización falla, el carrito de invitado sigue vivo: no se marca", async () => {
+    vi.mocked(storeFetch).mockRejectedValue(new Error("502"));
+
+    await syncAuthenticatedCart("jwt", 7);
+    await runAfter();
+
+    expect(storeFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("un fallo al marcar solo se registra", async () => {
+    await syncAuthenticatedCart("jwt", 7);
+    vi.mocked(storeFetch).mockRejectedValue(new Error("502"));
+
+    await expect(runAfter()).resolves.toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "cart.discarded_signal.error" }),
+      expect.any(String),
+    );
   });
 });
