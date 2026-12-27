@@ -244,6 +244,8 @@ final class OrdersTest extends AbandonedCartsTestCase
     {
         $this->add(5);
         $this->checkout($order = $this->order(70));
+        // Volvió a llenar el carrito antes de iniciar sesión: ese sí se descarta.
+        $this->add(5);
         $this->event('discarded');
         $this->assertSame('login', $this->row()['excluded']);
         $this->moveTo($order, 'processing');

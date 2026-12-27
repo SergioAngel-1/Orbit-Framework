@@ -279,6 +279,18 @@ final class RecorderTest extends AbandonedCartsTestCase
         $this->assertSame($this->at(self::START), $row['last_activity_at']);
     }
 
+    /** El pedido ya vació el carrito: al iniciar sesión no se pierde nada y el abandono es real. */
+    public function testAnUnpaidOrderIsNotDiscardedAtLogin(): void
+    {
+        $this->add(5);
+        $this->cart = [];
+        $this->event('discarded');
+
+        $row = $this->row();
+        $this->assertNull($row['excluded']);
+        $this->assertNotNull($row['open_key']);
+    }
+
     public function testDiscardedIsIgnoredOnAnAccountCart(): void
     {
         $this->session = '42';

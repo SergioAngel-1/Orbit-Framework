@@ -70,7 +70,7 @@ Las cabeceras se validan contra lista o longitud (100 por parte); lo inválido s
 - **Otro dispositivo:** al comprar, otra fila sin compra cuyo último pedido tenga el mismo correo de
   facturación y sea de los 7 días anteriores queda `excluded = duplicate`. El correo se consulta en los
   pedidos; no se copia.
-- **Inicio de sesión:** el carrito de invitado que el BFF descarta queda `excluded = login` (solo para
+- **Inicio de sesión:** el carrito de invitado con productos que el BFF descarta queda `excluded = login` (solo para
   sesiones de invitado; en otra, el evento se ignora).
 - **Exclusión:** una fila excluida se cierra, para que el siguiente carrito de ese dispositivo no la
   herede. Si acaba pagándose, deja de estar excluida: es una compra.

@@ -167,7 +167,9 @@ final class HWE_Abandoned_Carts_Recorder {
 					return;
 				}
 				if ( HWE_Abandoned_Carts_Signals::EVENT_DISCARDED === $event ) {
-					if ( str_starts_with( $session, self::GUEST_PREFIX ) ) {
+					// Con el carrito vacío no se descarta nada: si lo vació un pedido sin pagar, ese
+					// pedido sigue vivo (la cuenta puede reclamarlo) y su abandono es real.
+					if ( str_starts_with( $session, self::GUEST_PREFIX ) && array() !== WC()->cart->get_cart() ) {
 						HWE_Abandoned_Carts_Store::excludeOpen(
 							HWE_Abandoned_Carts_Activity::keyFor( $session ),
 							HWE_Abandoned_Carts_Store::EXCLUDED_LOGIN
