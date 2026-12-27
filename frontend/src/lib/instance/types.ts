@@ -218,6 +218,25 @@ export interface InstanceServerRegistry {
      */
     dynamic?: readonly InstanceSitemapProvider[];
   };
+  /**
+   * De dónde llegó quien compra, para el módulo `abandoned-carts` (contrato 2.11). Lo llama el
+   * núcleo en cada mutación del carrito, solo con el módulo encendido, con las cabeceras de la
+   * petición del navegador (la cookie de atribución de la instancia va en `cookie`).
+   *
+   * `null` = sin origen. Devuélvelo también sin consentimiento de medición: el núcleo no lo
+   * comprueba. No hagas peticiones aquí: retrasarían cada cambio del carrito. Si lanza, el carrito
+   * sigue y se registra `instance.cart_source_failed`.
+   */
+  cartSource?: (headers: Headers) => CartSource | null | Promise<CartSource | null>;
+}
+
+/** Origen de un carrito. Una parte ausente, de más de 100 caracteres o con «@» no se guarda. */
+export interface CartSource {
+  /** P. ej. `utm`, `organic`, `referral`. */
+  type?: string;
+  source?: string;
+  medium?: string;
+  campaign?: string;
 }
 
 /**

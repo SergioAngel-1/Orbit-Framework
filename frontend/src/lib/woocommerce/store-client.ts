@@ -1,5 +1,6 @@
 import "server-only";
 import { scopeHeaders } from "@/lib/hosts/scope-context";
+import { CART_EVENT_HEADER, cartSignalHeaders, type CartEvent } from "./cart-signals";
 import { WooCommerceError } from "./client";
 import { currentRequestId } from "@/lib/observability/request-context";
 import { signInternalRequest } from "@/lib/security/internal-secret";
@@ -35,6 +36,11 @@ export interface StoreRequestOptions {
    */
   authToken?: string | null;
   timeoutMs?: number;
+  /**
+   * Evento que se anota en el registro de carritos (módulo `abandoned-carts`), en un `GET /cart`
+   * hecho a propósito. Quien lo pide comprueba antes que el módulo está encendido.
+   */
+  cartEvent?: CartEvent;
 }
 
 /**
@@ -47,7 +53,14 @@ export async function storeFetch<T>(
   path: string,
   options: StoreRequestOptions = {},
 ): Promise<StoreApiResult<T>> {
-  const { method = "GET", body, cartToken, authToken, timeoutMs = 10_000 } = options;
+  const {
+    method = "GET",
+    body,
+    cartToken,
+    authToken,
+    timeoutMs = 10_000,
+    cartEvent,
+  } = options;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -62,6 +75,11 @@ export async function storeFetch<T>(
     // Autentica la operación como el usuario → Woo liga el pedido a su cuenta.
     headers["Authorization"] = `Bearer ${authToken}`;
   }
+  // Lo que WordPress no ve de quien compra; una lectura normal no lleva nada.
+  if (method !== "GET" || cartEvent) {
+    Object.assign(headers, await cartSignalHeaders());
+  }
+  if (cartEvent) headers[CART_EVENT_HEADER] = cartEvent;
   const rid = currentRequestId();
   if (rid) headers["X-Request-Id"] = rid;
 

@@ -8,6 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // ============================================================================
 
 const fetchMock = vi.fn();
+const cartSignalHeaders = vi.hoisted(() => vi.fn());
+
+vi.mock("./cart-signals", () => ({
+  cartSignalHeaders,
+  CART_EVENT_HEADER: "X-HWE-Cart-Event",
+}));
 
 async function loadStoreClient() {
   vi.resetModules();
@@ -17,6 +23,8 @@ async function loadStoreClient() {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  cartSignalHeaders.mockReset();
+  cartSignalHeaders.mockResolvedValue({ "X-HWE-Cart-Device": "mobile" });
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -68,6 +76,41 @@ describe("storeFetch con errores de la Store API", () => {
       status: 400,
       code: "wc_store_network",
       data: undefined,
+    });
+  });
+});
+
+describe("señales del carrito (módulo `abandoned-carts`)", () => {
+  const sentHeaders = () =>
+    fetchMock.mock.calls[0]![1].headers as Record<string, string>;
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => new Response("{}", { status: 200 }));
+  });
+
+  it.each(["POST", "PUT", "DELETE"] as const)("un %s las lleva", async (method) => {
+    const { storeFetch } = await loadStoreClient();
+    await storeFetch("/cart/add-item", { method });
+
+    expect(sentHeaders()).toMatchObject({ "X-HWE-Cart-Device": "mobile" });
+    expect(sentHeaders()).not.toHaveProperty("X-HWE-Cart-Event");
+  });
+
+  it("una lectura no las lleva ni las calcula", async () => {
+    const { storeFetch } = await loadStoreClient();
+    await storeFetch("/cart");
+
+    expect(cartSignalHeaders).not.toHaveBeenCalled();
+    expect(sentHeaders()).not.toHaveProperty("X-HWE-Cart-Device");
+  });
+
+  it("una lectura con evento lleva el evento y las señales", async () => {
+    const { storeFetch } = await loadStoreClient();
+    await storeFetch("/cart", { cartEvent: "checkout" });
+
+    expect(sentHeaders()).toMatchObject({
+      "X-HWE-Cart-Device": "mobile",
+      "X-HWE-Cart-Event": "checkout",
     });
   });
 });

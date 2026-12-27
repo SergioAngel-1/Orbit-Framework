@@ -5,7 +5,10 @@
       "$comment": "Registro de SERVIDOR de la instancia (contrato 2.10): lleva `server-only` y solo pueden importarlo los módulos de servidor del núcleo de `importers` (y los tests). ESLint (regla «Registro de servidor») lo prohíbe en cualquier otro fichero, que podría acabar en el bundle del cliente. tools/create-instance.sh y tools/upgrade-check.mjs avisan si falta.",
       "path": "frontend/src/instance/registry.server.ts",
       "specifier": "@/instance/registry.server",
-      "importers": ["frontend/src/lib/instance/sitemap-dynamic.ts"]
+      "importers": [
+        "frontend/src/lib/instance/sitemap-dynamic.ts",
+        "frontend/src/lib/woocommerce/cart-signals.ts"
+      ]
     }
   ],
   "rules": [
