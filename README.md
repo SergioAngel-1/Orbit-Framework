@@ -38,7 +38,7 @@ hwe-orbit/
 │   └── wp-content/
 │       ├── mu-plugins/         # ⭐ núcleo: headless, seguridad, auth, Control Center, SEO, i18n, geo…
 │       │   └── instance/       # 🧩 TU código de instancia (el framework no lo toca)
-│       └── plugins/            # los 11 módulos del framework (hwe-banners, hwe-shipping…)
+│       └── plugins/            # los 12 módulos del framework (hwe-banners, hwe-shipping…)
 └── frontend/                   # Next.js (App Router) — web pública + BFF
     ├── src/
     │   ├── app/

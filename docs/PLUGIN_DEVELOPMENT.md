@@ -53,13 +53,13 @@ de terceros del volumen `wordpress_content`. En producción el compose monta
 | `hwe_featured_post_capability` | filtro | `( string $capability ): string`. Capacidad que autoriza la pantalla `Entradas → Post Destacado` y su guardado; por defecto `edit_others_posts` (Colaborador y Autor no pueden cambiar el destacado de todo el sitio). Devuelve una capacidad; un valor vacío o que no sea texto se ignora y se registra. |
 
 **Grupos reservados a un módulo:** el núcleo declara vacíos los grupos raíz `shipping`,
-`landings`, `loyalty` y `memberships`; el plugin del módulo los puebla con
+`landings`, `loyalty`, `memberships` y `abandoned_carts`; el plugin del módulo los puebla con
 `hwe_control_center_schema` (no van en `instance`: una clave raíz ajena al núcleo se descarta).
 
 **Módulos opcionales:** la instancia los elige en `instance.config.json` (`modules:
 [<id>…]`); `wp hwe setup` activa los listados y desactiva los demás del catálogo
 (`banners`, `shipping`, `product-landing`, `landings`, `consent-log`, `site-reviews`,
-`coupon-rules`, `customer-identity`, `external-integration`, `loyalty`, `memberships`). La config pública expone
+`coupon-rules`, `customer-identity`, `external-integration`, `loyalty`, `memberships`, `abandoned-carts`). La config pública expone
 `modules: { <id>: boolean }` según si cada plugin está activo: es la fuente de verdad que
 el frontend usa con `isModuleEnabled(config, id)` y `requireModule(id)` (las rutas BFF de
 un módulo apagado responden 404).

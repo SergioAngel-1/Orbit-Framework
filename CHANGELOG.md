@@ -6,6 +6,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Módulo `abandoned-carts`, registro de carritos** (plugin `hwe-abandoned-carts`, apagado por
+  defecto). Guarda una fila por intento de compra —abierto, con checkout, con pedido, comprado— a
+  partir de los hooks de WooCommerce, sin correo, nombre, IP ni user-agent. Ajustes en Control
+  Center → Carritos abandonados: horas para darlo por abandonado (24) y meses de conservación (24).
+  Las métricas y su pantalla llegan después.
+
 ## [2.20.2] — 2026-12-21
 
 Los proveedores dinámicos del sitemap (contrato 2.10.0) rompían `next build` en cuanto leían

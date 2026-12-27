@@ -230,7 +230,7 @@ Los valores de una instancia se siembran con `wp hwe setup instance.config.json`
 | SEO / GEO | `seo.*`, `geo.*` | Una pestaña, «Buscadores e IA»; las FAQ (`geo.faq`, `geo.faq_payments`) se editan en «Atención al cliente». La ruta del dato no cambia. `faq` y `faq_payments` son traducibles (formato «pregunta \| respuesta»). |
 | Backups | frecuencia, retención, `keep_only_latest`, `exclude_thumbnails`, `include_config_export`, `notify_email` | Ver `RUNBOOK.md`: el panel escribe `hwe-backup-config.json` y el contenedor `backup` lo lee. |
 | `instance` | lo que declare la instancia | Pestaña «Instancia»; los campos `public` salen en `instance.<grupo>.<campo>`. Ver `docs/PLUGIN_DEVELOPMENT.md`. |
-| `shipping`, `landings`, `loyalty` | los puebla el módulo | Grupos raíz reservados: solo los rellena el plugin del módulo. |
+| `shipping`, `landings`, `loyalty`, `memberships`, `abandoned_carts` | los puebla el módulo | Grupos raíz reservados: solo los rellena el plugin del módulo. |
 
 **Campos traducibles.** Un campo marcado `'translatable' => true` en el schema (hoy
 `brand.tagline`, `brand.description`, `geo.faq` y `geo.faq_payments`; una instancia puede marcar
@@ -314,6 +314,7 @@ el icono, la intro, los accesos o que su módulo no se pueda desactivar con `hwe
 | `loyalty` | Monedero de puntos (ganar, caducar, canjear y transferir) y referidos de dos niveles | Control Center → Fidelización (`loyalty.*`); menú «Fidelización» de wp-admin |
 | `memberships` | Niveles y beneficios editables, compra y renovación de membresías, catálogo exclusivo con acceso anticipado, descuento de socio, envíos gratis, carné con QR y regalos por referido | Control Center → Membresías (`memberships.*`); menú «Membresías» de wp-admin; pestaña «Membresía» de cada producto y rango mínimo en productos y categorías |
 | `external-integration` | Acceso de un integrador externo a pedidos | `HWE_INTEGRATION_ALLOWED_IPS` |
+| `abandoned-carts` | Registro propio de los carritos (abiertos, con checkout, con pedido, comprados) para medir la tasa real de abandono, sin datos personales | Control Center → Carritos abandonados (`abandoned_carts.*`, no público) |
 
 Comprobar que cada módulo está completo y que encender/apagar hace lo prometido:
 `sh backend/scripts/verify-modules.sh` (ver `RUNBOOK.md`).
