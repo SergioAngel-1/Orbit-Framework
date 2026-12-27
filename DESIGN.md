@@ -145,11 +145,17 @@ solo aparece si la tienda no tiene marca propia, como ya hace el login (`hwe-adm
   vez). La capa se lee en la propia nav; no hay modos ni permisos distintos.
 - Cada pestaña se divide en **secciones con título** y una frase de para qué sirve; los
   campos van en una columna de lectura (etiqueta encima, ayuda debajo), no en tablas anchas.
-- Cabecera sobria: logo y nombre de la tienda, «Control Center» como subtítulo y el estado
-  de la web (si tomó el último guardado, con «Comprobar ahora»), en los colores de estado de
-  wp-admin. Sin degradado, sin brillo, sin icono decorativo en cuadro de cristal.
-- Barra de guardado fija al pie: indica si hay cambios sin guardar (y en qué pestañas) y es
-  el único sitio con botón primario.
+- Cabecera sobria: logo y nombre de la tienda y «Control Center» como subtítulo. Sin degradado,
+  sin brillo, sin icono decorativo en cuadro de cristal.
+- **Columna lateral derecha** cuando el panel tiene ancho (≥1040px): la barra de guardado, el
+  estado de la web (si tomó el último guardado, con «Comprobar ahora», en los colores de estado
+  de wp-admin) y los avisos de wp-admin. La navegación y los ajustes empiezan justo bajo la
+  cabecera. Sin sitio para la lateral, estado y avisos van encima, en las columnas que quepan.
+- Barra de guardado siempre a la vista (arriba de la lateral, franja sobre el contenido o al pie
+  en móvil): indica si hay cambios sin guardar (y en qué pestañas) y es el único sitio con botón
+  primario.
+- El resultado de una acción (guardar, probar el correo, copias) no va a la lateral: sale bajo la
+  cabecera, encima de los ajustes, y un error se anuncia al lector de pantalla.
 - Los estados (SMTP activo, módulo inactivo, secreto guardado) usan los avisos y colores de
   estado de wp-admin, nunca el color de marca.
 

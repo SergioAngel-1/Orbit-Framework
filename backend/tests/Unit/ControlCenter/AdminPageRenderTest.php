@@ -6,7 +6,9 @@ namespace HWE\Tests\Unit\ControlCenter;
 
 use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
+use HWE\ControlCenter\AdminNotices;
 use HWE\ControlCenter\AdminPage;
+use HWE\ControlCenter\PanelNotices;
 use HWE\Tests\RequiresModules;
 use HWE\Tests\TestCase;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -172,16 +174,55 @@ final class AdminPageRenderTest extends TestCase
         $this->assertStringContainsString('data-clean=', $html, 'La barra de guardado lleva sus textos para admin.js.');
     }
 
-    public function testTheSaveBarIsTheLastChildOfTheMainColumnSoCssCanPlaceItBesideOrAboveTheFields(): void
+    public function testTheSideColumnHoldsTheWebCardTheNoticesAndTheSaveBarOutsideTheMainForm(): void
     {
         $html = $this->page();
 
-        $main = strpos($html, '<div class="hwe-main">');
+        $side = strpos($html, '<div class="hwe-side">');
+        $info = strpos($html, '<div class="hwe-side__info" role="region"');
+        $web = strpos($html, '<div class="hwe-web"');
+        $marker = strpos($html, '<hr class="wp-header-end">');
         $bar = strpos($html, '<div class="hwe-savebar">');
-        $layoutEnd = strpos($html, '</form>', $bar);
-        $this->assertNotFalse($main);
-        $this->assertGreaterThan($main, $bar, 'La barra va dentro de .hwe-main...');
-        $this->assertSame(0, preg_match('/<section class="hwe-panel"/', substr($html, $bar, $layoutEnd - $bar)), '...tras todos los paneles (el CSS la sube con `order`).');
+        $form = strpos($html, '<form id="hwe-config-form"');
+        foreach (compact('side', 'info', 'web', 'marker', 'bar', 'form') as $name => $at) {
+            $this->assertNotFalse($at, "Existe «{$name}».");
+        }
+
+        $this->assertTrue($side < $info && $info < $web && $web < $marker && $marker < $bar, 'Lateral: tarjeta, marca de avisos y barra.');
+        $this->assertLessThan($form, $bar, 'La lateral va antes del formulario: la tarjeta tiene el suyo y no puede anidarse.');
+        $this->assertSame(1, substr_count($html, 'wp-header-end'), 'Una sola marca: `common.js` usa todas las que encuentre.');
+        $this->assertStringNotContainsString('hwe-web', substr($html, 0, $side), 'La cabecera ya no lleva el estado de la web.');
+        $this->assertStringContainsString('<button type="submit" form="hwe-config-form" name="submit"', $html, 'Guardar está fuera del formulario y lo referencia.');
+        $this->assertStringNotContainsString('class="hwe-feedback"', $html, 'Sin una acción previa no hay hueco de resultado.');
+    }
+
+    public function testCapturedAdminNoticesArePrintedInTheSideColumnBeforeTheHeaderEndMarker(): void
+    {
+        PanelNotices::start();
+        echo '<div class="notice notice-warning"><p>Falta el segundo factor.</p></div>';
+        PanelNotices::stop();
+
+        $html = $this->page();
+
+        $notice = strpos($html, 'Falta el segundo factor.');
+        $this->assertNotFalse($notice);
+        $this->assertGreaterThan(strpos($html, '<div class="hwe-web"'), $notice, 'Debajo del estado de la web...');
+        $this->assertLessThan(strpos($html, '<hr class="wp-header-end">'), $notice, '...y antes de la marca, para que `common.js` no los reordene.');
+        $this->assertSame(1, substr_count($html, 'Falta el segundo factor.'));
+    }
+
+    public function testTheResultOfASaveStaysAboveTheSettingsAndIsAnnounced(): void
+    {
+        Functions\when('get_transient')->alias(static fn (string $key): mixed => $key === 'hwe_cc_saved_notice_7'
+            ? AdminNotices::notice('error', 'No se guardó nada.')
+            : false);
+
+        $html = $this->page();
+
+        $feedback = strpos($html, '<div class="hwe-feedback">');
+        $this->assertNotFalse($feedback);
+        $this->assertLessThan(strpos($html, '<div class="hwe-side">'), $feedback, 'Primero en el documento: no se pierde bajo los avisos.');
+        $this->assertStringContainsString('<div class="hwe-feedback"><div class="notice notice-error inline is-dismissible" role="alert"><p>No se guardó nada.</p></div></div>', $html);
     }
 
     public function testEveryTitledSectionFoldsAndStartsOpenWhileNestedBlocksStartClosed(): void
@@ -269,7 +310,7 @@ final class AdminPageRenderTest extends TestCase
     {
         $html = $this->page();
 
-        $mainStart = strpos($html, '<form method="post" action="https://tienda.example/wp-admin/admin.php?page=hwe-config"');
+        $mainStart = strpos($html, '<form id="hwe-config-form" method="post" action="https://tienda.example/wp-admin/admin.php?page=hwe-config"');
         $mainEnd = strpos($html, '</form>', $mainStart);
         $this->assertNotFalse($mainStart);
         $inside = substr($html, $mainStart + 5, $mainEnd - $mainStart - 5);

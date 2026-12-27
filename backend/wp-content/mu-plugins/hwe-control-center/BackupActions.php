@@ -89,11 +89,7 @@ class BackupActions {
             return '';
         }
         [$type, $message] = $messages[$key];
-        return sprintf(
-            '<div class="notice notice-%s is-dismissible"><p>%s</p></div>',
-            esc_attr($type),
-            esc_html($message)
-        );
+        return AdminNotices::notice($type, $message);
     }
 
     private static function redirect(string $action, string $status): void {
