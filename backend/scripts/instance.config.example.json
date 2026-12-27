@@ -87,6 +87,12 @@
     "enabled": false
   },
 
+  "abandoned_carts": {
+    "_comment": "Módulo hwe-abandoned-carts (registro de carritos). Valores por defecto. Incluye «abandoned-carts» en `modules` para activar el plugin.",
+    "threshold_hours": "24",
+    "retention_months": "24"
+  },
+
   "loyalty": {
     "_comment": "Módulo hwe-loyalty (monedero de puntos y referidos). Estos son los valores por defecto; los importes numéricos van como texto, igual que los campos `number` del Control Center. Incluye «loyalty» en `modules` para activar el plugin.",
     "points_enabled": false,

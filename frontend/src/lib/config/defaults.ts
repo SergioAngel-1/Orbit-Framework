@@ -250,6 +250,7 @@ export const CONFIG_DEFAULTS: SiteConfig = {
     "external-integration": false,
     loyalty: false,
     memberships: false,
+    "abandoned-carts": false,
   },
   instance: {},
 };

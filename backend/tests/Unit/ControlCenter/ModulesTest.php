@@ -72,12 +72,12 @@ final class ModulesTest extends TestCase
 
     // ── catalog ─────────────────────────────────────────────────────────────
 
-    public function testTheCatalogHasTheElevenIds(): void
+    public function testTheCatalogHasTheTwelveIds(): void
     {
         $catalog = Modules::catalog();
 
         $this->assertSame(
-            ['banners', 'shipping', 'product-landing', 'landings', 'consent-log', 'site-reviews', 'coupon-rules', 'customer-identity', 'external-integration', 'loyalty', 'memberships'],
+            ['banners', 'shipping', 'product-landing', 'landings', 'consent-log', 'site-reviews', 'coupon-rules', 'customer-identity', 'external-integration', 'loyalty', 'memberships', 'abandoned-carts'],
             array_keys($catalog)
         );
         $this->assertSame('hwe-banners', $catalog['banners']);
@@ -141,7 +141,7 @@ final class ModulesTest extends TestCase
 
         $map = Modules::activeMap();
 
-        $this->assertCount(11, $map);
+        $this->assertCount(12, $map);
         $this->assertTrue($map['banners']);
         $this->assertFalse($map['shipping']);
         $this->assertFalse($map['loyalty']);

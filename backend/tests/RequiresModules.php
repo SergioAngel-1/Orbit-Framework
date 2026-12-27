@@ -12,7 +12,7 @@ use HWE\ControlCenter\Modules as CoreModules;
  * de ellos (instancia con módulos retirados por tools/modules.mjs) se salta con el motivo, como
  * los que cargan su código con `loadOwnFile()`. Lo comprueba `TestCase::setUp()`.
  *
- * Sin argumentos exige los once módulos del núcleo (`Modules::CORE_IDS` del Control Center):
+ * Sin argumentos exige los doce módulos del núcleo (`Modules::CORE_IDS` del Control Center):
  * para los tests que esperan el catálogo completo (pestañas, recuentos, orden).
  *
  * El salto ocurre al principio de `TestCase::setUp()`: el resto del setUp de la clase no corre,

@@ -17,7 +17,7 @@ describe("isModuleEnabled", () => {
     expect(isModuleEnabled(config, "shipping")).toBe(false);
   });
 
-  it("el catálogo tiene los 11 ids del contrato", () => {
+  it("el catálogo tiene los 12 ids del contrato", () => {
     expect([...MODULE_IDS].sort()).toEqual(
       [
         "banners",
@@ -31,6 +31,7 @@ describe("isModuleEnabled", () => {
         "external-integration",
         "loyalty",
         "memberships",
+        "abandoned-carts",
       ].sort(),
     );
   });

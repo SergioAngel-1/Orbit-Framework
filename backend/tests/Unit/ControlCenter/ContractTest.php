@@ -30,6 +30,7 @@ final class ContractTest extends TestCase
     private const MODULE_SCHEMAS = [
         'hwe-loyalty/includes/Settings.php'         => ['HWE_Loyalty_Settings', 'schema'],
         'hwe-memberships/includes/Settings.php'     => ['HWE_Memberships_Settings', 'schema'],
+        'hwe-abandoned-carts/includes/Settings.php' => ['HWE_Abandoned_Carts_Settings', 'schema'],
         'hwe-shipping/includes/SettingsSchema.php'  => ['HWE\\Shipping\\SettingsSchema', 'schema'],
     ];
 
@@ -45,7 +46,7 @@ final class ContractTest extends TestCase
     {
         // El contrato versionado es el de una pila con todos los módulos: sin alguno en disco
         // (instancia con módulos retirados) no se puede generar, y el test se salta.
-        $this->requireModules('loyalty', 'memberships', 'shipping');
+        $this->requireModules('loyalty', 'memberships', 'shipping', 'abandoned-carts');
         $plugins = dirname(__DIR__, 3) . '/wp-content/plugins/';
         // El esquema de envío usa clases de su plugin (ajustes de distancia, tipo de campo de
         // prueba): mismo mapeo PSR-4 que el autocargador de `hwe-shipping.php`.

@@ -55,6 +55,7 @@ final class SchemaContractTest extends TestCase
     private const CORE_ROOTS = [
         'brand', 'i18n', 'auth', 'social', 'legal', 'design', 'ecommerce', 'banners', 'payments',
         'integrations', 'backups', 'seo', 'shipping', 'geo', 'landings', 'loyalty', 'memberships',
+        'abandoned_carts',
     ];
 
     public function testTheCoreDeclaresAnEmptyInstanceGroup(): void

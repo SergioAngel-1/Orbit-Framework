@@ -75,6 +75,7 @@ final class PanelMap {
             'landings'     => 'landings',
             'loyalty'      => 'loyalty',
             'memberships'  => 'memberships',
+            'abandoned_carts' => 'abandoned-carts',
             'instance'     => 'instance',
         ];
     }
