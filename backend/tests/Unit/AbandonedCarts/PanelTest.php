@@ -192,6 +192,25 @@ final class PanelTest extends TestCase
         $this->assertStringContainsString("created_at > '2027-01-14 08:00:00' THEN 1 ELSE 0 END AS recent", $this->queries[0]);
     }
 
+    public function testBlocksFollowTheReadingOrder(): void
+    {
+        $this->summary();
+        $this->answers += [
+            'COUNT(DISTINCT i.cart_id)' => [['product_id' => 5, 'carts' => 9, 'units' => 12]],
+            'GROUP BY source_type' => [['source_type' => 'utm', 'source' => 'a', 'medium' => 'b', 'total' => 1, 'abandoned' => 1]],
+            'under_hour' => [['total' => 1, 'under_hour' => 1, 'over_day' => 0]],
+            'AS elapsed' => [['elapsed' => 60]],
+        ];
+        $html = $this->page();
+        preg_match_all('#<section><h2>(.*?)</h2>#', $html, $titles);
+        $this->assertSame([
+            'Tasa de abandono', 'En qué paso se pierden', 'Evolución por semanas', 'Productos más abandonados',
+            'Quién abandona más', 'De dónde venían', 'Cuánto tardan en hacer el pedido', 'Carritos que no entran en la tasa',
+        ], $titles[1]);
+        $this->assertSame(8, substr_count($html, '</section>'));
+        $this->assertSame(substr_count($html, '<div'), substr_count($html, '</div>'));
+    }
+
     public function testADatabaseFailureIsNotShownAsZero(): void
     {
         $this->down = true;

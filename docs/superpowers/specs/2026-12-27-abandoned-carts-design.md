@@ -106,6 +106,9 @@ Capacidad `manage_woocommerce`. Periodo 7, 30 o 90 días por fecha de INICIO del
 7. Carritos que no entran en la tasa: recientes, activos, en espera, descartados al iniciar sesión y
    duplicados.
 
+Los bloques van en ese orden de lectura: una columna y, si el contenido tiene ancho (ventana de unos
+1200 px), dos.
+
 Cada porcentaje lleva su base («12 de 40»). Sin datos: un texto que explica que se cuenta desde la
 activación, con su fecha. Si hay varias monedas, los importes van por moneda. Sin librerías de
 gráficos: HTML y CSS, accesible como texto.

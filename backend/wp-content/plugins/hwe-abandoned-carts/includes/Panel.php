@@ -75,9 +75,10 @@ final class HWE_Abandoned_Carts_Panel {
 		$summary = $data['summary'];
 		if ( 0 === $summary['carts'] ) {
 			self::emptyState( $metrics );
-		} else {
+		}
+		echo '<div class="hwe-ac-blocks">';
+		if ( $summary['carts'] > 0 ) {
 			self::rate( $metrics, $summary );
-			self::outside( $summary );
 			if ( $summary['tally']['total'] > 0 ) {
 				self::funnel( $summary );
 			}
@@ -89,7 +90,10 @@ final class HWE_Abandoned_Carts_Panel {
 			self::sources( $data['sources'], $summary['tally']['total'] );
 		}
 		self::times( $data['times'] );
-		echo '</div>';
+		if ( $summary['carts'] > 0 ) {
+			self::outside( $summary );
+		}
+		echo '</div></div>';
 	}
 
 	// ------------------------------------------------------------------------
@@ -129,9 +133,9 @@ final class HWE_Abandoned_Carts_Panel {
 
 	private static function rate( HWE_Abandoned_Carts_Metrics $metrics, array $summary ): void {
 		$tally = $summary['tally'];
-		echo '<h2>Tasa de abandono</h2>';
+		self::block( 'Tasa de abandono' );
 		if ( null === $tally['rate'] ) {
-			echo '<p>Aún no hay tasa: ningún carrito de este periodo cuenta todavía.</p>';
+			echo '<p>Aún no hay tasa: ningún carrito de este periodo cuenta todavía.</p></section>';
 			return;
 		}
 
@@ -194,7 +198,7 @@ final class HWE_Abandoned_Carts_Panel {
 			'login'            => array( 'Descartados al iniciar sesión', 'Carritos de invitado que se perdieron al entrar en la cuenta. Si son muchos, pedir sesión está costando ventas.' ),
 			'duplicate'        => array( 'Duplicados', 'La misma persona compró desde otro dispositivo.' ),
 		);
-		echo '<h2>Carritos que no entran en la tasa</h2>';
+		self::block( 'Carritos que no entran en la tasa' );
 		self::open( 'Carritos que no entran en la tasa', array( 'Situación', 'Carritos' ) );
 		foreach ( $rows as $key => [ $label, $help ] ) {
 			self::row( $label, $help, esc_html( number_format_i18n( $summary['outside'][ $key ] ) ) );
@@ -206,7 +210,7 @@ final class HWE_Abandoned_Carts_Panel {
 		$funnel = $summary['funnel'];
 		$total  = $summary['tally']['total'];
 		$left   = $total;
-		echo '<h2>En qué paso se pierden</h2>';
+		self::block( 'En qué paso se pierden' );
 		self::open( 'Embudo del carrito al pago', array( 'Paso', 'Carritos', 'No siguieron' ) );
 		foreach (
 			array(
@@ -236,7 +240,7 @@ final class HWE_Abandoned_Carts_Panel {
 		if ( array() === $weeks ) {
 			return;
 		}
-		echo '<h2>Evolución por semanas</h2>';
+		self::block( 'Evolución por semanas' );
 		printf(
 			'<p class="description">Las últimas %s semanas como máximo, sea cual sea el periodo elegido. La más reciente, arriba.</p>',
 			esc_html( number_format_i18n( HWE_Abandoned_Carts_Metrics::WEEKS ) )
@@ -265,7 +269,7 @@ final class HWE_Abandoned_Carts_Panel {
 		if ( array() === $products ) {
 			return;
 		}
-		echo '<h2>Productos más abandonados</h2>';
+		self::block( 'Productos más abandonados' );
 		printf(
 			'<p class="description">Los %s que están en más carritos abandonados.</p>',
 			esc_html( number_format_i18n( HWE_Abandoned_Carts_Metrics::TOP ) )
@@ -296,7 +300,7 @@ final class HWE_Abandoned_Carts_Panel {
 			'customer' => array( 'Cliente', array( '0' => 'Invitado', '1' => 'Con cuenta' ) ),
 			'coupon'   => array( 'Cupón', array( '0' => 'Sin cupón', '1' => 'Con cupón' ) ),
 		);
-		echo '<h2>Quién abandona más</h2>';
+		self::block( 'Quién abandona más' );
 		self::open( 'Tasa de abandono por tipo de carrito', array( 'Grupo', 'Tasa de abandono' ) );
 		foreach ( $labels as $segment => [ $title, $values ] ) {
 			printf( '</tbody><tbody><tr class="hwe-ac-group"><th scope="rowgroup" colspan="2">%s</th></tr>', esc_html( $title ) );
@@ -313,7 +317,7 @@ final class HWE_Abandoned_Carts_Panel {
 		if ( array() === $sources['rows'] ) {
 			return;
 		}
-		echo '<h2>De dónde venían</h2>';
+		self::block( 'De dónde venían' );
 		printf(
 			'<p class="description">Solo cubre a quien aceptó las cookies: %s de los carritos de la tasa. No representa a toda la tienda.</p>',
 			esc_html( self::share( $sources['covered'], $total ) )
@@ -332,7 +336,7 @@ final class HWE_Abandoned_Carts_Panel {
 		if ( null === $times['median'] ) {
 			return;
 		}
-		echo '<h2>Cuánto tardan en hacer el pedido</h2>';
+		self::block( 'Cuánto tardan en hacer el pedido' );
 		printf(
 			'<p>La mitad de quienes compraron tardó <strong>%s</strong> o menos desde que empezó el carrito.</p>',
 			esc_html( self::duration( $times['median'] ) )
@@ -353,6 +357,11 @@ final class HWE_Abandoned_Carts_Panel {
 	//  Piezas
 	// ------------------------------------------------------------------------
 
+	/** Abre un bloque; lo cierra `close()`, porque todos acaban en su tabla. */
+	private static function block( string $title ): void {
+		printf( '<section><h2>%s</h2>', esc_html( $title ) );
+	}
+
 	/** @param list<string> $heads */
 	private static function open( string $name, array $heads, string $class = '' ): void {
 		printf( '<table class="widefat striped hwe-ac-table %s" aria-label="%s"><thead><tr>', esc_attr( $class ), esc_attr( $name ) );
@@ -363,7 +372,7 @@ final class HWE_Abandoned_Carts_Panel {
 	}
 
 	private static function close(): void {
-		echo '</tbody></table>';
+		echo '</tbody></table></section>';
 	}
 
 	/** @param string $valueHtml Ya escapado. */
@@ -446,6 +455,12 @@ final class HWE_Abandoned_Carts_Panel {
 
 	private static function styles(): void {
 		echo '<style>
+			/* El ancho que cuenta es el del contenido: el menú lateral de wp-admin puede estar plegado. */
+			.hwe-ac { container-type: inline-size; }
+			.hwe-ac-blocks { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 32px; }
+			@container (min-width: 960px) {
+				.hwe-ac-blocks { grid-template-columns: repeat(2, minmax(0, 760px)); }
+			}
 			.hwe-ac h2 { margin: 2em 0 .5em; }
 			.hwe-ac-periods { float: none; margin: 8px 0; }
 			.hwe-ac-periods li + li::before { content: "|"; margin: 0 4px 0 2px; color: #a7aaad; }
