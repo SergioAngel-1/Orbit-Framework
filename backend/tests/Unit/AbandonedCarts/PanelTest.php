@@ -134,7 +134,7 @@ final class PanelTest extends TestCase
     {
         $this->summary();
         $text = $this->text();
-        $this->assertMatchesRegularExpression('/Activos [^0-9]+ 4 En espera de pago [^0-9]+ 2 Descartados al iniciar sesión [^0-9]+ 7 Duplicados [^0-9]+ 1 /u', $text);
+        $this->assertMatchesRegularExpression('/Recientes Empezados hace menos de 24 h, hayan comprado o no. 9 Activos [^0-9]+ 4 En espera de pago [^0-9]+ 2 Descartados al iniciar sesión [^0-9]+ 7 Duplicados [^0-9]+ 1\b/u', $text);
     }
 
     public function testValuesAreShownPerCurrency(): void
@@ -158,7 +158,7 @@ final class PanelTest extends TestCase
         $row = static fn (string $outcome): array => self::group(0, $outcome, 1);
         yield 'el registro empezó dentro del periodo anterior' => [self::NOW - 40 * self::DAY, [$row('purchased')], 'solo hay datos desde el 06/12/2026.'];
         yield 'sin fecha de inicio' => [null, [], 'el registro no los cubre.'];
-        yield 'nadie terminó antes' => [1, [$row('active')], 'no terminó ningún carrito.'];
+        yield 'nadie terminó antes' => [1, [$row('active')], 'ningún carrito entra en la tasa.'];
         yield 'igual' => [1, [$row('abandoned'), $row('purchased')], 'Igual que en los 30 días anteriores'];
         yield 'menos' => [1, [$row('abandoned')], '50,0 puntos menos que'];
     }
@@ -180,6 +180,18 @@ final class PanelTest extends TestCase
         $this->assertStringNotContainsString('NAN', strtoupper($text));
     }
 
+    /** Sin el corte, los últimos días contarían compras sin sus abandonos. */
+    public function testEveryRateReadsOnlyCartsOlderThanTheThreshold(): void
+    {
+        $this->page();
+        $cut = "created_at <= '2027-01-14 08:00:00'";
+        foreach (['week_index', 'GROUP BY device', 'SELECT COUNT(*) AS carts', 'under_hour'] as $query) {
+            $sql = array_values(array_filter($this->queries, static fn (string $q): bool => str_contains($q, $query)));
+            $this->assertStringContainsString($cut, $sql[0] ?? '', $query);
+        }
+        $this->assertStringContainsString("created_at > '2027-01-14 08:00:00' THEN 1 ELSE 0 END AS recent", $this->queries[0]);
+    }
+
     public function testADatabaseFailureIsNotShownAsZero(): void
     {
         $this->down = true;
@@ -199,14 +211,14 @@ final class PanelTest extends TestCase
             ['week_index' => 10, 'outcome' => 'purchased', 'carts' => 3],
         ]];
         $text = $this->text();
-        $this->assertStringContainsString("11 Jan – 17 Jan En curso: incompleta, la tasa cambiará. 0 de 2 (0,0\u{a0}%)", $text);
+        $this->assertStringContainsString("11 Jan – 17 Jan En curso: incompleta. 0 de 2 (0,0\u{a0}%)", $text);
         $this->assertStringContainsString("4 Jan – 10 Jan 1 de 4 (25,0\u{a0}%)", $text);
-        $this->assertStringContainsString('28 Dec – 3 Jan Ningún carrito terminado', $text);
+        $this->assertStringContainsString('28 Dec – 3 Jan Ningún carrito en la tasa', $text);
     }
 
     public function testAFinishedWeekIsProvisionalWhileItsCartsCanBeActive(): void
     {
-        // Lunes a las 08:00: los carritos del domingo todavía no llevan 24 h parados.
+        // Lunes a las 08:00: los carritos del domingo por la tarde todavía no llevan 24 h.
         $weeks = $this->metrics(self::NOW + 3 * self::DAY)->weeks();
         [$last, $current] = array_slice($weeks, -2);
         $this->assertSame([true, true], [$current['current'], $current['provisional']]);
@@ -343,6 +355,10 @@ final class PanelTest extends TestCase
             self::group(1, 'abandoned', 5, ['currency' => 'USD', 'amount' => '120', 'no_order' => 3, 'with_order' => 2]),
             self::group(1, 'purchased', 12, ['with_order' => 12]),
             self::group(1, 'recovered', 3, ['with_order' => 3]),
+            self::group(1, 'purchased', 6, ['recent' => 1, 'with_order' => 6]),
+            self::group(1, 'active', 2, ['recent' => 1]),
+            self::group(1, 'excluded', 1, ['recent' => 1, 'excluded' => 'login']),
+            self::group(0, 'purchased', 50, ['recent' => 1]),
             self::group(1, 'active', 4),
             self::group(1, 'awaiting_payment', 2),
             self::group(1, 'excluded', 7, ['excluded' => 'login']),
@@ -355,7 +371,7 @@ final class PanelTest extends TestCase
     private static function group(int $period, string $outcome, int $carts, array $more = []): array
     {
         return $more + [
-            'in_period' => $period, 'outcome' => $outcome, 'excluded' => null, 'currency' => 'COP', 'carts' => $carts,
+            'in_period' => $period, 'recent' => 0, 'outcome' => $outcome, 'excluded' => null, 'currency' => 'COP', 'carts' => $carts,
             'amount' => '0', 'emptied' => 0, 'no_checkout' => 0, 'no_order' => 0, 'with_order' => 0,
         ];
     }

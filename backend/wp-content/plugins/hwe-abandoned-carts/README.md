@@ -39,7 +39,8 @@ se pierden. Solo mide: no contacta con nadie.
 de pago, abandonado o activo, en ese orden. `of()` la aplica a una fila y `sql()` es la misma regla
 para agregar en la base de datos: si cambia una, cambia la otra (un test las compara).
 Se calcula al leer, así que cambiar el umbral recalcula también el pasado.
-Tasa = abandonados / (abandonados + comprados + recuperados).
+Tasa = abandonados / (abandonados + comprados + recuperados), solo con los carritos empezados hace al
+menos el umbral.
 
 ## Panel
 
@@ -47,6 +48,10 @@ Tasa = abandonados / (abandonados + comprados + recuperados).
 
 - El periodo va por la fecha de **inicio** del carrito. Días y semanas empiezan a medianoche en la
   zona del sitio; la semana, en el día de Ajustes → Generales.
+- **Corte**: la tasa y todo lo que sale de ella (embudo, valor, semanas, productos, grupos, origen,
+  tiempos y periodo anterior) dejan fuera los carritos empezados hace menos del umbral, compraran o
+  no: son «recientes». Una compra se conoce al momento y un abandono no; sin el corte, la tasa de los
+  últimos días saldría baja. Es cosa de `Metrics`: `Outcome` no lo aplica.
 - El embudo reparte el total de la tasa: no abrieron el checkout + no crearon el pedido + no lo
   pagaron + pagaron.
 - El periodo anterior solo se compara si el registro lo cubre entero.

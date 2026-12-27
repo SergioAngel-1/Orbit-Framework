@@ -7,6 +7,10 @@
  * medianoche en la zona del sitio; las fechas guardadas son UTC, así que los cortes se calculan
  * aquí y viajan a SQL ya convertidos (no depende de las tablas de zonas horarias de MySQL).
  *
+ * Solo entran en la tasa, y en todo lo que sale de ella, los carritos empezados hace al menos el
+ * umbral (`cutoff()`). Una compra se conoce al momento y un abandono tarda ese umbral: sin el corte,
+ * los últimos días contarían compras sin sus abandonos y la tasa saldría baja.
+ *
  * Un «recuento» (`tally`) es `array{abandoned:int,total:int,rate:?float}`: `total` son solo los
  * carritos que entran en la tasa y `rate` es `null` sin ninguno.
  */
@@ -81,6 +85,11 @@ final class HWE_Abandoned_Carts_Metrics {
 		return $this->midnight( $this->days - 1 );
 	}
 
+	/** Último inicio que entra en la tasa: los posteriores son «recientes», compraran o no. */
+	private function cutoff(): int {
+		return $this->now - $this->threshold;
+	}
+
 	/**
 	 * Tasa, embudo, valor y lo que queda fuera de la tasa.
 	 *
@@ -89,35 +98,43 @@ final class HWE_Abandoned_Carts_Metrics {
 	 * @return array{
 	 *   carts:int, tally:array, previous:?array, value:array<string,float>, recovered:int, emptied:int,
 	 *   funnel:array{no_checkout:int,no_order:int,unpaid:int,paid:int},
-	 *   outside:array{active:int,awaiting_payment:int,login:int,duplicate:int}
+	 *   outside:array{recent:int,active:int,awaiting_payment:int,login:int,duplicate:int}
 	 * } `previous` es `null` si el periodo anterior no está cubierto entero por el registro.
 	 */
 	public function summary(): array {
 		$from     = $this->from();
 		$previous = $this->midnight( 2 * $this->days - 1 );
 		$rows     = $this->rows(
-			"SELECT CASE WHEN created_at >= %s THEN 1 ELSE 0 END AS in_period, {$this->outcome} AS outcome, excluded, currency,
+			"SELECT CASE WHEN created_at >= %s THEN 1 ELSE 0 END AS in_period,
+				CASE WHEN created_at > %s THEN 1 ELSE 0 END AS recent, {$this->outcome} AS outcome, excluded, currency,
 				COUNT(*) AS carts, SUM(value) AS amount,
 				SUM(CASE WHEN emptied_at IS NOT NULL THEN 1 ELSE 0 END) AS emptied,
 				SUM(CASE WHEN order_at IS NULL AND checkout_at IS NULL THEN 1 ELSE 0 END) AS no_checkout,
 				SUM(CASE WHEN order_at IS NULL AND checkout_at IS NOT NULL THEN 1 ELSE 0 END) AS no_order,
 				SUM(CASE WHEN order_at IS NOT NULL THEN 1 ELSE 0 END) AS with_order
 			FROM {$this->carts} WHERE created_at >= %s
-			GROUP BY in_period, outcome, excluded, currency",
+			GROUP BY in_period, recent, outcome, excluded, currency",
 			self::utc( $from ),
+			self::utc( $this->cutoff() ),
 			self::utc( $previous )
 		);
 
 		$count   = array( array(), array() );
+		$total   = 0;
 		$value   = array();
 		$emptied = 0;
 		$funnel  = array( 'no_checkout' => 0, 'no_order' => 0, 'unpaid' => 0, 'paid' => 0 );
-		$outside = array( 'active' => 0, 'awaiting_payment' => 0, 'login' => 0, 'duplicate' => 0 );
+		$outside = array( 'recent' => 0, 'active' => 0, 'awaiting_payment' => 0, 'login' => 0, 'duplicate' => 0 );
 		foreach ( $rows as $row ) {
 			$period  = (int) $row['in_period'];
 			$outcome = $row['outcome'];
 			$carts   = (int) $row['carts'];
 
+			$total  += 1 === $period ? $carts : 0;
+			if ( 1 === (int) $row['recent'] ) {
+				$outside['recent'] += 1 === $period ? $carts : 0;
+				continue;
+			}
 			$count[ $period ][ $outcome ] = ( $count[ $period ][ $outcome ] ?? 0 ) + $carts;
 			if ( 0 === $period ) {
 				continue;
@@ -137,7 +154,7 @@ final class HWE_Abandoned_Carts_Metrics {
 		arsort( $value );
 
 		return array(
-			'carts'     => array_sum( $count[1] ),
+			'carts'     => $total,
 			'tally'     => self::tallyOf( $count[1] ),
 			'previous'  => $this->covers( $previous ) ? self::tallyOf( $count[0] ) : null,
 			'value'     => $value,
@@ -153,8 +170,8 @@ final class HWE_Abandoned_Carts_Metrics {
 	 * días no habría evolución. Se omiten las semanas anteriores al registro.
 	 *
 	 * @return list<array{from:int,to:int,tally:array,current:bool,provisional:bool,partial:bool}>
-	 *         `to` es el inicio de la semana siguiente. `provisional`: aún puede tener carritos
-	 *         activos. `partial`: el registro empezó a mitad de esa semana.
+	 *         `to` es el inicio de la semana siguiente. `provisional`: aún no entran todos
+	 *         sus carritos. `partial`: el registro empezó a mitad de esa semana.
 	 */
 	public function weeks(): array {
 		$today  = $this->localDay( 0 );
@@ -171,9 +188,10 @@ final class HWE_Abandoned_Carts_Metrics {
 			$args[] = self::utc( $bounds[ $week + 1 ] );
 		}
 		$args[] = self::utc( $bounds[0] );
+		$args[] = self::utc( $this->cutoff() );
 		$rows   = $this->rows(
 			"SELECT CASE{$cases} ELSE " . ( self::WEEKS - 1 ) . " END AS week_index, {$this->outcome} AS outcome, COUNT(*) AS carts
-			FROM {$this->carts} WHERE created_at >= %s GROUP BY week_index, outcome",
+			FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s GROUP BY week_index, outcome",
 			...$args
 		);
 
@@ -202,6 +220,7 @@ final class HWE_Abandoned_Carts_Metrics {
 
 	/**
 	 * Productos presentes en más carritos abandonados. Las variaciones suman en su producto.
+	 * No necesita el corte: un carrito abandonado siempre empezó hace al menos el umbral.
 	 *
 	 * @return list<array{id:int,name:string,carts:int,units:int,value:array<string,float>}>
 	 *         `name` vacío: el producto ya no existe.
@@ -263,8 +282,9 @@ final class HWE_Abandoned_Carts_Metrics {
 		foreach (
 			$this->rows(
 				"SELECT device, is_customer, has_coupon, {$this->outcome} AS outcome, COUNT(*) AS carts
-				FROM {$this->carts} WHERE created_at >= %s GROUP BY device, is_customer, has_coupon, outcome",
-				self::utc( $this->from() )
+				FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s GROUP BY device, is_customer, has_coupon, outcome",
+				self::utc( $this->from() ),
+				self::utc( $this->cutoff() )
 			) as $row
 		) {
 			foreach ( $columns as $segment => $column ) {
@@ -288,11 +308,11 @@ final class HWE_Abandoned_Carts_Metrics {
 	 *         `covered`: carritos de la tasa con origen conocido, estén o no en las filas.
 	 */
 	public function sources(): array {
-		$known = "FROM {$this->carts} WHERE created_at >= %s AND (source_type IS NOT NULL OR source IS NOT NULL)
+		$known = "FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s AND (source_type IS NOT NULL OR source IS NOT NULL)
 			AND {$this->outcome} IN ('" . implode( "','", HWE_Abandoned_Carts_Outcome::RATED ) . "')";
-		$from  = self::utc( $this->from() );
+		$range = array( self::utc( $this->from() ), self::utc( $this->cutoff() ) );
 		return array(
-			'covered' => (int) $this->rows( "SELECT COUNT(*) AS carts {$known}", $from )[0]['carts'],
+			'covered' => (int) $this->rows( "SELECT COUNT(*) AS carts {$known}", ...$range )[0]['carts'],
 			'rows'    => array_map(
 				static fn ( array $row ): array => array(
 					'type'   => (string) $row['source_type'],
@@ -304,8 +324,7 @@ final class HWE_Abandoned_Carts_Metrics {
 					"SELECT source_type, source, medium, COUNT(*) AS total,
 						SUM(CASE WHEN {$this->outcome} = 'abandoned' THEN 1 ELSE 0 END) AS abandoned {$known}
 					GROUP BY source_type, source, medium ORDER BY total DESC, source_type ASC, source ASC, medium ASC LIMIT %d",
-					$from,
-					self::TOP
+					...array( ...$range, self::TOP )
 				)
 			),
 		);
@@ -318,20 +337,20 @@ final class HWE_Abandoned_Carts_Metrics {
 	 */
 	public function orderTimes(): array {
 		$elapsed = 'TIMESTAMPDIFF(SECOND, created_at, order_at)';
-		$bought  = "FROM {$this->carts} WHERE created_at >= %s AND order_at IS NOT NULL AND {$this->outcome} IN ('purchased','recovered')";
-		$from    = self::utc( $this->from() );
+		$bought  = "FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s AND order_at IS NOT NULL AND {$this->outcome} IN ('purchased','recovered')";
+		$range   = array( self::utc( $this->from() ), self::utc( $this->cutoff() ) );
 		$row     = $this->rows(
 			"SELECT COUNT(*) AS total,
 				COALESCE(SUM(CASE WHEN {$elapsed} < 3600 THEN 1 ELSE 0 END), 0) AS under_hour,
 				COALESCE(SUM(CASE WHEN {$elapsed} > 86400 THEN 1 ELSE 0 END), 0) AS over_day {$bought}",
-			$from
+			...$range
 		)[0];
 		$total  = (int) $row['total'];
 		$median = null;
 		if ( $total > 0 ) {
 			// La del medio, o la media de las dos del medio si son pares.
 			$middle = array_column(
-				$this->rows( "SELECT {$elapsed} AS elapsed {$bought} ORDER BY elapsed LIMIT %d OFFSET %d", $from, 2 - $total % 2, intdiv( $total - 1, 2 ) ),
+				$this->rows( "SELECT {$elapsed} AS elapsed {$bought} ORDER BY elapsed LIMIT %d OFFSET %d", ...array( ...$range, 2 - $total % 2, intdiv( $total - 1, 2 ) ) ),
 				'elapsed'
 			);
 			$median = (int) round( array_sum( $middle ) / count( $middle ) );

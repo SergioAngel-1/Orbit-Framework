@@ -108,7 +108,7 @@ final class HWE_Abandoned_Carts_Panel {
 		}
 		echo '<nav aria-label="Periodo"><ul class="subsubsub hwe-ac-periods">' . implode( '', $links ) . '</ul></nav>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escapado arriba.
 		printf(
-			'<p class="description hwe-ac-intro">Carritos empezados del %1$s al %2$s. Uno cuenta como abandonado si pasa %3$s h sin actividad y sin compra (se cambia en HWE Control Center → Carritos abandonados).</p>',
+			'<p class="description hwe-ac-intro">Carritos empezados del %1$s al %2$s. La tasa cuenta los que tienen al menos %3$s h, el tiempo sin actividad que hace falta para darlos por abandonados (se cambia en HWE Control Center → Carritos abandonados).</p>',
 			esc_html( self::date( $metrics->from() ) ),
 			esc_html( self::date( $metrics->now() ) ),
 			esc_html( number_format_i18n( HWE_Abandoned_Carts_Settings::thresholdHours() ) )
@@ -131,7 +131,7 @@ final class HWE_Abandoned_Carts_Panel {
 		$tally = $summary['tally'];
 		echo '<h2>Tasa de abandono</h2>';
 		if ( null === $tally['rate'] ) {
-			echo '<p>Aún no hay tasa: ningún carrito de este periodo ha terminado, ni en compra ni en abandono.</p>';
+			echo '<p>Aún no hay tasa: ningún carrito de este periodo cuenta todavía.</p>';
 			return;
 		}
 
@@ -166,7 +166,7 @@ final class HWE_Abandoned_Carts_Panel {
 				. ( null === $since ? 'el registro no los cubre.' : sprintf( 'solo hay datos desde el %s.', self::date( $since ) ) );
 		}
 		if ( null === $previous['rate'] ) {
-			return "Sin comparación: en los {$days} días anteriores no terminó ningún carrito.";
+			return "Sin comparación: en los {$days} días anteriores ningún carrito entra en la tasa.";
 		}
 		$detail = sprintf( '(%s, %s)', self::percent( $previous['rate'] ), self::base( $previous['abandoned'], $previous['total'] ) );
 		// Se redondea igual que se enseña, o la resta de las dos cifras visibles no daría la diferencia.
@@ -185,7 +185,11 @@ final class HWE_Abandoned_Carts_Panel {
 
 	private static function outside( array $summary ): void {
 		$rows = array(
-			'active'           => array( 'Activos', 'Aún pueden acabar en compra o en abandono.' ),
+			'recent'           => array(
+				'Recientes',
+				sprintf( 'Empezados hace menos de %s h, hayan comprado o no.', number_format_i18n( HWE_Abandoned_Carts_Settings::thresholdHours() ) ),
+			),
+			'active'           => array( 'Activos', 'Empezados antes, pero todavía con movimiento.' ),
 			'awaiting_payment' => array( 'En espera de pago', 'Pedido hecho que se cobra a mano.' ),
 			'login'            => array( 'Descartados al iniciar sesión', 'Carritos de invitado que se perdieron al entrar en la cuenta. Si son muchos, pedir sesión está costando ventas.' ),
 			'duplicate'        => array( 'Duplicados', 'La misma persona compró desde otro dispositivo.' ),
@@ -241,9 +245,9 @@ final class HWE_Abandoned_Carts_Panel {
 		foreach ( array_reverse( $weeks ) as $week ) {
 			$notes = array();
 			if ( $week['current'] ) {
-				$notes[] = 'En curso: incompleta, la tasa cambiará.';
+				$notes[] = 'En curso: incompleta.';
 			} elseif ( $week['provisional'] ) {
-				$notes[] = 'Aún puede cambiar: quedan carritos por terminar.';
+				$notes[] = 'Incompleta: sus últimos carritos aún no cuentan.';
 			}
 			if ( $week['partial'] ) {
 				$notes[] = 'Incompleta: el registro no cubre toda la semana.';
@@ -378,7 +382,7 @@ final class HWE_Abandoned_Carts_Panel {
 			$label,
 			$help,
 			null === $tally['rate']
-				? 'Ningún carrito terminado'
+				? 'Ningún carrito en la tasa'
 				: esc_html( self::share( $tally['abandoned'], $tally['total'] ) ) . self::bar( $tally['abandoned'], $tally['total'] )
 		);
 	}

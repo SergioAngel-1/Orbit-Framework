@@ -81,7 +81,10 @@ Las cabeceras se validan contra lista o longitud (100 por parte); lo inválido s
 `order_status = on-hold` → en espera de pago · `ahora − last_activity_at ≥ U` → **abandonado** · si no, activo.
 
 **Tasa = abandonados / (abandonados + comprados + recuperados).** Activos, en espera y excluidos no
-entran; el panel los enseña aparte. Se calcula al leer: cambiar `U` recalcula también el pasado.
+entran; el panel los enseña aparte. **Solo entran los carritos con `created_at ≤ ahora − U`**, en la
+tasa y en todo lo que sale de ella: una compra se conoce al momento y un abandono tarda `U`, así que
+sin ese corte los últimos días darían una tasa baja. Los posteriores son «recientes», compraran o no.
+El corte es de las métricas; el resultado de la fila no cambia. Se calcula al leer: cambiar `U` recalcula también el pasado.
 
 ## Ajustes (Control Center, no públicos)
 
@@ -93,13 +96,15 @@ entran; el panel los enseña aparte. Se calcula al leer: cambiar `U` recalcula t
 Capacidad `manage_woocommerce`. Periodo 7, 30 o 90 días por fecha de INICIO del carrito, en la zona del sitio.
 
 1. Tasa de abandono con diferencia en puntos frente al periodo anterior, abandonados sobre el total,
-   valor abandonado, recuperados; línea con activos / en espera / excluidos.
+   valor abandonado, vaciados y recuperados.
 2. Embudo con los carritos que entran en la tasa y el porcentaje que se pierde en cada paso.
 3. Evolución semanal de la tasa.
 4. Productos más abandonados (10): carritos, unidades, valor.
 5. Tasa por dispositivo, invitado/cuenta, con/sin cupón y origen. El origen se oculta sin datos e
    indica que solo cubre a quien aceptó las cookies.
 6. Tiempo hasta crear el pedido, de los comprados: mediana y reparto (< 1 h, 1–24 h, > 24 h).
+7. Carritos que no entran en la tasa: recientes, activos, en espera, descartados al iniciar sesión y
+   duplicados.
 
 Cada porcentaje lleva su base («12 de 40»). Sin datos: un texto que explica que se cuenta desde la
 activación, con su fecha. Si hay varias monedas, los importes van por moneda. Sin librerías de

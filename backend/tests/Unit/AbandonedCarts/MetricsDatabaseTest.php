@@ -64,7 +64,7 @@ final class MetricsDatabaseTest extends TestCase
             $last    = min(self::NOW, $created + $pick([0, 600, 5 * 3600, 3 * self::DAY]));
             if (0 === $id % 10) {
                 $last = self::NOW - self::DAY + mt_rand(-1, 1);
-                $created = min($created, $last);
+                $created = 0 === $id % 20 ? $last : min($created, $last);
             }
             $checkout = mt_rand(0, 2) > 0;
             $order    = $checkout && mt_rand(0, 1) > 0;
@@ -122,12 +122,16 @@ final class MetricsDatabaseTest extends TestCase
         $from    = gmmktime(5, 0, 0, 1, 15 - ($days - 1), 2027);
         $this->assertSame($from, $metrics->from());
         $current  = $this->between($from, PHP_INT_MAX);
+        $all      = $current;
+        $current  = $this->settled($current);
         $rated    = $this->outcomes($current, Outcome::RATED);
         $lost     = $this->outcomes($current, [Outcome::ABANDONED]);
-        $before   = $this->between($from - $days * self::DAY, $from);
+        $before   = $this->settled($this->between($from - $days * self::DAY, $from));
         $summary  = $metrics->summary();
 
-        $this->assertSame(count($current), $summary['carts']);
+        $this->assertSame(count($all), $summary['carts']);
+        $this->assertSame(count($all) - count($current), $summary['outside']['recent']);
+        $this->assertGreaterThan(0, $summary['outside']['recent']);
         $this->assertSame($this->tally($current), $summary['tally']);
         $this->assertSame($this->tally($before), $summary['previous']);
         $this->assertSame(count($this->outcomes($current, [Outcome::RECOVERED])), $summary['recovered']);
@@ -137,7 +141,7 @@ final class MetricsDatabaseTest extends TestCase
         $this->assertSame($summary['tally']['abandoned'], array_sum($summary['funnel']) - $summary['funnel']['paid']);
         $this->assertSame(count(array_filter($lost, static fn ($r) => null === $r['checkout_at'] && null === $r['order_at'])), $summary['funnel']['no_checkout']);
         $this->assertSame(count(array_filter($lost, static fn ($r) => null !== $r['order_at'])), $summary['funnel']['unpaid']);
-        $this->assertSame(count($current), count($rated) + array_sum($summary['outside']));
+        $this->assertSame(count($all), count($rated) + array_sum($summary['outside']));
         $this->assertSame(
             count(array_filter($current, static fn ($r) => 'login' === $r['excluded'])),
             $summary['outside']['login']
@@ -191,7 +195,7 @@ final class MetricsDatabaseTest extends TestCase
         $this->assertSame($currentFrom, end($weeks)['from']);
         foreach ($weeks as $week) {
             $this->assertSame(7 * self::DAY, $week['to'] - $week['from']);
-            $this->assertSame($this->tally($this->between($week['from'], $week['to'])), $week['tally']);
+            $this->assertSame($this->tally($this->settled($this->between($week['from'], $week['to']))), $week['tally']);
         }
     }
 
@@ -201,6 +205,28 @@ final class MetricsDatabaseTest extends TestCase
         yield 'lunes' => [1, gmmktime(5, 0, 0, 1, 11, 2027)];
         yield 'domingo' => [0, gmmktime(5, 0, 0, 1, 10, 2027)];
         yield 'sábado' => [6, gmmktime(5, 0, 0, 1, 9, 2027)];
+    }
+
+    /** Cada hora de cada día: dos carritos que se abandonan y uno que compra a los diez minutos. */
+    public function testTheSameBehaviourEveryDayGivesTheSameRate(): void
+    {
+        $this->db->run('DELETE FROM wp_hwe_carts');
+        for ($at = self::NOW - 600, $id = 1; $at > self::NOW - 15 * self::DAY; $at -= 3600) {
+            foreach ([false, false, true] as $buys) {
+                $end = gmdate('Y-m-d H:i:s', $at + ($buys ? 600 : 0));
+                $this->db->insert('wp_hwe_carts', [
+                    'id' => $id, 'cart_key' => 'k' . $id++, 'created_at' => gmdate('Y-m-d H:i:s', $at), 'last_activity_at' => $end,
+                    'order_at' => $buys ? $end : null, 'purchased_at' => $buys ? $end : null, 'device' => 'mobile', 'currency' => 'COP',
+                ]);
+            }
+        }
+        $metrics = new Metrics(7, self::NOW, self::DAY, new \DateTimeZone('America/Bogota'), 1, 1);
+        $summary = $metrics->summary();
+        $this->assertSame($summary['previous']['rate'], $summary['tally']['rate']);
+        $this->assertEqualsWithDelta(200 / 3, $summary['tally']['rate'], 0.0001);
+        $this->assertSame(3 * 24, $summary['outside']['recent']);
+        $this->assertSame(0, $summary['outside']['active']);
+        $this->assertSame($summary['tally'], $metrics->segments()['device']['mobile']);
     }
 
     public function testWithoutCartsNothingDividesByZero(): void
@@ -250,6 +276,12 @@ final class MetricsDatabaseTest extends TestCase
             $at = strtotime($row['created_at'] . ' UTC');
             return $at >= $from && $at < $to;
         });
+    }
+
+    /** Los que ya tienen edad para entrar en la tasa. */
+    private function settled(array $rows): array
+    {
+        return array_filter($rows, static fn (array $row): bool => strtotime($row['created_at'] . ' UTC') <= self::NOW - self::DAY);
     }
 
     private function outcomes(array $rows, array $outcomes): array

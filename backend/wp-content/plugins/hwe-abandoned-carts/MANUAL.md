@@ -6,7 +6,9 @@ contar **desde que se enciende**: no puede recuperar lo anterior.
 ## Dónde verlo
 
 **WooCommerce → Carritos abandonados.** Elige 7, 30 o 90 días arriba. Cuentan los carritos que
-**empezaron** en ese periodo.
+**empezaron** en ese periodo, salvo los de las últimas horas: hasta que pasa el tiempo fijado para dar
+un carrito por abandonado (24 h por defecto) no entra en ninguna cifra, aunque ya haya comprado. Así
+las compras de hoy no hacen que la tasa parezca mejor de lo que es.
 
 | Bloque | Qué te dice |
 |---|---|
@@ -21,15 +23,16 @@ contar **desde que se enciende**: no puede recuperar lo anterior.
 | De dónde venían | La tasa por origen de la visita. Solo cubre a quien aceptó las cookies, así que no representa a toda la tienda. |
 | Cuánto tardan en hacer el pedido | El tiempo desde el primer producto hasta el pedido, de quienes compraron. |
 
-**La semana en curso no es definitiva.** Una compra se cuenta al momento, pero un abandono tarda en
-contarse las horas que tengas fijadas. Por eso la tasa de los últimos días sale más baja de lo que
-será. Compara semanas ya cerradas.
+**La semana en curso está incompleta.** Todavía faltan días y carritos por contar, y con pocos la tasa
+se mueve mucho. Compara semanas ya cerradas.
 
 **Con pocos carritos, el porcentaje engaña.** Mira siempre la base: «1 de 2» es un 50 %, pero no dice nada.
 
 ## Carritos que no entran en la tasa
 
-- **Activos**: todavía pueden acabar en compra.
+- **Recientes**: empezaron hace menos de las horas fijadas. Entrarán en la tasa cuando las cumplan. Si
+  buscas una compra de hoy, está aquí.
+- **Activos**: empezaron antes, pero siguen con movimiento. Todavía pueden acabar en compra.
 - **En espera de pago**: pedido hecho que se cobra a mano (por ejemplo, transferencia).
 - **Descartados al iniciar sesión**: alguien llenó el carrito como invitado y lo perdió al entrar en
   su cuenta. **Vigila este número**: si es alto en comparación con los demás, pedir sesión a mitad de
