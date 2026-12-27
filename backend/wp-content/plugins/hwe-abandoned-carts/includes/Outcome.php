@@ -19,6 +19,9 @@ final class HWE_Abandoned_Carts_Outcome {
 	public const ABANDONED        = 'abandoned';
 	public const ACTIVE           = 'active';
 
+	/** Estado de WooCommerce de un pedido hecho que se cobra a mano. */
+	public const ON_HOLD = 'on-hold';
+
 	/** Resultados que entran en la tasa: abandonados / (abandonados + comprados + recuperados). */
 	public const RATED = array( self::ABANDONED, self::PURCHASED, self::RECOVERED );
 
@@ -36,7 +39,7 @@ final class HWE_Abandoned_Carts_Outcome {
 		if ( ! empty( $row['purchased_at'] ) ) {
 			return (int) ( $row['max_gap'] ?? 0 ) >= $threshold ? self::RECOVERED : self::PURCHASED;
 		}
-		if ( 'on-hold' === ( $row['order_status'] ?? null ) ) {
+		if ( self::ON_HOLD === ( $row['order_status'] ?? null ) ) {
 			return self::AWAITING_PAYMENT;
 		}
 		$idle = $now - (int) strtotime( $row['last_activity_at'] . ' UTC' );

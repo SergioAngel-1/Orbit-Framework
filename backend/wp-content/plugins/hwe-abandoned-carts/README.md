@@ -22,8 +22,9 @@ se pierden. Solo mide: no contacta con nadie.
   fallo en el log y sigue. La escritura normal va en `shutdown`, después de que WooCommerce guarde
   la sesión.
 - **Una sola fila abierta por carrito**: lo garantiza el índice único `open_key`. La fila se cierra
-  al pagarse, al excluirse o tras 30 días sin actividad.
-- **El pedido no cierra la fila**: un pago fallido y su reintento son el mismo intento.
+  al pagarse, al excluirse, al quedar su pedido «En espera» o tras 30 días sin actividad.
+- **Un pedido sin pagar no cierra la fila**: un pago fallido y su reintento son el mismo intento. La
+  excepción es «En espera» (se cobra a mano): el cliente ya terminó, y su siguiente carrito es otro.
 - **La compra es un pedido en un estado pagado** (`wc_get_is_paid_statuses()`). Cancelarlo o
   devolverlo después no la deshace.
 - **Exclusiones**: `login` (el carrito de invitado que se descarta al iniciar sesión) y `duplicate`

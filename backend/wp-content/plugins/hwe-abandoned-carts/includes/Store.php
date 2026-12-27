@@ -117,13 +117,22 @@ final class HWE_Abandoned_Carts_Store {
 		);
 	}
 
-	/** Estado del último pedido de la fila; el de un pedido anterior del mismo intento no cuenta. */
+	/**
+	 * Estado del último pedido de la fila; el de un pedido anterior del mismo intento no cuenta.
+	 *
+	 * «En espera» es un pedido hecho que se cobra a mano: la fila se cierra sin comprarse, para que
+	 * lo siguiente que haga el cliente sea otro intento. El pago posterior la encuentra por la meta.
+	 */
 	public static function syncOrderStatus( int $cartId, int $orderId, string $status ): void {
 		global $wpdb;
+		$changes = array( 'order_status' => $status );
+		if ( HWE_Abandoned_Carts_Outcome::ON_HOLD === $status ) {
+			$changes['open_key'] = null;
+		}
 		self::check(
 			$wpdb->update(
 				HWE_Abandoned_Carts_Schema::cartsTable(),
-				array( 'order_status' => $status ),
+				$changes,
 				array( 'id' => $cartId, 'order_id' => $orderId )
 			)
 		);

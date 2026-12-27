@@ -76,6 +76,45 @@ final class OrdersTest extends AbandonedCartsTestCase
         $this->assertSame('awaiting_payment', $this->outcome($this->row()));
     }
 
+    public function testAnOrderOnHoldClosesTheRowAndTheNextCartIsAnother(): void
+    {
+        $this->add(5, 1, 40.0);
+        $this->checkout($order = $this->order(70), 'on-hold');
+        $this->assertNull($this->row()['open_key']);
+        $this->assertNull($this->row()['purchased_at']);
+        $this->assertNull($this->row()['excluded']);
+
+        $this->now += self::HOUR;
+        $this->add(6, 1, 9.0);
+        $this->assertCount(2, $this->db->carts);
+        $this->assertSame('40.0000', $this->db->carts[1]['value'], 'El carrito nuevo no pisa el del pedido.');
+
+        // El cobro a mano marca SU fila; la nueva sigue abierta.
+        $this->moveTo($order, 'processing');
+        $this->assertSame('purchased', $this->outcome($this->db->carts[1]));
+        $this->assertSame('active', $this->outcome($this->db->carts[2]));
+        $this->assertNotNull($this->db->carts[2]['open_key']);
+    }
+
+    public function testAPendingFailedOrCancelledOrderKeepsTheRowOpen(): void
+    {
+        $this->add(5);
+        $this->checkout($order = $this->order(70), paymentFails: true);
+        foreach (['failed', 'pending', 'cancelled'] as $status) {
+            $this->moveTo($order, $status);
+            $this->assertNotNull($this->row()['open_key'], $status);
+        }
+    }
+
+    public function testAnOlderOrderOnHoldDoesNotCloseTheRow(): void
+    {
+        $this->add(5);
+        $this->checkout($first = $this->order(70), 'failed', paymentFails: true);
+        $this->checkout($this->order(71), paymentFails: true);
+        $this->moveTo($first, 'on-hold');
+        $this->assertNotNull($this->row()['open_key']);
+    }
+
     public function testAFailedPaymentAndItsRetryAreOneAttempt(): void
     {
         $this->add(5);

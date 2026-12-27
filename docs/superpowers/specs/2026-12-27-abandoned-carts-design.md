@@ -57,8 +57,13 @@ Las cabeceras se validan contra lista o longitud (100 por parte); lo inválido s
 - **Apertura:** con la primera actividad con productos, si no hay fila abierta. Un `checkout` sin fila
   y con productos también la abre. Con más de 30 días sin actividad se cierra y se abre otra.
 - **Pedido:** al procesar el checkout se guarda `order_id` en la fila y el id de la fila en la meta
-  `_hwe_cart_id` del pedido; si faltaba `checkout_at`, se rellena. La fila SIGUE abierta: un pago
-  fallido seguido de otro intento es el mismo intento de compra. `order_status` sigue al último pedido.
+  `_hwe_cart_id` del pedido; si faltaba `checkout_at`, se rellena. Se escribe en el acto, no al final de
+  la petición: WooCommerce vacía el carrito y puede cambiar el estado del pedido antes de terminar. La
+  fila SIGUE abierta con el pedido `pending`, `failed` o `cancelled`: un pago fallido seguido de otro
+  intento es el mismo intento de compra. `order_status` sigue al último pedido.
+- **Pedido en espera:** cuando el último pedido pasa a `on-hold` (se cobra a mano), la fila se cierra
+  sin comprarse ni excluirse. La siguiente actividad abre otra fila y el pago posterior marca la
+  compra de la suya por `_hwe_cart_id`.
 - **Compra:** cuando un pedido con `_hwe_cart_id` llega a un estado pagado de WooCommerce
   (`wc_get_is_paid_statuses()`) se fija `purchased_at` y se cierra. Es idempotente. Una cancelación o
   devolución posterior no la deshace.
@@ -67,6 +72,8 @@ Las cabeceras se validan contra lista o longitud (100 por parte); lo inválido s
   pedidos; no se copia.
 - **Inicio de sesión:** el carrito de invitado que el BFF descarta queda `excluded = login` (solo para
   sesiones de invitado; en otra, el evento se ignora).
+- **Exclusión:** una fila excluida se cierra, para que el siguiente carrito de ese dispositivo no la
+  herede. Si acaba pagándose, deja de estar excluida: es una compra.
 - No se registran los carritos de quien puede `manage_woocommerce`.
 
 **Resultado de una fila** (primera que se cumpla), con umbral `U` = 24 h por defecto:
