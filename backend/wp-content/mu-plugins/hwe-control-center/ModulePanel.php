@@ -148,7 +148,9 @@ final class ModulePanel {
                 'icon'   => 'dashicons-cart',
                 'intro'  => __('Cuántos carritos no acaban en compra y en qué paso se pierden.', 'hwe'),
                 'locked' => false,
-                'links'  => [],
+                'links'  => [
+                    ['label' => __('Ver carritos abandonados', 'hwe'), 'url' => 'admin.php?page=hwe-abandoned-carts'],
+                ],
             ],
             'external-integration' => [
                 'label'  => __('Integración externa', 'hwe'),

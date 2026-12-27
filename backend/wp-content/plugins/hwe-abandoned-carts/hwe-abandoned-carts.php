@@ -21,6 +21,7 @@
  *  · `Recorder`: marca durante la petición y escribe UNA vez, en `shutdown`.
  *  · `Orders`: pedido creado, cambios de estado, compra y duplicados.
  *  · `Outcome`: el resultado de una fila, función pura (la fuente de verdad de la tasa).
+ *  · `Metrics`, `Panel`: las cifras (consultas agregadas) y su pantalla en WooCommerce.
  *  · `Retention`, `Privacy`: purga diaria y corte del vínculo con la persona.
  */
 
@@ -37,6 +38,8 @@ require_once __DIR__ . '/includes/Activity.php';
 require_once __DIR__ . '/includes/Store.php';
 require_once __DIR__ . '/includes/Recorder.php';
 require_once __DIR__ . '/includes/Orders.php';
+require_once __DIR__ . '/includes/Metrics.php';
+require_once __DIR__ . '/includes/Panel.php';
 require_once __DIR__ . '/includes/Retention.php';
 require_once __DIR__ . '/includes/Privacy.php';
 
@@ -53,6 +56,7 @@ final class HWE_Abandoned_Carts {
 		HWE_Abandoned_Carts_Schema::register();
 		HWE_Abandoned_Carts_Recorder::register();
 		HWE_Abandoned_Carts_Orders::register();
+		HWE_Abandoned_Carts_Panel::register();
 		HWE_Abandoned_Carts_Retention::register();
 		HWE_Abandoned_Carts_Privacy::register();
 	}

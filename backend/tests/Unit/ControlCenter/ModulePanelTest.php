@@ -228,6 +228,14 @@ final class ModulePanelTest extends TestCase
 
     // ── el interruptor es la activación del plugin ──────────────────────────
 
+    public function testTheAbandonedCartsPanelIsLinked(): void
+    {
+        $this->assertSame(
+            ['admin.php?page=hwe-abandoned-carts'],
+            array_column(ModulePanel::descriptors()['abandoned-carts']['links'], 'url')
+        );
+    }
+
     #[RequiresModules('banners', 'shipping', 'loyalty')]
     public function testTheToggleActivatesAndDeactivatesThePlugin(): void
     {

@@ -28,6 +28,44 @@ final class OutcomeTest extends TestCase
         $this->assertSame($expected, \HWE_Abandoned_Carts_Outcome::of($row, self::NOW, self::THRESHOLD));
     }
 
+    /** Las mismas filas por la expresión de SQL. `MetricsDatabaseTest` lo repite en una base real. */
+    #[DataProvider('cases')]
+    public function testTheSqlSaysTheSame(string $expected, array $row): void
+    {
+        $this->loadOwnFile('plugins/hwe-abandoned-carts/includes/Outcome.php');
+        $GLOBALS['wpdb'] = new FakeCartsWpdb();
+        $row += [
+            'excluded' => null, 'purchased_at' => null, 'max_gap' => '0', 'order_status' => null,
+            'last_activity_at' => gmdate('Y-m-d H:i:s', self::NOW),
+        ];
+        $this->assertSame($expected, $this->evaluate(\HWE_Abandoned_Carts_Outcome::sql(self::NOW, self::THRESHOLD), $row));
+    }
+
+    /** Evalúa un `CASE WHEN a AND b THEN 'x' … ELSE 'y' END` sobre una fila. */
+    private function evaluate(string $sql, array $row): string
+    {
+        $this->assertSame(1, preg_match("/^CASE (.+) ELSE '(\w+)' END$/", $sql, $case));
+        preg_match_all("/WHEN (.+?) THEN '(\w+)'/", $case[1], $branches, PREG_SET_ORDER);
+        foreach ($branches as [, $conditions, $result]) {
+            foreach (explode(' AND ', $conditions) as $condition) {
+                $this->assertSame(1, preg_match("/^(\w+) (IS NOT NULL|>=|<=|=) ?'?([^']*)'?$/", $condition, $m), $condition);
+                $this->assertArrayHasKey($m[1], $row);
+                $value = $row[$m[1]];
+                $holds = null !== $value && match ($m[2]) {
+                    'IS NOT NULL' => true,
+                    '=' => $value === $m[3],
+                    '>=' => $value >= $m[3],
+                    '<=' => $value <= $m[3],
+                };
+                if (!$holds) {
+                    continue 2;
+                }
+            }
+            return $result;
+        }
+        return $case[2];
+    }
+
     /** @return iterable<string,array{0:string,1:array<string,mixed>}> */
     public static function cases(): iterable
     {

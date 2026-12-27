@@ -2,8 +2,9 @@
 /**
  * El resultado de un intento de compra: la única definición de «abandonado».
  *
- * Función pura (fila, ahora, umbral): se calcula al leer, así que cambiar el umbral recalcula
- * también el pasado. Quien agregue en SQL debe dar lo mismo que esta función, fila a fila.
+ * Se calcula al leer (fila, ahora, umbral), así que cambiar el umbral recalcula también el pasado.
+ * `of()` la aplica a una fila y `sql()` la expresa para agregar en la base de datos: van juntas
+ * porque son la misma regla, y un test pasa las mismas filas por las dos.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -44,5 +45,19 @@ final class HWE_Abandoned_Carts_Outcome {
 		}
 		$idle = $now - (int) strtotime( $row['last_activity_at'] . ' UTC' );
 		return $idle >= $threshold ? self::ABANDONED : self::ACTIVE;
+	}
+
+	/** La misma regla como expresión de SQL sobre las columnas de `hwe_carts`, ya preparada. */
+	public static function sql( int $now, int $threshold ): string {
+		global $wpdb;
+		return (string) $wpdb->prepare(
+			"CASE WHEN excluded IS NOT NULL THEN 'excluded'"
+			. " WHEN purchased_at IS NOT NULL AND max_gap >= %d THEN 'recovered'"
+			. " WHEN purchased_at IS NOT NULL THEN 'purchased'"
+			. " WHEN order_status = 'on-hold' THEN 'awaiting_payment'"
+			. " WHEN last_activity_at <= %s THEN 'abandoned'"
+			. " ELSE 'active' END",
+			array( $threshold, gmdate( 'Y-m-d H:i:s', $now - $threshold ) )
+		);
 	}
 }
