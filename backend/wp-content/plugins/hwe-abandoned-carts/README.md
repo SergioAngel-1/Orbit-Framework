@@ -67,7 +67,8 @@ menos el umbral.
 | `X-HWE-Cart-Source` | `tipo;fuente;medio;campaña`, cada parte con `encodeURIComponent`, máximo 100 caracteres. Una parte con `@` se ignora (puede ser un correo). |
 | `X-HWE-Cart-Event` | `checkout` \| `discarded`, en un `GET /cart` propio |
 
-Lo inválido se ignora. Sin cabeceras el registro funciona igual, sin dispositivo ni origen.
+Las envía el BFF (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»); el origen, solo si la
+instancia declara `cartSource`. Lo inválido se ignora. Sin cabeceras el registro funciona igual, sin dispositivo ni origen.
 
 ## Pruebas
 

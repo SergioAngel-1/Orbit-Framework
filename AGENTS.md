@@ -49,7 +49,8 @@ repo y es clave no confundirlas:
   nada `server-only`, ni con un `import()` perezoso (`tests/unit/instance-registry-client-graph.test.ts`
   lo comprueba). Lo que solo corre en el servidor va en `src/instance/registry.server.ts`
   (`instanceServerRegistry: InstanceServerRegistry`, con `import "server-only"`; hoy, los
-  proveedores dinámicos del sitemap), que solo importa `lib/instance/sitemap-dynamic.ts`. Una
+  proveedores dinámicos del sitemap y `cartSource`), que solo importan los módulos de
+  `serverOnlyModules.importers` (`tools/boundaries.json`). Una
   regla de ESLint impide que `lib/`, `app/api/`, `proxy.ts` y `components/ui/` importen
   `@/components/**` (salvo `ui/`) o `@/instance/**` (salvo `@/instance/registry`), y que nadie
   más importe el registro de servidor. `config.d.ts` tipa `SiteConfig.instance`.
@@ -413,6 +414,10 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   pedido es de invitado y su `order_key` va en la cookie httpOnly `hwe_guest_order`
   (`lib/checkout/`): autoriza cobro, estado y «gracias» (`canAccessOrder`, anti-IDOR) y el pedido
   pasa a la cuenta al abrir sesión con el mismo correo (`claimGuestOrder`).
+- **Señales del carrito (`abandoned-carts`):** `storeFetch` añade `X-HWE-Cart-Device` (y el origen que
+  dé la instancia) a toda mutación con el módulo encendido (`lib/woocommerce/cart-signals.ts`); ninguna
+  ruta las calcula. `POST /api/store/checkout/started` y `syncAuthenticatedCart` avisan de la apertura
+  del checkout y del carrito de invitado descartado. Un fallo al medir no llega nunca a la compra.
 - **Cuenta avanzada:** wishlist, reseñas (`reviews/[productId]`), direcciones, cupones y envío.
   Wishlist y direcciones guardan en `customer.meta_data`; sus secciones de
   lectura-modificación-escritura van **serializadas por usuario** con `lib/security/lock.ts`
@@ -577,6 +582,10 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   `purchase_notice`). El checkout responde **409** con un `reason` estable si el nivel cambió con
   el carrito lleno. Contrato completo: `docs/FRONTEND_CONNECT.md` («Membresías»). `loyalty` y
   `shipping` solo se tocan por sus hooks publicados.
+- **`abandoned-carts`** (tasa real de abandono): WordPress registra con sus hooks y el BFF solo manda
+  las cabeceras `X-HWE-Cart-*` (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»). Una lectura del
+  carrito no escribe, salvo la que lleva `X-HWE-Cart-Event`. El origen es de la instancia:
+  `instanceServerRegistry.cartSource` (contrato 2.11).
 - Añadir un módulo: ver `docs/PLUGIN_DEVELOPMENT.md` (README + MANUAL, tag ISR, lector con
   `requireModule`, tests PHPUnit con dobles en `backend/tests/Stubs/`, stub de CI y
   `STUB_SITE_CONFIG_EXTRA`).

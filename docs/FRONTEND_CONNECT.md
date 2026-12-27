@@ -113,7 +113,7 @@ WooCommerce, secreto JWT, secretos de webhook) en el servidor.
 | Grupo | Rutas | Qué hace |
 |---|---|---|
 | Auth | `POST /api/auth/{login,register,refresh,logout,logout-all}`, `GET /api/auth/me`, `POST /api/auth/{forgot-password,reset-password,verify-email,resend-verification,change-password}`, `POST /api/auth/2fa/{setup,activate,disable,status}`, `POST /api/auth/verify-2fa` | Sesión JWT en cookies httpOnly, 2FA TOTP opcional, verificación de email opcional no bloqueante. La cookie de sesión solo acepta el **access token**: un refresh token presentado en ella se rechaza (el refresh token solo se canjea en `refresh` y en el refresco transparente del proxy). `register`, `forgot-password` y `resend-verification` aceptan `locale` (uno de `routing.locales`): el correo y su enlace salen en ese idioma. `verify-email` no exige sesión (el token identifica al usuario). `change-password` cambia la contraseña con `POST hwe/v1/auth/change-password` (solo BFF y con sesión; WordPress verifica la actual y bloquea 15 min tras 5 fallos), cierra las demás sesiones y reemite la de este dispositivo. `reset-password` también cierra todas las sesiones anteriores del usuario (rota su secreto JWT y destruye las sesiones de WordPress): los refresh tokens emitidos antes del reset dejan de valer. Con `auth.phone_login_enabled`, `login` acepta el teléfono como usuario y `register` un `phone` E.164 opcional (409 si ya es de otra cuenta). |
-| Tienda | `GET/POST/DELETE /api/store/cart` (el `DELETE` vacía el carrito y devuelve el carrito vacío), `POST /api/store/cart/items`, `POST /api/store/checkout`, `GET/PUT /api/store/customer`, `GET/POST/DELETE /api/store/coupons`, `GET /api/store/orders/[id]`, `GET /api/store/products`, `GET/POST/DELETE /api/store/wishlist`, `GET/POST /api/store/reviews/[productId]`, `GET/POST/PUT/DELETE /api/store/addresses`, `GET /api/store/shipping` | Proxy autorizado a la Store API / WC REST v3 de WooCommerce. |
+| Tienda | `GET/POST/DELETE /api/store/cart` (el `DELETE` vacía el carrito y devuelve el carrito vacío), `POST /api/store/cart/items`, `POST /api/store/checkout`, `POST /api/store/checkout/started` (módulo `abandoned-carts`), `GET/PUT /api/store/customer`, `GET/POST/DELETE /api/store/coupons`, `GET /api/store/orders/[id]`, `GET /api/store/products`, `GET/POST/DELETE /api/store/wishlist`, `GET/POST /api/store/reviews/[productId]`, `GET/POST/PUT/DELETE /api/store/addresses`, `GET /api/store/shipping` | Proxy autorizado a la Store API / WC REST v3 de WooCommerce. |
 | Fidelización | `GET /api/loyalty/{summary,transactions,referrals,referral-link,validate-code}`, `POST /api/loyalty/transfer`, `POST/DELETE /api/store/cart/points` | Módulo `loyalty`: monedero y referidos. Ver «Fidelización» más abajo. |
 | Pagos | `POST /api/payments/create`, `POST /api/payments/webhook/[provider]`, `GET /api/payments/return` | Capa agnóstica de pasarela (`lib/payments/`). **La prueba de pago es el webhook verificado, nunca el `return`.** El `returnUrl` opcional de `create` debe ser del propio sitio (origen = `ALLOWED_ORIGIN`; si no, 422). |
 | Webhooks de Woo | `POST /api/webhooks/woocommerce/{order-created,order-updated}` | Firma HMAC verificada, dispara efectos (`lib/woocommerce/order-events.ts`). |
@@ -287,6 +287,33 @@ activos y mandar al BFF el *gateway* de WooCommerce del elegido:
 - **Puntos de extensión que otros módulos rellenan:** (ver «Envío») destino de envío del carrito (`shipping`, tarea 54), nombres
   de producto traducidos en `completeStoreCart` (i18n de contenido, tarea 51), el contexto de
   medición del pedido (analítica, tarea 44) y el canje de puntos (`loyalty`, ver «Fidelización»).
+
+### Registro de carritos (módulo `abandoned-carts`)
+
+WordPress registra los carritos con sus propios hooks; el BFF solo aporta lo que no puede ver. Con
+el módulo apagado no sale ninguna cabecera ni petición de más.
+
+| Cabecera hacia la Store API | Valor | Cuándo la manda el BFF |
+|---|---|---|
+| `X-HWE-Cart-Device` | `mobile` \| `desktop` (del user-agent del navegador, que no se reenvía) | En toda mutación: carrito, cupones, `checkout` |
+| `X-HWE-Cart-Source` | `tipo;fuente;medio;campaña`, cada parte con `encodeURIComponent` y 100 caracteres como máximo | Igual, solo si la instancia declara `cartSource` |
+| `X-HWE-Cart-Event` | `checkout` \| `discarded` | En un `GET /cart` hecho a propósito |
+
+- **Un solo punto:** las pone `storeFetch` (`lib/woocommerce/cart-signals.ts`); una ruta nueva que
+  mute el carrito no tiene que hacer nada.
+- **Apertura del checkout:** `POST /api/store/checkout/started` (CSRF, sin cuerpo) → **204**. Sin
+  cookie de carrito no llama a WordPress, y si WordPress falla responde 204 igual. Un checkout propio
+  la llama una vez por visita, sin esperarla, con `checkoutApi.started()` y solo con el módulo
+  encendido (404 si no). `CheckoutForm` ya lo hace con `reportStart`. Sin ella, el panel solo cuenta
+  como «abrió el checkout» a quien creó el pedido.
+- **Inicio de sesión:** `syncAuthenticatedCart` marca `discarded` el carrito de invitado que
+  sustituye, después de responder. En una tienda por host ese carrito se conserva y no se marca.
+- **Origen (opcional):** el núcleo no tiene atribución propia. Si tu instancia la guarda, declara
+  `instanceServerRegistry.cartSource` en `src/instance/registry.server.ts`: recibe las cabeceras de la
+  petición y devuelve `{ type, source, medium, campaign }` o `null`. Devuelve `null` si la persona no
+  aceptó la medición: el núcleo no lo comprueba.
+- **Consentimiento:** dispositivo y apertura del checkout no dependen del banner: son datos propios,
+  sin correo, IP ni user-agent, y no salen a terceros.
 
 ### Paquetes por país: dirección, documento y teléfono (mu-plugin `hwe-geo`)
 

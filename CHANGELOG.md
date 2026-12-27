@@ -15,6 +15,14 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 - **Panel WooCommerce → Carritos abandonados**: tasa con su base y su comparación, embudo hasta el
   pago, evolución semanal, productos más abandonados, tasa por dispositivo, cliente, cupón y origen,
   y tiempo hasta crear el pedido.
+- **Señales del carrito desde el BFF** (módulo `abandoned-carts`). Las mutaciones envían a WordPress
+  `X-HWE-Cart-Device` (`mobile`/`desktop`; el user-agent no se reenvía), el checkout avisa al abrirse
+  con `POST /api/store/checkout/started` y el carrito de invitado que se sustituye al iniciar sesión
+  se marca como descartado. Con el módulo apagado no sale nada, y un fallo al medir no afecta a la
+  compra.
+- **Origen del carrito, a cargo de la instancia (contrato 2.11.0).** `InstanceServerRegistry.cartSource`
+  devuelve `{ type, source, medium, campaign }` a partir de las cabeceras de la petición; el núcleo lo
+  envía en `X-HWE-Cart-Source`. `HWE_CORE_CONTRACT_VERSION` pasa a **2.11.0**. UPGRADE §3.28.
 
 ## [2.20.2] — 2026-12-21
 
