@@ -3,12 +3,12 @@
 namespace HWE\ControlCenter;
 
 /**
- * «¿La web ya tiene mi cambio?»: el estado de la última revalidación de la config, en la cabecera
- * del Control Center.
+ * «¿La web ya tiene mi cambio?»: el estado de la última revalidación de la config, en la columna
+ * lateral del Control Center.
  *
  * Cada guardado del panel (y `wp hwe setup`, y la importación de config) pide al frontend que
  * invalide `site-config` y espera su respuesta (`Revalidation::confirm`). El resultado se guarda
- * aquí y la cabecera lo dice en palabras: al día, o qué falló y qué revisar. Sin esto, un secreto
+ * aquí y la tarjeta lo dice en palabras: al día, o qué falló y qué revisar. Sin esto, un secreto
  * que no coincide o una URL interna mal puesta solo se veían en el log, y la web seguía con la
  * config vieja hasta que caducaba su caché.
  *
@@ -70,7 +70,7 @@ final class WebSync {
         };
     }
 
-    /** Bloque de estado de la cabecera del panel. */
+    /** Tarjeta de estado de la columna lateral del panel. */
     public static function render(): string {
         $last = self::last();
 

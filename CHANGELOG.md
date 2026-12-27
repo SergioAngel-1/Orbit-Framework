@@ -24,6 +24,25 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
   devuelve `{ type, source, medium, campaign }` a partir de las cabeceras de la petición; el núcleo lo
   envía en `X-HWE-Cart-Source`. `HWE_CORE_CONTRACT_VERSION` pasa a **2.11.0**. UPGRADE §3.28.
 
+## [2.20.3] — 2026-12-27
+
+El Control Center apilaba los avisos de wp-admin y el estado de la web sobre los ajustes (había
+que bajar más de medio millar de píxeles para llegar a ellos) y dejaba sin usar el lado derecho.
+Pasan a una columna lateral junto a la barra de guardado. Contrato sin cambios (**2.10.0**).
+
+### Cambiado
+
+- **Columna lateral en *HWE Config*.** Con 1040px o más de panel, la barra de guardado, la
+  tarjeta «La web está al día» y los avisos de wp-admin van a la derecha, en ese orden, y la
+  navegación y los ajustes empiezan bajo la cabecera. La barra sigue fija al desplazarse. El
+  panel crece de 1264 a 1456px; la columna de lectura sigue en 760px como máximo y la lateral
+  ocupa de 248 a 440px. Por debajo de 1040px, estado y avisos van encima, en las columnas que
+  quepan; la barra queda fija arriba (al pie en móvil).
+- Los avisos se recogen en servidor (`PanelNotices`), solo en esa pantalla: salen ya en la
+  columna, sin salto al cargar y sin depender de JavaScript. El resto de wp-admin no cambia.
+- El resultado de guardar, probar el correo o las copias sale encima de los ajustes, no con los
+  demás avisos, y un error se anuncia al lector de pantalla (`role="alert"`).
+
 ## [2.20.2] — 2026-12-21
 
 Los proveedores dinámicos del sitemap (contrato 2.10.0) rompían `next build` en cuanto leían

@@ -22,23 +22,28 @@ const SCRIPT = readFileSync(
 );
 
 function mount(panels: string, wrapAttrs = ""): void {
+  // Como en `AdminPage`: la barra de guardado va en la lateral, fuera del formulario, y su botón
+  // lo referencia con `form`.
   document.body.innerHTML = `
     <div class="wrap hwe-wrap" data-hwe-initial-tab="one" data-hwe-default-lang="es" ${wrapAttrs}>
-      <form method="post" action="https://t.example/wp-admin/admin.php?page=hwe-config" class="hwe-form" data-hwe-form>
-        <nav class="hwe-nav">
-          <button type="button" class="hwe-nav__toggle"><span data-hwe-nav-current></span></button>
-          <a href="#one" data-hwe-tab="one"><span class="hwe-nav__label">Uno</span><span data-hwe-dirty-mark hidden></span></a>
-          <a href="#two" data-hwe-tab="two"><span class="hwe-nav__label">Dos</span><span data-hwe-dirty-mark hidden></span></a>
-        </nav>
-        <div class="hwe-main">
-          ${panels}
+      <div class="hwe-shell">
+        <div class="hwe-side">
+          <div class="hwe-side__info"></div>
           <div class="hwe-savebar">
             <p data-hwe-status data-clean="Sin cambios" data-dirty="Cambios en: %s." data-saving="Guardando" data-more="%s y %d más"></p>
-            <button type="submit" class="hwe-savebar__btn">Guardar</button>
+            <button type="submit" form="hwe-config-form" class="hwe-savebar__btn">Guardar</button>
             <button type="button" data-hwe-fold-all data-open="Abrir todo" data-close="Colapsar todo" hidden>Abrir todo</button>
           </div>
         </div>
-      </form>
+        <form id="hwe-config-form" method="post" action="https://t.example/wp-admin/admin.php?page=hwe-config" class="hwe-form" data-hwe-form>
+          <nav class="hwe-nav">
+            <button type="button" class="hwe-nav__toggle"><span data-hwe-nav-current></span></button>
+            <a href="#one" data-hwe-tab="one"><span class="hwe-nav__label">Uno</span><span data-hwe-dirty-mark hidden></span></a>
+            <a href="#two" data-hwe-tab="two"><span class="hwe-nav__label">Dos</span><span data-hwe-dirty-mark hidden></span></a>
+          </nav>
+          <div class="hwe-main">${panels}</div>
+        </form>
+      </div>
     </div>`;
   window.eval(SCRIPT);
 }
@@ -243,6 +248,34 @@ describe("cambios sin guardar dentro de un bloque cerrado", () => {
           expect(mark(outer).hidden).toBe(true);
           resolve();
         }, 5);
+      }, 5),
+    );
+  });
+});
+
+describe("barra de guardado fuera del formulario", () => {
+  const bar = () => document.querySelector<HTMLElement>(".hwe-savebar")!;
+  const status = () => document.querySelector<HTMLElement>("[data-hwe-status]")!;
+  const save = () => document.querySelector<HTMLButtonElement>(".hwe-savebar__btn")!;
+
+  it("dice en qué pestaña hay cambios y, al enviar, que está guardando", () => {
+    mount(panel("one", section("Datos", text("b", "x"))));
+    expect(save().form).toBe(document.querySelector("form"));
+
+    const input = document.getElementById("b") as HTMLInputElement;
+    input.value = "y";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return new Promise<void>((resolve) =>
+      setTimeout(() => {
+        expect(bar().classList.contains("is-dirty")).toBe(true);
+        expect(status().textContent).toBe("Cambios en: Uno.");
+
+        document
+          .querySelector("form")!
+          .dispatchEvent(new Event("submit", { cancelable: true }));
+        expect(save().disabled).toBe(true);
+        expect(status().textContent).toBe("Guardando");
+        resolve();
       }, 5),
     );
   });
