@@ -62,6 +62,7 @@ final class MaintenanceTest extends AbandonedCartsTestCase
     public function testTheTablesAreInstalledOnceAndTheStartDateIsKept(): void
     {
         $runs = 0;
+        Functions\when('get_transient')->justReturn(false);
         Functions\when('dbDelta')->alias(function (string $sql) use (&$runs): array {
             $runs++;
             $this->assertStringContainsString('UNIQUE KEY open_key (open_key)', $sql);
@@ -78,6 +79,39 @@ final class MaintenanceTest extends AbandonedCartsTestCase
         Schema::maybeInstall();
         $this->assertSame(2, $runs);
         $this->assertSame(self::START, Schema::recordingSince(), 'Una actualización no mueve el inicio.');
+    }
+
+    public function testAFailedInstallIsRetriedAfterAPause(): void
+    {
+        $runs = 0;
+        $pause = [];
+        Functions\when('dbDelta')->alias(function () use (&$runs): array {
+            $runs++;
+            return [];
+        });
+        Functions\when('get_transient')->alias(function (string $name) use (&$pause): mixed {
+            return $pause[$name] ?? false;
+        });
+        Functions\when('set_transient')->alias(function (string $name, mixed $value, int $ttl) use (&$pause): bool {
+            $this->assertSame(300, $ttl);
+            $pause[$name] = $value;
+            return true;
+        });
+
+        $this->db->tablesExist = false;
+        Schema::maybeInstall();
+        Schema::maybeInstall();
+        $this->assertSame(1, $runs, 'Durante la pausa no se repite.');
+        $this->assertCount(1, $this->logged);
+        $this->assertNull(Schema::recordingSince());
+        $this->assertArrayNotHasKey(Schema::DB_VERSION_OPTION, $this->options);
+
+        $pause = [];
+        $this->db->tablesExist = true;
+        Schema::maybeInstall();
+        $this->assertSame(2, $runs);
+        $this->assertSame(self::START, Schema::recordingSince());
+        $this->assertSame(Schema::DB_VERSION, $this->options[Schema::DB_VERSION_OPTION]);
     }
 
     // ── Purga ─────────────────────────────────────────────────────────────

@@ -21,6 +21,8 @@ final class FakeCartsWpdb
     public array $writes = [];
     /** Toda sentencia falla, como con la base de datos caída. */
     public bool $down = false;
+    /** `false` = dbDelta no pudo crear las tablas (p. ej. sin permiso CREATE). */
+    public bool $tablesExist = true;
     /** @var list<bool> */
     public array $suppressed = [];
     /** Se ejecuta una vez, justo antes de insertar un carrito: la «otra petición». */
@@ -50,6 +52,19 @@ final class FakeCartsWpdb
             $value = array_shift($args);
             return '%d' === $m[0] ? (string) (int) $value : "'" . addslashes((string) $value) . "'";
         }, $sql);
+    }
+
+    public function esc_like(string $text): string
+    {
+        return addcslashes($text, '_%\\');
+    }
+
+    public function get_var(string $sql): ?string
+    {
+        if (!preg_match("/^SHOW TABLES LIKE '(.+)'$/", $sql, $m)) {
+            throw new \LogicException('Lectura no prevista en el doble: ' . $sql);
+        }
+        return $this->tablesExist ? stripslashes(stripslashes($m[1])) : null;
     }
 
     /** Crea un carrito directamente (estado previo de un test). */

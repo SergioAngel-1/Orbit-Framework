@@ -24,6 +24,10 @@ final class HWE_Abandoned_Carts_Schema {
 	public const DB_VERSION_OPTION = 'hwe_abandoned_carts_db_version';
 	public const SINCE_OPTION      = 'hwe_abandoned_carts_since';
 
+	/** Presente = la instalación falló hace poco: no se repite en cada petición. */
+	private const RETRY_TRANSIENT = 'hwe_abandoned_carts_install_failed';
+	private const RETRY_AFTER     = 5 * MINUTE_IN_SECONDS;
+
 	public static function register(): void {
 		add_action( 'init', array( self::class, 'maybeInstall' ), 5 );
 	}
@@ -49,6 +53,9 @@ final class HWE_Abandoned_Carts_Schema {
 		if ( self::DB_VERSION === (string) get_option( self::DB_VERSION_OPTION, '' ) ) {
 			return;
 		}
+		if ( false !== get_transient( self::RETRY_TRANSIENT ) ) {
+			return;
+		}
 
 		if ( ! function_exists( 'dbDelta' ) ) {
 			$upgrade = ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -63,10 +70,28 @@ final class HWE_Abandoned_Carts_Schema {
 
 		dbDelta( self::sql() );
 
+		// dbDelta no avisa de un fallo: sin comprobarlo, la versión quedaría guardada sin tablas y no
+		// se volvería a intentar nunca.
+		if ( ! self::tablesExist() ) {
+			set_transient( self::RETRY_TRANSIENT, 1, self::RETRY_AFTER );
+			error_log( '[hwe] abandoned-carts: no se pudieron crear las tablas; se reintentará en unos minutos.' );
+			return;
+		}
+
 		if ( null === self::recordingSince() ) {
 			update_option( self::SINCE_OPTION, time(), false );
 		}
 		update_option( self::DB_VERSION_OPTION, self::DB_VERSION, true );
+	}
+
+	private static function tablesExist(): bool {
+		global $wpdb;
+		foreach ( array( self::cartsTable(), self::itemsTable() ) as $table ) {
+			if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', array( $wpdb->esc_like( $table ) ) ) ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** El SQL con el formato que exige dbDelta: un campo por línea y dos espacios tras PRIMARY KEY. */
