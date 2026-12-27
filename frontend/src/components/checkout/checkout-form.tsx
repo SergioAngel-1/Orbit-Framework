@@ -146,6 +146,11 @@ export interface CheckoutFormProps {
   gatewaySandbox?: boolean;
   /** `config.ecommerce.coupons_enabled` — oculta la sección de cupón si es `false`. */
   couponsEnabled?: boolean;
+  /**
+   * Módulo `abandoned-carts` activo: avisa al BFF de que se abrió el checkout. No depende del
+   * consentimiento de cookies (medición propia, sin datos personales).
+   */
+  reportStart?: boolean;
 }
 
 export function CheckoutForm({
@@ -158,6 +163,7 @@ export function CheckoutForm({
   paymentChoices = ["online"],
   gatewaySandbox = false,
   couponsEnabled = false,
+  reportStart = false,
 }: CheckoutFormProps) {
   const {
     cart,
@@ -258,7 +264,8 @@ export function CheckoutForm({
     if (!params) return;
     beginTracked.current = true;
     trackEvent("begin_checkout", params);
-  }, [cart]);
+    if (reportStart) void checkoutApi.started();
+  }, [cart, reportStart]);
 
   // La tarifa de envío es por CIUDAD y la calcula WooCommerce con el destino del carrito:
   // cada vez que cambia la ciudad (o el país/la división) se le comunica y el carrito vuelve

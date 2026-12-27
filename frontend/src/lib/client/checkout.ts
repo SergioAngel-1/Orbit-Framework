@@ -57,6 +57,18 @@ export const checkoutApi = {
   },
 
   /**
+   * Anota que se abrió el checkout (módulo `abandoned-carts`; con él apagado, 404). Una vez por
+   * visita y sin esperarla. No lanza: es medición y la compra no depende de ella.
+   */
+  async started(): Promise<void> {
+    try {
+      await csrfFetch("/api/store/checkout/started", { method: "POST" });
+    } catch {
+      // Sin red o sin token CSRF: se pierde el dato, no la compra.
+    }
+  },
+
+  /**
    * Inicia el cobro con la pasarela activa. No lanza: cualquier fallo es
    * `{ mode: "none" }`, porque el pedido ya está creado y la vista de «gracias»
    * ofrece reintentar.

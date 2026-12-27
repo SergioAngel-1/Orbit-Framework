@@ -89,6 +89,7 @@ export default async function CheckoutPage({
         paymentChoices={paymentChoices}
         gatewaySandbox={gatewaySandbox}
         couponsEnabled={config.ecommerce.coupons_enabled}
+        reportStart={isModuleEnabled(config, "abandoned-carts")}
       />
     </div>
   );

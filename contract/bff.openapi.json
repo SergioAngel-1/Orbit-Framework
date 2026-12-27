@@ -1138,6 +1138,28 @@
         }
       }
     },
+    "/api/store/checkout/started": {
+      "post": {
+        "x-hwe-source": "frontend/src/app/api/store/checkout/started/route.ts",
+        "x-hwe-module": [
+          "abandoned-carts"
+        ],
+        "x-hwe-csrf": true,
+        "x-hwe-rate-limit": [
+          {
+            "name": "checkout-started",
+            "limit": 20,
+            "windowSeconds": 60
+          }
+        ],
+        "x-hwe-session": "read",
+        "responses": {
+          "default": {
+            "description": "Ver x-hwe-source y docs/FRONTEND_CONNECT.md §A.2."
+          }
+        }
+      }
+    },
     "/api/store/coupons": {
       "post": {
         "x-hwe-source": "frontend/src/app/api/store/coupons/route.ts",

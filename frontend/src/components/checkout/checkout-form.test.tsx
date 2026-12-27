@@ -424,11 +424,33 @@ describe("medición", () => {
     );
   });
 
-  it("con el carrito vacío no mide nada", () => {
-    cartState.cart = { ...baseCart(), items: [] };
+  it("con `abandoned-carts`, avisa al BFF una sola vez, también sin consentimiento", () => {
+    bff();
+    const { rerender } = renderForm({ reportStart: true });
+    cartState.cart = baseCart();
+    rerender(
+      <NextIntlClientProvider locale="es" messages={es}>
+        <CheckoutForm reportStart />
+      </NextIntlClientProvider>,
+    );
+
+    expect(csrfFetch).toHaveBeenCalledExactlyOnceWith("/api/store/checkout/started", {
+      method: "POST",
+    });
+  });
+
+  it("sin el módulo no avisa a nadie", () => {
     renderForm();
 
+    expect(csrfFetch).not.toHaveBeenCalled();
+  });
+
+  it("con el carrito vacío no mide nada", () => {
+    cartState.cart = { ...baseCart(), items: [] };
+    renderForm({ reportStart: true });
+
     expect(trackEvent).not.toHaveBeenCalled();
+    expect(csrfFetch).not.toHaveBeenCalled();
   });
 
   it("manda al servidor el consentimiento y el idioma, para el contexto del pedido", async () => {
