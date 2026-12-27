@@ -50,7 +50,9 @@
         "minimatch": "11.0.10"
       }
     },
-    "@isaacs/nonrecursive-glob-match": "1.1.0"
+    "@isaacs/nonrecursive-glob-match": "1.1.0",
+    "axios": "1.21.0",
+    "parse5": "8.1.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
