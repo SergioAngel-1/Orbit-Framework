@@ -88,6 +88,7 @@ final class PanelTest extends TestCase
         Functions\when('number_format_i18n')->alias(static fn (float $n, int $d = 0): string => number_format($n, $d, ',', '.'));
         Functions\when('absint')->alias(static fn (mixed $n): int => abs((int) $n));
         Functions\when('wp_unslash')->returnArg();
+        Functions\when('sanitize_text_field')->returnArg();
         Functions\when('wp_kses_post')->returnArg();
         Functions\when('wc_price')->alias(static fn (float $v, array $a): string => "<bdi>{$a['currency']} " . number_format($v, 0, ',', '.') . '</bdi>');
         Functions\when('admin_url')->alias(static fn (string $path = ''): string => 'https://t.test/wp-admin/' . $path);
@@ -189,7 +190,7 @@ final class PanelTest extends TestCase
             $sql = array_values(array_filter($this->queries, static fn (string $q): bool => str_contains($q, $query)));
             $this->assertStringContainsString($cut, $sql[0] ?? '', $query);
         }
-        $this->assertStringContainsString("created_at > '2027-01-14 08:00:00' THEN 1 ELSE 0 END AS recent", $this->queries[0]);
+        $this->assertStringContainsString("created_at > '2027-01-14 08:00:00' THEN 1 ELSE 0 END AS recent", implode("\n", $this->queries));
     }
 
     public function testBlocksFollowTheReadingOrder(): void
@@ -312,6 +313,48 @@ final class PanelTest extends TestCase
         $this->assertStringContainsString("Solo cubre a quien aceptó las cookies: 12 de 40 (30,0\u{a0}%) de los carritos", $text);
         $this->assertStringContainsString("google / cpc Campaña 6 de 8 (75,0\u{a0}%)", $text);
         $this->assertStringContainsString("Entrada directa 1 de 4 (25,0\u{a0}%)", $text);
+    }
+
+    // ── Tiendas por host ──────────────────────────────────────────────────
+
+    public function testWithASingleStoreThereIsNoSelector(): void
+    {
+        $this->summary();
+        $this->answers['DISTINCT scope'] = [['scope' => '']];
+        $html = $this->page();
+        $this->assertStringNotContainsString('aria-label="Tienda"', $html);
+        $this->assertStringNotContainsString('scope =', implode("\n", $this->queries));
+    }
+
+    #[DataProvider('stores')]
+    public function testAStoreCanBeSeenOnItsOwn(?string $asked, string $current, ?string $condition): void
+    {
+        $this->summary();
+        $this->answers['DISTINCT scope'] = [['scope' => ''], ['scope' => 'norte']];
+        $_GET['period'] = '7';
+        if (null !== $asked) {
+            $_GET['scope'] = $asked;
+        }
+        $html = $this->page();
+        $this->assertStringContainsString('aria-label="Tienda"', $html);
+        $this->assertStringContainsString('aria-current="page">' . $current . '</a>', $html);
+        $this->assertSame(2, substr_count($html, 'aria-current'));
+        $this->assertStringContainsString('period=7&scope=norte"', html_entity_decode($html), 'Cambiar de tienda conserva el periodo.');
+
+        foreach (array_filter($this->queries, static fn (string $q): bool => str_contains($q, 'created_at')) as $sql) {
+            null === $condition
+                ? $this->assertStringNotContainsString('scope =', $sql)
+                : $this->assertStringContainsString($condition, $sql);
+        }
+    }
+
+    /** @return iterable<string,array{0:?string,1:string,2:?string}> */
+    public static function stores(): iterable
+    {
+        yield 'todas' => [null, 'Todas las tiendas', null];
+        yield 'la principal' => ['', 'Tienda principal', "scope = ''"];
+        yield 'una tienda' => ['norte', 'norte', "scope = 'norte'"];
+        yield 'inventada' => ["x' OR 1=1", 'Todas las tiendas', null];
     }
 
     #[DataProvider('durations')]

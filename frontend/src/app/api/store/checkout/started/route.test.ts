@@ -4,6 +4,7 @@ import { guardMutation } from "@/lib/api/guard";
 import { getSession } from "@/lib/auth/session";
 import { getSiteConfig } from "@/lib/config";
 import { logger } from "@/lib/observability/logger";
+import { measurementAllowed } from "@/lib/hosts/measurement";
 import { readCartToken, writeCartToken } from "@/lib/woocommerce/cart-cookie";
 import { storeFetch } from "@/lib/woocommerce/store-client";
 import { POST } from "./route";
@@ -13,6 +14,7 @@ import { POST } from "./route";
 
 vi.mock("@/lib/api/guard", () => ({ guardMutation: vi.fn() }));
 vi.mock("@/lib/auth/session", () => ({ getSession: vi.fn() }));
+vi.mock("@/lib/hosts/measurement", () => ({ measurementAllowed: vi.fn(() => true) }));
 vi.mock("@/lib/config", () => ({ getSiteConfig: vi.fn() }));
 vi.mock("@/lib/woocommerce/store-client", () => ({ storeFetch: vi.fn() }));
 vi.mock("@/lib/woocommerce/cart-cookie", () => ({
@@ -81,6 +83,14 @@ describe("POST /api/store/checkout/started", () => {
       expect.objectContaining({ event: "checkout.started_signal.error" }),
       expect.any(String),
     );
+  });
+
+  it("en una tienda que no puede medir responde 204 y no toca el carrito", async () => {
+    vi.mocked(measurementAllowed).mockReturnValueOnce(false);
+
+    expect((await POST(request())).status).toBe(204);
+    expect(readCartToken).not.toHaveBeenCalled();
+    expect(storeFetch).not.toHaveBeenCalled();
   });
 
   it("con el módulo apagado, 404 sin tocar el carrito", async () => {

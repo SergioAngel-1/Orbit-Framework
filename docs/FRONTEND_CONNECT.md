@@ -298,6 +298,7 @@ el módulo apagado no sale ninguna cabecera ni petición de más.
 | `X-HWE-Cart-Device` | `mobile` \| `desktop` (del user-agent del navegador, que no se reenvía) | En toda mutación: carrito, cupones, `checkout` |
 | `X-HWE-Cart-Source` | `tipo;fuente;medio;campaña`, cada parte con `encodeURIComponent` y 100 caracteres como máximo | Igual, solo si la instancia declara `cartSource` |
 | `X-HWE-Cart-Event` | `checkout` \| `discarded` | En un `GET /cart` hecho a propósito |
+| `X-HWE-Cart-Measured` | `1` | Solo en una tienda por host que puede medir (`measurementAllowed`) |
 
 - **Un solo punto:** las pone `storeFetch` (`lib/woocommerce/cart-signals.ts`); una ruta nueva que
   mute el carrito no tiene que hacer nada.
@@ -308,6 +309,9 @@ el módulo apagado no sale ninguna cabecera ni petición de más.
   como «abrió el checkout» a quien creó el pedido.
 - **Inicio de sesión:** `syncAuthenticatedCart` marca `discarded` el carrito de invitado que
   sustituye, después de responder. En una tienda por host ese carrito se conserva y no se marca.
+- **Tiendas por host:** cada carrito queda con su tienda y el panel las separa. Una tienda sin medición
+  (`measurement: false` o clase `closed`) no se registra: el BFF no manda ninguna señal y WordPress,
+  sin `X-HWE-Cart-Measured`, no anota nada de una tienda.
 - **Origen (opcional):** el núcleo no tiene atribución propia. Si tu instancia la guarda, declara
   `instanceServerRegistry.cartSource` en `src/instance/registry.server.ts`: recibe las cabeceras de la
   petición y devuelve `{ type, source, medium, campaign }` o `null`. Devuelve `null` si la persona no

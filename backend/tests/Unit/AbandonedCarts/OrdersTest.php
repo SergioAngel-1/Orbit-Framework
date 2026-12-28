@@ -240,6 +240,35 @@ final class OrdersTest extends AbandonedCartsTestCase
         $this->assertNull($this->db->carts[1]['excluded']);
     }
 
+    /** Dos tiendas son dos compras distintas, aunque el correo sea el mismo. */
+    public function testBuyingInAnotherStoreIsNotADuplicate(): void
+    {
+        $this->scope = 'norte';
+        $this->attemptOnAnotherDevice('ana@example.com', self::START, 60);
+        $this->scope = '';
+        $this->attemptOnAnotherDevice('ana@example.com', self::START, 61);
+        $this->buy();
+
+        $this->assertSame('norte', $this->db->carts[1]['scope']);
+        $this->assertNull($this->db->carts[1]['excluded']);
+        $this->assertSame('duplicate', $this->db->carts[2]['excluded']);
+    }
+
+    /** El webhook de pago llega sin tienda: manda la del pedido. */
+    public function testThePaymentWebhookUsesTheStoreOfTheOrder(): void
+    {
+        $this->scope = 'norte';
+        $this->attemptOnAnotherDevice('ana@example.com', self::START, 60);
+        $this->add(5);
+        $order = $this->order(70);
+        $order->update_meta_data('_hwe_scope', 'norte');
+        $this->checkout($order);
+        $this->scope = '';
+        $this->moveTo($order, 'processing');
+
+        $this->assertSame('duplicate', $this->db->carts[1]['excluded']);
+    }
+
     public function testAnExcludedAttemptThatIsPaidIsAPurchase(): void
     {
         $this->add(5);

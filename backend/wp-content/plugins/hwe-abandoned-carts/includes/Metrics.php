@@ -11,6 +11,8 @@
  * umbral (`cutoff()`). Una compra se conoce al momento y un abandono tarda ese umbral: sin el corte,
  * los últimos días contarían compras sin sus abandonos y la tasa saldría baja.
  *
+ * Con tiendas por host se puede mirar una sola (`$scope`); `null` las suma todas.
+ *
  * Un «recuento» (`tally`) es `array{abandoned:int,total:int,rate:?float}`: `total` son solo los
  * carritos que entran en la tasa y `rate` es `null` sin ninguno.
  */
@@ -33,6 +35,8 @@ final class HWE_Abandoned_Carts_Metrics {
 	private string $outcome;
 	private string $carts;
 	private string $items;
+	/** Condición de tienda, ya preparada; vacía si se miran todas. */
+	private string $only = '';
 
 	/** @param int $weekStart Día en que empieza la semana (0 = domingo), como `start_of_week`. */
 	public function __construct(
@@ -41,15 +45,20 @@ final class HWE_Abandoned_Carts_Metrics {
 		private int $threshold,
 		private \DateTimeZone $zone,
 		private int $weekStart = 1,
-		private ?int $dataSince = null
+		private ?int $dataSince = null,
+		private ?string $scope = null
 	) {
+		global $wpdb;
+		if ( null !== $scope ) {
+			$this->only = (string) $wpdb->prepare( ' AND scope = %s', array( $scope ) );
+		}
 		$this->outcome = HWE_Abandoned_Carts_Outcome::sql( $now, $threshold );
 		$this->carts   = HWE_Abandoned_Carts_Schema::cartsTable();
 		$this->items   = HWE_Abandoned_Carts_Schema::itemsTable();
 	}
 
 	/** Con los ajustes y la zona horaria del sitio. */
-	public static function forSite( int $days ): self {
+	public static function forSite( int $days, ?string $scope = null ): self {
 		$now    = time();
 		$since  = HWE_Abandoned_Carts_Schema::recordingSince();
 		$months = HWE_Abandoned_Carts_Settings::retentionMonths();
@@ -63,8 +72,24 @@ final class HWE_Abandoned_Carts_Metrics {
 			HWE_Abandoned_Carts_Settings::thresholdSeconds(),
 			wp_timezone(),
 			(int) get_option( 'start_of_week', 1 ),
-			$since
+			$since,
+			$scope
 		);
+	}
+
+	/**
+	 * Tiendas con carritos registrados ('' = la principal). Una sola: no hay nada que separar.
+	 *
+	 * @return list<string>
+	 */
+	public static function scopes(): array {
+		$table = HWE_Abandoned_Carts_Schema::cartsTable();
+		return array_map( 'strval', array_column( self::read( "SELECT DISTINCT scope FROM {$table} ORDER BY scope" ), 'scope' ) );
+	}
+
+	/** Tienda que se mira; `null` = todas. */
+	public function scope(): ?string {
+		return $this->scope;
 	}
 
 	public function days(): int {
@@ -112,7 +137,7 @@ final class HWE_Abandoned_Carts_Metrics {
 				SUM(CASE WHEN order_at IS NULL AND checkout_at IS NULL THEN 1 ELSE 0 END) AS no_checkout,
 				SUM(CASE WHEN order_at IS NULL AND checkout_at IS NOT NULL THEN 1 ELSE 0 END) AS no_order,
 				SUM(CASE WHEN order_at IS NOT NULL THEN 1 ELSE 0 END) AS with_order
-			FROM {$this->carts} WHERE created_at >= %s
+			FROM {$this->carts} WHERE created_at >= %s{$this->only}
 			GROUP BY in_period, recent, outcome, excluded, currency",
 			self::utc( $from ),
 			self::utc( $this->cutoff() ),
@@ -191,7 +216,7 @@ final class HWE_Abandoned_Carts_Metrics {
 		$args[] = self::utc( $this->cutoff() );
 		$rows   = $this->rows(
 			"SELECT CASE{$cases} ELSE " . ( self::WEEKS - 1 ) . " END AS week_index, {$this->outcome} AS outcome, COUNT(*) AS carts
-			FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s GROUP BY week_index, outcome",
+			FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s{$this->only} GROUP BY week_index, outcome",
 			...$args
 		);
 
@@ -228,7 +253,7 @@ final class HWE_Abandoned_Carts_Metrics {
 	public function products(): array {
 		global $wpdb;
 		$source = "FROM {$this->items} i INNER JOIN {$this->carts} c ON c.id = i.cart_id
-			WHERE c.created_at >= %s AND {$this->outcome} = 'abandoned'";
+			WHERE c.created_at >= %s AND {$this->outcome} = 'abandoned'{$this->only}";
 		$from   = self::utc( $this->from() );
 
 		$products = array();
@@ -282,7 +307,7 @@ final class HWE_Abandoned_Carts_Metrics {
 		foreach (
 			$this->rows(
 				"SELECT device, is_customer, has_coupon, {$this->outcome} AS outcome, COUNT(*) AS carts
-				FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s GROUP BY device, is_customer, has_coupon, outcome",
+				FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s{$this->only} GROUP BY device, is_customer, has_coupon, outcome",
 				self::utc( $this->from() ),
 				self::utc( $this->cutoff() )
 			) as $row
@@ -309,7 +334,7 @@ final class HWE_Abandoned_Carts_Metrics {
 	 */
 	public function sources(): array {
 		$known = "FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s AND (source_type IS NOT NULL OR source IS NOT NULL)
-			AND {$this->outcome} IN ('" . implode( "','", HWE_Abandoned_Carts_Outcome::RATED ) . "')";
+			AND {$this->outcome} IN ('" . implode( "','", HWE_Abandoned_Carts_Outcome::RATED ) . "'){$this->only}";
 		$range = array( self::utc( $this->from() ), self::utc( $this->cutoff() ) );
 		return array(
 			'covered' => (int) $this->rows( "SELECT COUNT(*) AS carts {$known}", ...$range )[0]['carts'],
@@ -337,7 +362,7 @@ final class HWE_Abandoned_Carts_Metrics {
 	 */
 	public function orderTimes(): array {
 		$elapsed = 'TIMESTAMPDIFF(SECOND, created_at, order_at)';
-		$bought  = "FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s AND order_at IS NOT NULL AND {$this->outcome} IN ('purchased','recovered')";
+		$bought  = "FROM {$this->carts} WHERE created_at >= %s AND created_at <= %s AND order_at IS NOT NULL AND {$this->outcome} IN ('purchased','recovered'){$this->only}";
 		$range   = array( self::utc( $this->from() ), self::utc( $this->cutoff() ) );
 		$row     = $this->rows(
 			"SELECT COUNT(*) AS total,
@@ -404,14 +429,20 @@ final class HWE_Abandoned_Carts_Metrics {
 	}
 
 	/**
-	 * La expresión del resultado ya va preparada dentro del SQL: volver a pasarla por `prepare()`
-	 * es inocuo porque no contiene ningún `%`.
+	 * El resultado y la tienda ya van preparados dentro del SQL: volver a pasarlos por `prepare()`
+	 * es inocuo porque no contienen ningún `%`.
 	 *
 	 * @return list<array<string,mixed>>
 	 */
 	private function rows( string $sql, mixed ...$args ): array {
 		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $args ), 'ARRAY_A' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return self::read( (string) $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	}
+
+	/** @return list<array<string,mixed>> */
+	private static function read( string $sql ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $sql, 'ARRAY_A' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		// Una lectura fallida devuelve vacío: sin esto, el panel diría «0 carritos» con la base caída.
 		if ( '' !== (string) $wpdb->last_error ) {
 			throw new \RuntimeException( 'fallo de base de datos: ' . $wpdb->last_error );

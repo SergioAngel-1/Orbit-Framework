@@ -5,6 +5,8 @@
  *  · `X-HWE-Cart-Device`: `mobile` | `desktop`.
  *  · `X-HWE-Cart-Source`: `tipo;fuente;medio;campaña`, cada parte con `encodeURIComponent`.
  *  · `X-HWE-Cart-Event`: `checkout` | `discarded`, en un `GET /cart` propio.
+ *  · `X-HWE-Cart-Measured`: `1` en una tienda por host que puede medir (WordPress no conoce el
+ *    mapa de hosts). Sin ella, esa tienda no se registra: medir de más no tiene arreglo.
  *
  * Lo inválido se ignora: nunca se recorta ni se corrige.
  */
@@ -29,6 +31,11 @@ final class HWE_Abandoned_Carts_Signals {
 
 	public static function event( \WP_REST_Request $request ): ?string {
 		return self::oneOf( $request->get_header( 'x_hwe_cart_event' ), self::EVENTS );
+	}
+
+	/** ¿Se puede registrar esta petición? La tienda principal, siempre. */
+	public static function measured( \WP_REST_Request $request, string $scope ): bool {
+		return '' === $scope || '1' === $request->get_header( 'x_hwe_cart_measured' );
 	}
 
 	/**

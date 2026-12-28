@@ -7,6 +7,9 @@
  *    filas abiertas del mismo carrito con peticiones simultáneas. Fechas en UTC.
  *  · `hwe_cart_items`: la última instantánea con productos, una fila por producto y variación.
  *
+ * `scope` es la tienda del carrito (tiendas por host, `hwe_request_scope()`); '' es la principal. Se
+ * fija al abrir la fila: no se podría deducir después.
+ *
  * InnoDB explícito: la escritura usa transacciones y bloqueo de fila.
  *
  * La opción `hwe_abandoned_carts_since` guarda cuándo empezó el registro: el panel la necesita
@@ -20,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class HWE_Abandoned_Carts_Schema {
 
 	/** Subirla vuelve a ejecutar `dbDelta` en la siguiente petición. */
-	public const DB_VERSION        = '1';
+	public const DB_VERSION        = '2';
 	public const DB_VERSION_OPTION = 'hwe_abandoned_carts_db_version';
 	public const SINCE_OPTION      = 'hwe_abandoned_carts_since';
 
@@ -105,6 +108,7 @@ final class HWE_Abandoned_Carts_Schema {
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   cart_key char(64) NOT NULL,
   open_key char(64) DEFAULT NULL,
+  scope varchar(40) NOT NULL DEFAULT '',
   created_at datetime NOT NULL,
   last_activity_at datetime NOT NULL,
   max_gap int(10) unsigned NOT NULL DEFAULT 0,
@@ -129,6 +133,7 @@ final class HWE_Abandoned_Carts_Schema {
   UNIQUE KEY open_key (open_key),
   KEY cart_key (cart_key),
   KEY created_at (created_at),
+  KEY scope_created_at (scope,created_at),
   KEY last_activity_at (last_activity_at),
   KEY order_id (order_id)
 ) ENGINE=InnoDB {$charset};

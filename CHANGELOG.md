@@ -23,6 +23,9 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 - **Origen del carrito, a cargo de la instancia (contrato 2.11.0).** `InstanceServerRegistry.cartSource`
   devuelve `{ type, source, medium, campaign }` a partir de las cabeceras de la petición; el núcleo lo
   envía en `X-HWE-Cart-Source`. `HWE_CORE_CONTRACT_VERSION` pasa a **2.11.0**. UPGRADE §3.28.
+- **Carritos por tienda (tiendas por host).** Cada carrito guarda su ámbito y el panel permite ver una
+  tienda o todas. Una tienda sin medición (`measurement: false` o `closed`) no se registra, y comprar en
+  una tienda no excluye como duplicado un pedido sin pagar de otra.
 
 ## [2.20.3] — 2026-12-27
 

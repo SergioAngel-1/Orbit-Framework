@@ -63,6 +63,8 @@ responde 404 a todo (falla cerrado).
   cuenta, por tienda (`hwe-scope-data.php`).
 - **Medición:** `measurementAllowed(ámbito)`. Sin medición, ni CAPI, ni contexto de seguimiento
   en el pedido, ni aviso externo, ni Sentry; el host cerrado lleva una CSP sin analítica.
+- **Carritos (`abandoned-carts`):** cada carrito guarda su tienda y el panel las separa; una tienda sin
+  medición no se registra. Comprar en una tienda no marca como duplicado un pedido sin pagar de otra.
 - **Correos:** el de un pedido de una tienda usa los filtros `hwe_email_*` de la instancia.
 - **Programas:** ranuras «solo quitan» (`hwe_memberships_discount_applies`,
   `hwe_memberships_free_delivery_allowed`, `hwe_loyalty_event_earns`,

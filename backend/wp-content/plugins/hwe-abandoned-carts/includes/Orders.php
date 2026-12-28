@@ -70,7 +70,9 @@ final class HWE_Abandoned_Carts_Orders {
 			in_array( $status, wc_get_is_paid_statuses(), true )
 			&& HWE_Abandoned_Carts_Store::markPurchased( $cartId, time() )
 		) {
-			HWE_Abandoned_Carts_Store::excludeDuplicates( $cartId, self::recentOrdersOfSameBuyer( $order ) );
+			// La tienda es la del pedido: el webhook de pago no trae ninguna.
+			$scope = function_exists( 'hwe_scope_of_order' ) ? hwe_scope_of_order( $order ) : '';
+			HWE_Abandoned_Carts_Store::excludeDuplicates( $cartId, $scope, self::recentOrdersOfSameBuyer( $order ) );
 		}
 	}
 

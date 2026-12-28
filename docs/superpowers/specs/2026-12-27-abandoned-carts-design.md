@@ -10,7 +10,7 @@ consentimiento y del navegador, y pierden compras que se confirman por webhook.
 pagado; productos, valor, evolución, dispositivo, invitado/cuenta, cupón, origen y tiempo hasta comprar.
 
 **Fuera de alcance:** contactar al cliente, recuperar el carrito por enlace, listar personas, exportar,
-reconstruir carritos anteriores a la activación, separar tiendas por host.
+reconstruir carritos anteriores a la activación.
 
 **Sería un fracaso:** que un fallo del módulo rompa o frene el carrito o el pago; que guarde correo,
 nombre, IP o user-agent; que la tasa cuente como abandono algo que se compró.
@@ -32,13 +32,14 @@ Las lecturas del carrito no escriben nada. El BFF aporta solo lo que WordPress n
 | `X-HWE-Cart-Device` | `mobile` \| `desktop` | mutaciones del carrito y checkout |
 | `X-HWE-Cart-Source` | `tipo;fuente;medio;campaña`, cada parte con `encodeURIComponent` | igual, solo si la instancia tiene una atribución consentida |
 | `X-HWE-Cart-Event` | `checkout` \| `discarded` | en un `GET /cart` propio |
+| `X-HWE-Cart-Measured` | `1` | en una tienda por host con medición; sin ella, esa tienda no se registra |
 
 Las cabeceras se validan contra lista o longitud (100 por parte); lo inválido se ignora.
 
 ## Modelo
 
 `{prefix}hwe_carts`, una fila por **intento de compra**:
-`id`, `cart_key` (HMAC-SHA256 con `wp_salt` del id de la sesión de WooCommerce), `open_key` (igual a
+`id`, `scope` (tienda por host; '' = la principal), `cart_key` (HMAC-SHA256 con `wp_salt` del id de la sesión de WooCommerce), `open_key` (igual a
 `cart_key` mientras está abierta, NULL al cerrarse; índice ÚNICO), `created_at`, `last_activity_at`,
 `max_gap` (segundos), `checkout_at`, `order_at`, `order_id`, `order_status`, `purchased_at`,
 `emptied_at`, `excluded` (NULL | `login` | `duplicate`), `is_customer`, `device`, `source_type`,
@@ -68,7 +69,7 @@ Las cabeceras se validan contra lista o longitud (100 por parte); lo inválido s
   (`wc_get_is_paid_statuses()`) se fija `purchased_at` y se cierra. Es idempotente. Una cancelación o
   devolución posterior no la deshace.
 - **Otro dispositivo:** al comprar, otra fila sin compra cuyo último pedido tenga el mismo correo de
-  facturación y sea de los 7 días anteriores queda `excluded = duplicate`. El correo se consulta en los
+  facturación, sea de la misma tienda y de los 7 días anteriores queda `excluded = duplicate`. El correo se consulta en los
   pedidos; no se copia.
 - **Inicio de sesión:** el carrito de invitado con productos que el BFF descarta queda `excluded = login` (solo para
   sesiones de invitado; en otra, el evento se ignora).

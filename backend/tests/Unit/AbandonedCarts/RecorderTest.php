@@ -214,6 +214,27 @@ final class RecorderTest extends AbandonedCartsTestCase
         $this->assertSame('', $order->get_meta('_hwe_cart_id'));
     }
 
+    /** Tiendas por host: el BFF confirma que esa tienda puede medir. Sin su señal, no se registra. */
+    public function testAStoreIsOnlyRecordedWhenTheFrontendSaysItMayBeMeasured(): void
+    {
+        $this->scope = 'norte';
+        $this->measured = false;
+        $this->add(5);
+        $this->event('checkout');
+        $this->request('POST', 'checkout', fn () => \HWE_Abandoned_Carts_Orders::onOrderPlaced($this->order(70)));
+        $this->assertSame([], $this->db->writes);
+
+        $this->measured = true;
+        $this->add(5);
+        $this->assertSame('norte', $this->row()['scope']);
+    }
+
+    public function testTheMainStoreNeedsNoSignal(): void
+    {
+        $this->add(5);
+        $this->assertSame('', $this->row()['scope']);
+    }
+
     public function testACustomerSessionIsMarkedAndStaysMarked(): void
     {
         $this->loggedIn = true;

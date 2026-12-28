@@ -77,7 +77,7 @@ final class FakeCartsWpdb
             'order_id' => null, 'order_status' => null, 'purchased_at' => null, 'emptied_at' => null,
             'excluded' => null, 'is_customer' => 0, 'device' => null, 'source_type' => null, 'source' => null,
             'medium' => null, 'campaign' => null, 'has_coupon' => 0, 'items_count' => 0, 'value' => '0.0000',
-            'currency' => '',
+            'currency' => '', 'scope' => '',
         ], $row);
         return $id;
     }
@@ -112,7 +112,7 @@ final class FakeCartsWpdb
         }
 
         $this->writes[] = $sql;
-        if (preg_match("/^INSERT INTO wp_hwe_carts .*VALUES \('(.+?)', '(.+?)', '(.+?)', '(.+?)'\) ON DUPLICATE KEY/", $sql, $m)) {
+        if (preg_match("/^INSERT INTO wp_hwe_carts .*VALUES \('(.+?)', '(.+?)', '(.*?)', '(.+?)', '(.+?)'\) ON DUPLICATE KEY/", $sql, $m)) {
             if (null !== $this->beforeInsert) {
                 $other = $this->beforeInsert;
                 $this->beforeInsert = null;
@@ -121,7 +121,7 @@ final class FakeCartsWpdb
             if (in_array($m[2], array_column($this->carts, 'open_key'), true)) {
                 return 0;
             }
-            $this->seed(['cart_key' => $m[1], 'open_key' => $m[2], 'created_at' => $m[3], 'last_activity_at' => $m[4]]);
+            $this->seed(['cart_key' => $m[1], 'open_key' => $m[2], 'scope' => $m[3], 'created_at' => $m[4], 'last_activity_at' => $m[5]]);
             return 1;
         }
         if (preg_match('/^INSERT INTO wp_hwe_cart_items .*? VALUES (.+)$/', $sql, $m)) {
@@ -155,10 +155,10 @@ final class FakeCartsWpdb
                 ['purchased_at' => $m[1], 'open_key' => null, 'excluded' => null]
             );
         }
-        if (preg_match("/^UPDATE wp_hwe_carts SET excluded = '(\w+)', open_key = NULL WHERE id <> (\d+) AND purchased_at IS NULL AND excluded IS NULL AND order_id IN \((.+)\)$/", $sql, $m)) {
-            $orders = array_map('intval', explode(',', $m[3]));
+        if (preg_match("/^UPDATE wp_hwe_carts SET excluded = '(\w+)', open_key = NULL WHERE id <> (\d+) AND purchased_at IS NULL AND excluded IS NULL AND scope = '(.*?)' AND order_id IN \((.+)\)$/", $sql, $m)) {
+            $orders = array_map('intval', explode(',', $m[4]));
             return $this->change(
-                static fn (array $r): bool => $r['id'] !== (int) $m[2] && null === $r['purchased_at']
+                static fn (array $r): bool => $r['id'] !== (int) $m[2] && $r['scope'] === $m[3] && null === $r['purchased_at']
                     && null === $r['excluded'] && in_array((int) $r['order_id'], $orders, true),
                 ['excluded' => $m[1], 'open_key' => null]
             );

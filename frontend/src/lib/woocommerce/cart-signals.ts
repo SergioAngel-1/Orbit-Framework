@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { instanceServerRegistry } from "@/instance/registry.server";
 import { getSiteConfig } from "@/lib/config";
 import { isModuleEnabled } from "@/lib/config/modules";
+import { measurementAllowed } from "@/lib/hosts/measurement";
+import { currentScope } from "@/lib/hosts/scope-context";
 import type { CartSource } from "@/lib/instance/types";
 import { logger } from "@/lib/observability/logger";
 
@@ -17,6 +19,9 @@ import { logger } from "@/lib/observability/logger";
 //     atribución propia: la da la instancia (`instanceServerRegistry.cartSource`).
 //   · `X-HWE-Cart-Event`: `checkout` | `discarded`, en una lectura del carrito
 //     hecha a propósito (`storeFetch("/cart", { cartEvent })`).
+//   · `X-HWE-Cart-Measured`: `1` en una tienda por host que puede medir
+//     (`measurementAllowed`). WordPress no conoce el mapa de hosts: sin ella no
+//     registra los carritos de esa tienda. El sitio principal no la necesita.
 //
 //  `storeFetch` es quien las añade, en toda mutación: ninguna ruta las calcula.
 //  Con el módulo apagado no sale ninguna, y un fallo al calcularlas nunca llega
@@ -27,6 +32,7 @@ import { logger } from "@/lib/observability/logger";
 export const CART_DEVICE_HEADER = "X-HWE-Cart-Device";
 export const CART_SOURCE_HEADER = "X-HWE-Cart-Source";
 export const CART_EVENT_HEADER = "X-HWE-Cart-Event";
+export const CART_MEASURED_HEADER = "X-HWE-Cart-Measured";
 
 /** `checkout`: se abrió el checkout. `discarded`: carrito de invitado sustituido al iniciar sesión. */
 export type CartEvent = "checkout" | "discarded";
@@ -34,8 +40,9 @@ export type CartEvent = "checkout" | "discarded";
 /** El módulo ignora una parte más larga; no enviarla evita además una cabecera enorme. */
 const SOURCE_PART_MAX = 100;
 
-/** ¿Está encendido el registro de carritos? */
+/** ¿Se registran los carritos? Módulo encendido y, en una tienda por host, con medición. */
 export async function cartSignalsEnabled(): Promise<boolean> {
+  if (!measurementAllowed(currentScope())) return false;
   return isModuleEnabled(await getSiteConfig(), "abandoned-carts");
 }
 
@@ -65,6 +72,7 @@ export async function cartSignalHeaders(): Promise<Record<string, string>> {
   }
 
   const signals: Record<string, string> = {};
+  if (currentScope() !== null) signals[CART_MEASURED_HEADER] = "1";
   const device = cartDevice(request.get("user-agent"));
   if (device) signals[CART_DEVICE_HEADER] = device;
 

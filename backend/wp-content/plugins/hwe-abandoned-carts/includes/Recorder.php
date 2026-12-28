@@ -36,6 +36,8 @@ final class HWE_Abandoned_Carts_Recorder {
 	/** @var array<string,?string>|null */
 	private static ?array $source   = null;
 	private static bool $scheduled = false;
+	/** `false` en una tienda por host sin permiso de medición. */
+	private static bool $measured  = true;
 
 	public static function register(): void {
 		add_filter( 'rest_request_before_callbacks', array( self::class, 'onRequestStart' ), 10, 3 );
@@ -139,7 +141,7 @@ final class HWE_Abandoned_Carts_Recorder {
 		self::$changed   = false;
 
 		$session = self::sessionId();
-		if ( '' === $session || self::isStaff() ) {
+		if ( '' === $session || ! self::isTracked() ) {
 			return null;
 		}
 		$activity              = HWE_Abandoned_Carts_Activity::fromCart( $session, self::$device, self::$source );
@@ -177,7 +179,7 @@ final class HWE_Abandoned_Carts_Recorder {
 					}
 					return;
 				}
-				if ( self::isStaff() ) {
+				if ( ! self::isTracked() ) {
 					return;
 				}
 				$activity           = HWE_Abandoned_Carts_Activity::fromCart( $session, self::$device, self::$source );
@@ -199,8 +201,9 @@ final class HWE_Abandoned_Carts_Recorder {
 	}
 
 	private static function readSignals( \WP_REST_Request $request ): void {
-		self::$device = HWE_Abandoned_Carts_Signals::device( $request );
-		self::$source = HWE_Abandoned_Carts_Signals::source( $request );
+		self::$measured = HWE_Abandoned_Carts_Signals::measured( $request, HWE_Abandoned_Carts_Activity::currentScope() );
+		self::$device   = HWE_Abandoned_Carts_Signals::device( $request );
+		self::$source   = HWE_Abandoned_Carts_Signals::source( $request );
 	}
 
 	private static function sessionId(): string {
@@ -208,8 +211,12 @@ final class HWE_Abandoned_Carts_Recorder {
 		return is_object( $session ) && is_object( WC()->cart ?? null ) ? (string) $session->get_customer_id() : '';
 	}
 
-	/** Las pruebas de quien administra la tienda no son carritos de clientes. */
-	private static function isStaff(): bool {
-		return current_user_can( 'manage_woocommerce' );
+	/**
+	 * ¿Se registra el carrito de esta petición? Las pruebas de quien administra la tienda no son
+	 * carritos de clientes.
+	 */
+	private static function isTracked(): bool {
+		return self::$measured
+			&& ! current_user_can( 'manage_woocommerce' );
 	}
 }

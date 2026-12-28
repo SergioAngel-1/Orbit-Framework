@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { headers } from "next/headers";
 import { getSiteConfig } from "@/lib/config";
 import { logger } from "@/lib/observability/logger";
+import { runWithScope } from "@/lib/hosts/scope-context";
 import type { InstanceServerRegistry } from "@/lib/instance/types";
 import { cartDevice, cartSignalHeaders } from "./cart-signals";
 
@@ -86,6 +87,49 @@ describe("cartSignalHeaders", () => {
     vi.mocked(getSiteConfig).mockRejectedValue(new Error("caída"));
 
     expect(await cartSignalHeaders()).toEqual({});
+  });
+});
+
+describe("tiendas por host", () => {
+  beforeEach(() => {
+    vi.stubEnv(
+      "HWE_HOSTS",
+      JSON.stringify({
+        main: ["tienda.example"],
+        scopes: {
+          norte: { hosts: ["norte.tienda.example"], class: "store" },
+          muda: {
+            hosts: ["muda.tienda.example"],
+            class: "store",
+            measurement: false,
+          },
+          sur: { hosts: ["sur.tienda.example"], class: "closed" },
+        },
+      }),
+    );
+    return () => vi.unstubAllEnvs();
+  });
+
+  it("una tienda que puede medir lo confirma a WordPress", async () => {
+    expect(await runWithScope("norte", () => cartSignalHeaders())).toEqual({
+      "X-HWE-Cart-Measured": "1",
+      "X-HWE-Cart-Device": "mobile",
+    });
+  });
+
+  it.each(["muda", "sur", "desconocida"])(
+    "«%s» no puede medir: ni señales ni consulta del origen",
+    async (scope) => {
+      const cartSource = vi.fn(() => ({ type: "utm" }));
+      registry.current = { cartSource };
+
+      expect(await runWithScope(scope, () => cartSignalHeaders())).toEqual({});
+      expect(cartSource).not.toHaveBeenCalled();
+    },
+  );
+
+  it("el sitio principal no manda la confirmación", async () => {
+    expect(await cartSignalHeaders()).toEqual({ "X-HWE-Cart-Device": "mobile" });
   });
 });
 

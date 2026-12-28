@@ -19,6 +19,10 @@ abstract class AbandonedCartsTestCase extends TestCase
 
     protected int $now = self::START;
     protected string $session = 't_invitado';
+    /** Tienda de la petición (`X-HWE-Scope`); '' = la principal. */
+    protected string $scope = '';
+    /** ¿Confirma el BFF que esa tienda puede medir? */
+    protected bool $measured = true;
     protected bool $staff = false;
     protected bool $loggedIn = false;
     /** @var array<string,array<string,mixed>> */
@@ -56,6 +60,9 @@ abstract class AbandonedCartsTestCase extends TestCase
             $this->options[$name] = $value;
             return true;
         });
+        Functions\when('hwe_request_scope')->alias(fn (): string => $this->scope);
+        Functions\when('hwe_scope_of_order')->alias(static fn (\WC_Order $order): string => (string) $order->get_meta('_hwe_scope'));
+        Functions\when('get_current_user_id')->alias(fn (): int => $this->loggedIn ? 7 : 0);
         Functions\when('wp_salt')->justReturn('sal-de-prueba');
         Functions\when('is_wp_error')->alias(static fn (mixed $value): bool => $value instanceof \WP_Error);
         Functions\when('is_user_logged_in')->alias(fn (): bool => $this->loggedIn);
@@ -119,6 +126,9 @@ abstract class AbandonedCartsTestCase extends TestCase
     /** Una petición a la Store API: arranque, trabajo, respuesta y `shutdown`. */
     protected function request(string $method, string $path, ?callable $work = null, array $headers = [], mixed $response = null): void
     {
+        if ('' !== $this->scope && $this->measured) {
+            $headers['X-HWE-Cart-Measured'] = '1';
+        }
         $request = new \WP_REST_Request([], $headers, '/wc/store/v1/' . $path);
         $request->set_method($method);
         \HWE_Abandoned_Carts_Recorder::onRequestStart(null, null, $request);

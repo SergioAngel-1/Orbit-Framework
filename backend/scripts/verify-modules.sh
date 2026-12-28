@@ -17,6 +17,7 @@
 #                 rutas internas con y sin el secreto, la extensión `hwe-memberships` de la
 #                 Store API y un producto de prueba bloqueado por nivel que se recorta en
 #                 GraphQL y en la Store API y se borra al salir (también su nivel).
+#                 `abandoned-carts` añade: sus dos tablas, con la columna de tienda.
 #    i18n         con la pila: una traducción a un segundo idioma guardada en la meta de un
 #                 producto llega por `Product.translation(locale)`, y un idioma no declarado no.
 #    country      con la pila: el paquete del país de la tienda está en `/hwe/v1/geo`.
@@ -366,6 +367,13 @@ loyalty_checks() {
   check "loyalty activo: la Store API publica extensions.hwe-loyalty" "$cart" '"hwe-loyalty"'
 }
 
+# ── abandoned-carts: comprobaciones propias ─────────────────────────────────
+# Las tablas se crean en el primer `init` con el módulo activo: la propia llamada de WP-CLI.
+abandoned_carts_tables_check() {
+  tables="$(cli eval 'global $wpdb; $carts = $wpdb->prefix . "hwe_carts"; $items = $wpdb->prefix . "hwe_cart_items"; $missing = array(); foreach (array($carts, $items) as $table) { if ($wpdb->get_var($wpdb->prepare("SHOW TABLES LIKE %s", $table)) !== $table) { $missing[] = $table; } } if (!$missing && !$wpdb->get_var("SHOW COLUMNS FROM $carts LIKE \"scope\"")) { $missing[] = "scope"; } echo $missing ? "faltan:" . implode(",", $missing) : "todas";' 2>/dev/null | grep -aE '^(todas|faltan:)' | tail -n1)"
+  check "abandoned-carts activo: sus 2 tablas existen" "$tables" '^todas$'
+}
+
 # ── memberships: comprobaciones propias ─────────────────────────────────────
 # El módulo no necesita encender ningún interruptor para publicar la extensión de la Store API
 # ni para registrar sus rutas internas. El carné (`card_enabled`) se deja como esté: sus rutas
@@ -618,6 +626,10 @@ section_toggle() {
 
     if [ "$id" = memberships ]; then
       memberships_checks
+    fi
+
+    if [ "$id" = abandoned-carts ]; then
+      abandoned_carts_tables_check
     fi
 
     # Rutas que solo existen con el módulo encendido.

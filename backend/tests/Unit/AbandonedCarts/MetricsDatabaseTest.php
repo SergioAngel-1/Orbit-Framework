@@ -83,7 +83,7 @@ final class MetricsDatabaseTest extends TestCase
                 'is_customer' => mt_rand(0, 1), 'device' => $pick([null, 'mobile', 'desktop']),
                 'source_type' => $source[0], 'source' => $source[1], 'medium' => $source[2], 'campaign' => null,
                 'has_coupon' => mt_rand(0, 1), 'items_count' => 1, 'value' => mt_rand(100, 99999) / 4,
-                'currency' => $pick(['COP', 'COP', 'USD']),
+                'currency' => $pick(['COP', 'COP', 'USD']), 'scope' => $pick(['', '', 'norte', 'sur']),
             ];
             $this->db->insert('wp_hwe_carts', $row);
             $this->rows[] = $row;
@@ -114,10 +114,42 @@ final class MetricsDatabaseTest extends TestCase
         $this->assertCount(6, $seen, 'Los datos tienen que pasar por los seis resultados.');
     }
 
+    /** Tiendas por host: cada tienda, y también la principal, solo con sus carritos. */
+    #[DataProvider('stores')]
+    public function testAStoreCountsOnlyItsCarts(string $scope): void
+    {
+        $this->assertSame(['', 'norte', 'sur'], Metrics::scopes());
+        $this->rows  = array_values(array_filter($this->rows, static fn (array $row): bool => $row['scope'] === $scope));
+        $this->assertGreaterThan(100, count($this->rows));
+        $this->assertFigures(90, $scope);
+        foreach ((new Metrics(7, self::NOW, self::DAY, new \DateTimeZone('America/Bogota'), 1, 1, $scope))->weeks() as $week) {
+            $this->assertSame($this->tally($this->settled($this->between($week['from'], $week['to']))), $week['tally']);
+        }
+    }
+
+    /** @return iterable<string,array{0:string}> */
+    public static function stores(): iterable
+    {
+        yield 'principal' => [''];
+        yield 'norte' => ['norte'];
+    }
+
+    public function testTheTablesHaveTheStoreColumnAndItsIndex(): void
+    {
+        $columns = array_column($this->db->get_results('SHOW COLUMNS FROM wp_hwe_carts', 'ARRAY_A'), 'Default', 'Field');
+        $this->assertSame('', $columns['scope']);
+        $this->assertContains('scope_created_at', array_column($this->db->get_results('SHOW INDEX FROM wp_hwe_carts', 'ARRAY_A'), 'Key_name'));
+    }
+
     #[DataProvider('periods')]
     public function testTheFiguresAreThoseOfCountingRowByRow(int $days): void
     {
-        $metrics = new Metrics($days, self::NOW, self::DAY, new \DateTimeZone('America/Bogota'), 1, 1);
+        $this->assertFigures($days, null);
+    }
+
+    private function assertFigures(int $days, ?string $scope): void
+    {
+        $metrics = new Metrics($days, self::NOW, self::DAY, new \DateTimeZone('America/Bogota'), 1, 1, $scope);
         // Medianoche de Bogotá del 15-ene-2027 = 05:00 UTC; el periodo incluye hoy.
         $from    = gmmktime(5, 0, 0, 1, 15 - ($days - 1), 2027);
         $this->assertSame($from, $metrics->from());

@@ -29,7 +29,8 @@ final class HWE_Abandoned_Carts_Activity {
 		public ?array $source = null,
 		public bool $checkout = false,
 		public ?int $orderId = null,
-		public ?string $orderStatus = null
+		public ?string $orderStatus = null,
+		public string $scope = ''
 	) {
 	}
 
@@ -44,8 +45,14 @@ final class HWE_Abandoned_Carts_Activity {
 			(string) get_woocommerce_currency(),
 			is_user_logged_in(),
 			$device,
-			$source
+			$source,
+			scope: self::currentScope()
 		);
+	}
+
+	/** Tienda de la petición (tiendas por host); '' = la principal. */
+	public static function currentScope(): string {
+		return function_exists( 'hwe_request_scope' ) ? hwe_request_scope() : '';
 	}
 
 	/** Seudónimo de la sesión: sin las sales del sitio no se puede volver a ella. */

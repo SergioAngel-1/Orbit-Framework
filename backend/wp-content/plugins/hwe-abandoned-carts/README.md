@@ -12,6 +12,7 @@ se pierden. Solo mide: no contacta con nadie.
 | Meta de pedido `_hwe_cart_id` | Une el pedido con su intento. |
 | Control Center → Carritos abandonados | Horas sin actividad para darlo por abandonado (24; 1–168) y meses que se conserva el registro (24; 0 = siempre). No públicos. |
 | WooCommerce → Carritos abandonados | El panel: tasa, embudo, semanas, productos, grupos, origen y tiempo hasta el pedido. Capacidad `manage_woocommerce`. |
+| Tiendas por host | Cada fila guarda su tienda (`scope`, `hwe_request_scope()`); con más de una, el panel tiene selector. |
 | Purga diaria (`hwe_abandoned_carts_purge`) | Borra por lotes lo que supera los meses de conservación. |
 | Privacidad de WordPress | Al borrar la cuenta o atender una supresión se corta el vínculo con la persona; los totales se conservan. |
 
@@ -29,9 +30,9 @@ se pierden. Solo mide: no contacta con nadie.
 - **La compra es un pedido en un estado pagado** (`wc_get_is_paid_statuses()`). Cancelarlo o
   devolverlo después no la deshace.
 - **Exclusiones**: `login` (el carrito de invitado que se descarta al iniciar sesión) y `duplicate`
-  (el mismo comprador, por correo de facturación, pagó en otro dispositivo en los 7 días
-  siguientes). Si una fila excluida acaba pagándose, deja de estarlo.
-- No se registran los carritos de quien puede `manage_woocommerce`.
+  (el mismo comprador, por correo de facturación, pagó en la misma tienda desde otro dispositivo en
+  los 7 días siguientes). Si una fila excluida acaba pagándose, deja de estarlo.
+- No se registran los carritos de quien puede `manage_woocommerce` ni los de una tienda por host sin medición. En una tienda, sin `X-HWE-Cart-Measured` no se anota nada.
 
 ## Resultado de un intento
 
@@ -66,6 +67,7 @@ menos el umbral.
 | `X-HWE-Cart-Device` | `mobile` \| `desktop` |
 | `X-HWE-Cart-Source` | `tipo;fuente;medio;campaña`, cada parte con `encodeURIComponent`, máximo 100 caracteres. Una parte con `@` se ignora (puede ser un correo). |
 | `X-HWE-Cart-Event` | `checkout` \| `discarded`, en un `GET /cart` propio |
+| `X-HWE-Cart-Measured` | `1`: la tienda por host de la petición puede medir. La principal no la necesita. |
 
 Las envía el BFF (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»); el origen, solo si la
 instancia declara `cartSource`. Lo inválido se ignora. Sin cabeceras el registro funciona igual, sin dispositivo ni origen.

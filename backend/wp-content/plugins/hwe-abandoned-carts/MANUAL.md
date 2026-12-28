@@ -10,6 +10,8 @@ contar **desde que se enciende**: no puede recuperar lo anterior.
 un carrito por abandonado (24 h por defecto) no entra en ninguna cifra, aunque ya haya comprado. Así
 las compras de hoy no hacen que la tasa parezca mejor de lo que es.
 
+Si tienes varias tiendas, cada una en su dirección, debajo del periodo puedes elegir una o verlas todas.
+
 | Bloque | Qué te dice |
 |---|---|
 | Tasa de abandono | De los carritos que ya terminaron, cuántos no acabaron en compra. Debajo, la diferencia en puntos con el periodo anterior. |

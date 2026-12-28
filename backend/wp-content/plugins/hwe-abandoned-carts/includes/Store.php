@@ -67,9 +67,10 @@ final class HWE_Abandoned_Carts_Store {
 			$now = gmdate( 'Y-m-d H:i:s', $activity->at );
 			self::query(
 				self::prepare(
-					"INSERT INTO {$carts} (cart_key, open_key, created_at, last_activity_at) VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE open_key = VALUES(open_key)",
+					"INSERT INTO {$carts} (cart_key, open_key, scope, created_at, last_activity_at) VALUES (%s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE open_key = VALUES(open_key)",
 					$activity->cartKey,
 					$activity->cartKey,
+					$activity->scope,
 					$now,
 					$now
 				)
@@ -156,13 +157,14 @@ final class HWE_Abandoned_Carts_Store {
 	}
 
 	/**
-	 * Excluye por duplicadas las filas sin compra cuyo último pedido sea uno de los dados.
+	 * Excluye por duplicadas las filas sin compra de la misma tienda cuyo último pedido sea uno de
+	 * los dados.
 	 *
 	 * Se cierran: si no, el siguiente carrito de ese dispositivo heredaría la exclusión.
 	 *
 	 * @param list<int> $orderIds
 	 */
-	public static function excludeDuplicates( int $purchasedCartId, array $orderIds ): void {
+	public static function excludeDuplicates( int $purchasedCartId, string $scope, array $orderIds ): void {
 		if ( array() === $orderIds ) {
 			return;
 		}
@@ -170,9 +172,10 @@ final class HWE_Abandoned_Carts_Store {
 		$marks = implode( ',', array_fill( 0, count( $orderIds ), '%d' ) );
 		self::query(
 			self::prepare(
-				"UPDATE {$carts} SET excluded = %s, open_key = NULL WHERE id <> %d AND purchased_at IS NULL AND excluded IS NULL AND order_id IN ({$marks})",
+				"UPDATE {$carts} SET excluded = %s, open_key = NULL WHERE id <> %d AND purchased_at IS NULL AND excluded IS NULL AND scope = %s AND order_id IN ({$marks})",
 				self::EXCLUDED_DUPLICATE,
 				$purchasedCartId,
+				$scope,
 				...$orderIds
 			)
 		);

@@ -16,6 +16,7 @@ final class HWE_Abandoned_Carts_Panel {
 	public const CAPABILITY = 'manage_woocommerce';
 
 	private const PERIOD_ARG = 'period';
+	private const SCOPE_ARG  = 'scope';
 
 	private const SOURCE_TYPES = array(
 		'utm'      => 'Campaña',
@@ -46,14 +47,19 @@ final class HWE_Abandoned_Carts_Panel {
 		}
 		$days = isset( $_GET[ self::PERIOD_ARG ] ) ? absint( wp_unslash( $_GET[ self::PERIOD_ARG ] ) ) : HWE_Abandoned_Carts_Metrics::DEFAULT_DAYS; // phpcs:ignore WordPress.Security.NonceVerification
 
+		// Tiendas por host. Sin el parámetro, todas; vacío, la principal.
+		$asked = isset( $_GET[ self::SCOPE_ARG ] ) ? sanitize_text_field( wp_unslash( $_GET[ self::SCOPE_ARG ] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification
+
 		// Todas las consultas antes de pintar: si una falla, no queda media pantalla.
 		$metrics = null;
 		$data    = HWE_Abandoned_Carts_Guard::run(
 			'panel',
-			static function () use ( $days, &$metrics ): array {
-				$metrics = HWE_Abandoned_Carts_Metrics::forSite( $days );
+			static function () use ( $days, $asked, &$metrics ): array {
+				$scopes  = HWE_Abandoned_Carts_Metrics::scopes();
+				$metrics = HWE_Abandoned_Carts_Metrics::forSite( $days, in_array( $asked, $scopes, true ) ? $asked : null );
 				$summary = $metrics->summary();
 				return array(
+					'scopes'   => $scopes,
 					'summary'  => $summary,
 					'weeks'    => $metrics->weeks(),
 					'products' => $metrics->products(),
@@ -72,6 +78,8 @@ final class HWE_Abandoned_Carts_Panel {
 		}
 
 		self::periods( $metrics );
+		self::scopes( $metrics, $data['scopes'] );
+		self::intro( $metrics );
 		$summary = $data['summary'];
 		if ( 0 === $summary['carts'] ) {
 			self::emptyState( $metrics );
@@ -105,12 +113,44 @@ final class HWE_Abandoned_Carts_Panel {
 		foreach ( HWE_Abandoned_Carts_Metrics::PERIODS as $days ) {
 			$links[] = sprintf(
 				'<li><a href="%s"%s>%s días</a></li>',
-				esc_url( add_query_arg( array( 'page' => self::SLUG, self::PERIOD_ARG => $days ), admin_url( 'admin.php' ) ) ),
+				esc_url( self::url( $days, $metrics->scope() ) ),
 				$days === $metrics->days() ? ' class="current" aria-current="page"' : '',
 				esc_html( number_format_i18n( $days ) )
 			);
 		}
 		echo '<nav aria-label="Periodo"><ul class="subsubsub hwe-ac-periods">' . implode( '', $links ) . '</ul></nav>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escapado arriba.
+	}
+
+	/**
+	 * Selector de tienda (tiendas por host); con una sola no se pinta.
+	 *
+	 * @param list<string> $scopes
+	 */
+	private static function scopes( HWE_Abandoned_Carts_Metrics $metrics, array $scopes ): void {
+		if ( count( $scopes ) < 2 ) {
+			return;
+		}
+		$links = array();
+		foreach ( array( null, ...$scopes ) as $scope ) {
+			$links[] = sprintf(
+				'<li><a href="%s"%s>%s</a></li>',
+				esc_url( self::url( $metrics->days(), $scope ) ),
+				$scope === $metrics->scope() ? ' class="current" aria-current="page"' : '',
+				esc_html( null === $scope ? 'Todas las tiendas' : ( '' === $scope ? 'Tienda principal' : $scope ) )
+			);
+		}
+		echo '<nav aria-label="Tienda"><ul class="subsubsub hwe-ac-periods">' . implode( '', $links ) . '</ul></nav>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escapado arriba.
+	}
+
+	private static function url( int $days, ?string $scope ): string {
+		$args = array( 'page' => self::SLUG, self::PERIOD_ARG => $days );
+		if ( null !== $scope ) {
+			$args[ self::SCOPE_ARG ] = $scope;
+		}
+		return add_query_arg( $args, admin_url( 'admin.php' ) );
+	}
+
+	private static function intro( HWE_Abandoned_Carts_Metrics $metrics ): void {
 		printf(
 			'<p class="description hwe-ac-intro">Carritos empezados del %1$s al %2$s. La tasa cuenta los que tienen al menos %3$s h, el tiempo sin actividad que hace falta para darlos por abandonados (se cambia en HWE Control Center → Carritos abandonados).</p>',
 			esc_html( self::date( $metrics->from() ) ),

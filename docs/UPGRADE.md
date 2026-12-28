@@ -1008,7 +1008,7 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
      lo impone, y `tests/unit/instance-registry-client-graph.test.ts` falla si `registry.ts`
      alcanza algún módulo `server-only`.
 
-## 3.28 v2.20.2 → siguiente (nota de actualización)
+## 3.28 v2.20.x → v2.21.0 (nota de actualización)
 
 - **Módulo nuevo `abandoned-carts` (opcional, apagado).** Sin encenderlo nada cambia. Para usarlo:
   1. Añade `abandoned-carts` a `modules` en `instance.config.json` y ejecuta `wp hwe setup`, o
@@ -1021,6 +1021,10 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
      señales del carrito (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»).
 - **Contrato 2.11.0:** `InstanceServerRegistry.cartSource` (opcional) da el origen de cada carrito.
   Declararlo solo tiene sentido si la instancia ya guarda una atribución consentida.
+- **Si tu instancia ya llevaba una copia propia de este registro** (mu-plugin con las mismas clases
+  `HWE_Abandoned_Carts*`), retírala antes de encender el módulo: las dos a la vez son un error fatal de
+  PHP. Las tablas `hwe_carts` y `hwe_cart_items` se reutilizan con su historial; el módulo les añade la
+  columna `scope` al arrancar.
 - **Vuelta atrás:** apaga el módulo. Las tablas `hwe_carts` y `hwe_cart_items` se quedan sin escribir.
 
 ## 4. Reglas para el framework (para que esto siga funcionando)
