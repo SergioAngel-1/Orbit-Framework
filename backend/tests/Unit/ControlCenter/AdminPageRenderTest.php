@@ -102,9 +102,9 @@ final class AdminPageRenderTest extends TestCase
         $this->assertSame(
             [
                 'store', 'payments', 'shipping', 'support',
-                // «Módulos»: uno por plugin instalado (los once del núcleo están en el repo), generados.
+                // «Módulos»: uno por plugin instalado (los doce del núcleo están en el repo), generados.
                 'loyalty', 'memberships', 'landings', 'banners', 'module-shipping', 'site-reviews', 'coupon-rules',
-                'product-landing', 'customer-identity', 'consent-log', 'external-integration',
+                'product-landing', 'customer-identity', 'consent-log', 'abandoned-carts', 'external-integration',
                 'brand', 'search', 'site', 'email', 'marketing', 'services', 'backups',
             ],
             $tabs[1],
@@ -152,7 +152,7 @@ final class AdminPageRenderTest extends TestCase
 
         $this->assertSame(1, preg_match_all('/aria-current="true"/', $html));
         $this->assertStringContainsString('data-hwe-tab="store" aria-current="true"', $html);
-        $this->assertSame(21, preg_match_all('/<section class="hwe-panel"[^>]* hidden>/', $html));
+        $this->assertSame(22, preg_match_all('/<section class="hwe-panel"[^>]* hidden>/', $html));
     }
 
     public function testAnActionRedirectOpensItsOwnTab(): void

@@ -73,6 +73,17 @@ test.describe("rutas del BFF de un módulo apagado", () => {
     expect(res.status()).toBe(404);
   });
 
+  test("abandoned-carts: el aviso de apertura del checkout no existe", async ({
+    request,
+    baseURL,
+  }) => {
+    const res = await request.post("/api/store/checkout/started", {
+      headers: await writeHeaders(request, baseURL!),
+    });
+
+    expect(res.status()).toBe(404);
+  });
+
   test.describe("loyalty: el monedero y los referidos no existen", () => {
     for (const path of [
       "/api/loyalty/summary",

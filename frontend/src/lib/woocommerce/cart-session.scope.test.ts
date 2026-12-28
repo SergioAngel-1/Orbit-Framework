@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFetch } from "@/lib/woocommerce/store-client";
+import { after } from "next/server";
 import { readCartToken, writeCartToken } from "@/lib/woocommerce/cart-cookie";
 import { getSession } from "@/lib/auth/session";
 import { runWithScope, scopeHeaders, scopedMetaKey } from "@/lib/hosts/scope-context";
@@ -14,6 +15,10 @@ import { getCartRequestAuth, syncAuthenticatedCart } from "./cart-session";
 //      cliente; los metas del cliente (favoritos, libreta) llevan clave por ámbito.
 // ============================================================================
 
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: vi.fn(),
+}));
 vi.mock("@/lib/auth/session", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/woocommerce/store-client", () => ({ storeFetch: vi.fn() }));
 vi.mock("@/lib/woocommerce/cart-cookie", () => ({
@@ -75,8 +80,10 @@ describe("carrito por ámbito", () => {
     expect(storeFetch).not.toHaveBeenCalled();
   });
 
-  it("tras iniciar sesión en una tienda no se adopta el carrito de la cuenta", async () => {
+  it("tras iniciar sesión en una tienda no se adopta el carrito de la cuenta ni se descarta el de invitado", async () => {
+    vi.mocked(readCartToken).mockResolvedValue("invitado-tienda" as never);
     await runWithScope("norte", () => syncAuthenticatedCart("jwt", 7));
+    expect(after).not.toHaveBeenCalled();
     expect(storeFetch).not.toHaveBeenCalled();
     expect(writeCartToken).not.toHaveBeenCalled();
   });

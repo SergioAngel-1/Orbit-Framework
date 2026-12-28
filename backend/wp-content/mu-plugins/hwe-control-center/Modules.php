@@ -39,7 +39,7 @@ final class Modules {
     /** Opción con la lista de módulos que lleva la instancia (la escribe `applySetup()`). */
     public const SELECTION_OPTION = 'hwe_modules_selected';
 
-    /** Ids del catálogo del núcleo: los once plugins `plugins/hwe-<id>/` del framework. */
+    /** Ids del catálogo del núcleo: los doce plugins `plugins/hwe-<id>/` del framework. */
     public const CORE_IDS = [
         'banners',
         'shipping',
@@ -52,6 +52,7 @@ final class Modules {
         'external-integration',
         'loyalty',
         'memberships',
+        'abandoned-carts',
     ];
 
     /**

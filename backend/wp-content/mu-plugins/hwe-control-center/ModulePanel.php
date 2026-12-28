@@ -143,6 +143,15 @@ final class ModulePanel {
                     ['label' => __('Consentimientos de cookies', 'hwe'), 'url' => 'options-general.php?page=hwe-consent-log'],
                 ],
             ],
+            'abandoned-carts' => [
+                'label'  => __('Carritos abandonados', 'hwe'),
+                'icon'   => 'dashicons-cart',
+                'intro'  => __('Cuántos carritos no acaban en compra y en qué paso se pierden.', 'hwe'),
+                'locked' => false,
+                'links'  => [
+                    ['label' => __('Ver carritos abandonados', 'hwe'), 'url' => 'admin.php?page=hwe-abandoned-carts'],
+                ],
+            ],
             'external-integration' => [
                 'label'  => __('Integración externa', 'hwe'),
                 'icon'   => 'dashicons-rest-api',

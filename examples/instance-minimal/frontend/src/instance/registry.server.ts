@@ -1,5 +1,6 @@
 import "server-only";
 import type { InstanceServerRegistry } from "@/lib/instance/types";
+import { exampleCartSource } from "./lib/cart-source";
 import { exampleSitemapEntries } from "./lib/sitemap-entries";
 
 /**
@@ -21,4 +22,6 @@ export const instanceServerRegistry: InstanceServerRegistry = {
       },
     ],
   },
+  // Módulo `abandoned-carts` (contrato 2.11): solo se llama con el módulo encendido.
+  cartSource: exampleCartSource,
 };

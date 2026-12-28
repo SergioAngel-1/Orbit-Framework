@@ -196,6 +196,7 @@ interfaz sin pintar).
 | Necesita documento de identidad o aceptación de términos | `customer-identity` | Tipos de documento y patrones del paquete de país |
 | Quiere fidelizar con puntos y referidos | `loyalty` | Control Center → Fidelización; canje en el carrito y BFF `/api/loyalty/*` (sin UI propia; ver `docs/FRONTEND_CONNECT.md`) |
 | Vende membresías con niveles, catálogo exclusivo, ventajas o carné | `memberships` | Menú «Membresías» y Control Center → Membresías; el frontend consume `/api/memberships/*`, la extensión del carrito y `hweMembership` (sin UI propia; ver `docs/FRONTEND_CONNECT.md`) |
+| Quiere saber cuántos carritos no acaban en compra y en qué paso se pierden | `abandoned-carts` | Solo mide (no escribe al cliente). Cifras en WooCommerce → Carritos abandonados; un checkout propio llama a `checkoutApi.started()` (ver `docs/FRONTEND_CONNECT.md`, «Registro de carritos») |
 | Conecta un ERP u otro sistema que lee pedidos | `external-integration` | IP exacta + contraseña de aplicación; política cerrada |
 
 Además, dos mecanismos **siempre activos** que se declaran en la instancia, sin módulo:

@@ -399,7 +399,8 @@ export type ModuleId =
   | "customer-identity"
   | "external-integration"
   | "loyalty"
-  | "memberships";
+  | "memberships"
+  | "abandoned-carts";
 
 /**
  * Ajustes propios de la instancia. Vacía en el framework: cada instancia la

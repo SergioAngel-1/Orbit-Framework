@@ -103,3 +103,14 @@ describe("checkoutApi.startPayment", () => {
     await expect(checkoutApi.startPayment(5, "u")).resolves.toEqual({ mode: "none" });
   });
 });
+
+describe("started", () => {
+  it("avisa al BFF y nunca lanza: es medición", async () => {
+    vi.mocked(csrfFetch).mockRejectedValueOnce(new TypeError("sin red"));
+
+    await expect(checkoutApi.started()).resolves.toBeUndefined();
+    expect(csrfFetch).toHaveBeenCalledWith("/api/store/checkout/started", {
+      method: "POST",
+    });
+  });
+});

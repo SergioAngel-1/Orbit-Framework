@@ -1008,6 +1008,28 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
      lo impone, y `tests/unit/instance-registry-client-graph.test.ts` falla si `registry.ts`
      alcanza algún módulo `server-only`.
 
+## 3.28 v2.20.x → v2.21.0 (nota de actualización)
+
+- **Módulo nuevo `abandoned-carts` (opcional, apagado).** Sin encenderlo nada cambia. Para usarlo:
+  1. Añade `abandoned-carts` a `modules` en `instance.config.json` y ejecuta `wp hwe setup`, o
+     actívalo en HWE Config → Módulos. Las tablas se crean solas; empieza a contar desde ese momento.
+  2. **Si tu checkout es propio**, llama a `checkoutApi.started()` una vez por visita con el módulo
+     encendido. Si usas `CheckoutForm`, pásale
+     `reportStart={isModuleEnabled(config, "abandoned-carts")}` como hace
+     `app/[locale]/checkout/page.tsx`.
+  3. **Si tu instancia modificó `store-client.ts` o `cart-session.ts`**, conserva en el merge las
+     señales del carrito (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»).
+- **Contrato 2.11.0:** `InstanceServerRegistry.cartSource` (opcional) da el origen de cada carrito.
+  Declararlo solo tiene sentido si la instancia ya guarda una atribución consentida.
+- **Filtros del módulo** (opcionales, `docs/PLUGIN_DEVELOPMENT.md`). Si tu tienda tiene **estados de
+  pedido propios** que significan «hecho, falta cobrarlo», decláralos con
+  `hwe_abandoned_carts_awaiting_statuses` o acabarán contando como abandonados.
+- **Si tu instancia ya llevaba una copia propia de este registro** (mu-plugin con las mismas clases
+  `HWE_Abandoned_Carts*`), retírala antes de encender el módulo: las dos a la vez son un error fatal de
+  PHP. Las tablas `hwe_carts` y `hwe_cart_items` se reutilizan con su historial; el módulo les añade la
+  columna `scope` al arrancar.
+- **Vuelta atrás:** apaga el módulo. Las tablas `hwe_carts` y `hwe_cart_items` se quedan sin escribir.
+
 ## 4. Reglas para el framework (para que esto siga funcionando)
 
 - Todo cambio de núcleo se publica como release taggeada + entrada de CHANGELOG.

@@ -92,6 +92,7 @@ class Schema {
     use SchemaGroups\Landings;
     use SchemaGroups\Loyalty;
     use SchemaGroups\Memberships;
+    use SchemaGroups\AbandonedCarts;
 
     /**
      * Esquema efectivo: el del núcleo más lo que aporte la instancia, ya validado.
@@ -291,6 +292,7 @@ class Schema {
             ...self::landingGroups(),
             ...self::loyaltyGroups(),
             ...self::membershipsGroups(),
+            ...self::abandonedCartsGroups(),
 
             /* ------------------------------------------------------------------ */
             /* INSTANCIA                                                           */

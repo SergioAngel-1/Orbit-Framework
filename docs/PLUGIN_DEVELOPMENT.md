@@ -12,7 +12,7 @@
 El framework es **backend + arquitectura**; la UI y el dominio de cada tienda son de la
 instancia (`AGENTS.md §1.1`). El código de una instancia vive en rutas RESERVADAS que el
 framework nunca toca, y se engancha al núcleo por hooks estables, versionados por
-`HWE_CORE_CONTRACT_VERSION` (hoy `2.7.0`):
+`HWE_CORE_CONTRACT_VERSION` (hoy `2.11.0`):
 
 | Lado | Ruta de instancia | Qué va ahí |
 |---|---|---|
@@ -53,13 +53,13 @@ de terceros del volumen `wordpress_content`. En producción el compose monta
 | `hwe_featured_post_capability` | filtro | `( string $capability ): string`. Capacidad que autoriza la pantalla `Entradas → Post Destacado` y su guardado; por defecto `edit_others_posts` (Colaborador y Autor no pueden cambiar el destacado de todo el sitio). Devuelve una capacidad; un valor vacío o que no sea texto se ignora y se registra. |
 
 **Grupos reservados a un módulo:** el núcleo declara vacíos los grupos raíz `shipping`,
-`landings`, `loyalty` y `memberships`; el plugin del módulo los puebla con
+`landings`, `loyalty`, `memberships` y `abandoned_carts`; el plugin del módulo los puebla con
 `hwe_control_center_schema` (no van en `instance`: una clave raíz ajena al núcleo se descarta).
 
 **Módulos opcionales:** la instancia los elige en `instance.config.json` (`modules:
 [<id>…]`); `wp hwe setup` activa los listados y desactiva los demás del catálogo
 (`banners`, `shipping`, `product-landing`, `landings`, `consent-log`, `site-reviews`,
-`coupon-rules`, `customer-identity`, `external-integration`, `loyalty`, `memberships`). La config pública expone
+`coupon-rules`, `customer-identity`, `external-integration`, `loyalty`, `memberships`, `abandoned-carts`). La config pública expone
 `modules: { <id>: boolean }` según si cada plugin está activo: es la fuente de verdad que
 el frontend usa con `isModuleEnabled(config, id)` y `requireModule(id)` (las rutas BFF de
 un módulo apagado responden 404).
@@ -243,6 +243,20 @@ contrato:
   devuelve `false` por defecto y el módulo de fidelización solo los consume.
 - `hwe_site_review_published( int $reviewId, int $userId, int $orderId )` — lo dispara
   `hwe-site-reviews` cuando una reseña con autor pasa a publicada.
+
+### Hooks estables del módulo `abandoned-carts`
+
+Contrato 2.11.0. Con ellos una instancia lo adapta sin tocar el plugin:
+
+| Hook | Tipo | Firma / para qué |
+|---|---|---|
+| `hwe_abandoned_carts_track` | filtro | `( bool $track, int $userId, string $scope ): bool`. Deja carritos fuera del registro (cuentas de prueba, mayoristas, una tienda). `$userId` es `0` en un invitado; `$scope`, `''` en la tienda principal. **Solo puede quitar**: quien puede `manage_woocommerce` no se registra nunca. |
+| `hwe_abandoned_carts_awaiting_statuses` | filtro | `( string[] $statuses ): string[]`. Estados de pedido propios que significan «hecho, falta cobrarlo», además de `on-hold` (que no se puede quitar). Sin declararlo, un pedido en un estado propio que no sea de pago acaba contando como abandonado. Con o sin `wc-`. |
+| `hwe_abandoned_carts_source_types` | filtro | `( array<string,string> $labels ): array`. Nombre que enseña el panel para cada `type` que devuelve `cartSource` (`utm`, `organic`, `referral` y `typein` ya lo tienen). |
+
+Los estados **pagados** no son de este módulo: son los de WooCommerce
+(`woocommerce_order_is_paid_statuses`). El origen de los carritos se declara en el frontend
+(`instanceServerRegistry.cartSource`, `docs/FRONTEND_CONNECT.md`, «Registro de carritos»).
 
 ### Hooks estables del módulo `shipping`
 

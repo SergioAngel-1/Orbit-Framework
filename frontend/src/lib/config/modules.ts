@@ -15,6 +15,7 @@ export const MODULE_IDS: readonly ModuleId[] = [
   "external-integration",
   "loyalty",
   "memberships",
+  "abandoned-carts",
 ];
 
 /**

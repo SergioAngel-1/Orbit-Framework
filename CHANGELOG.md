@@ -6,6 +6,36 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.21.0] — 2026-12-28
+
+Un módulo nuevo, `abandoned-carts`, mide con datos propios cuántos carritos no acaban en compra y en
+qué paso se pierden. Apagado por defecto: sin encenderlo nada cambia. Contrato **2.11.0**. Nota de
+actualización en UPGRADE §3.28.
+
+### Añadido
+
+- **Módulo `abandoned-carts`, registro de carritos** (plugin `hwe-abandoned-carts`, apagado por
+  defecto). Guarda una fila por intento de compra —abierto, con checkout, con pedido, comprado— a
+  partir de los hooks de WooCommerce, sin correo, nombre, IP ni user-agent. Ajustes en Control
+  Center → Carritos abandonados: horas para darlo por abandonado (24) y meses de conservación (24).
+- **Panel WooCommerce → Carritos abandonados**: tasa con su base y su comparación, embudo hasta el
+  pago, evolución semanal, productos más abandonados, tasa por dispositivo, cliente, cupón y origen,
+  y tiempo hasta crear el pedido.
+- **Señales del carrito desde el BFF** (módulo `abandoned-carts`). Las mutaciones envían a WordPress
+  `X-HWE-Cart-Device` (`mobile`/`desktop`; el user-agent no se reenvía), el checkout avisa al abrirse
+  con `POST /api/store/checkout/started` y el carrito de invitado que se sustituye al iniciar sesión
+  se marca como descartado. Con el módulo apagado no sale nada, y un fallo al medir no afecta a la
+  compra.
+- **Origen del carrito, a cargo de la instancia (contrato 2.11.0).** `InstanceServerRegistry.cartSource`
+  devuelve `{ type, source, medium, campaign }` a partir de las cabeceras de la petición; el núcleo lo
+  envía en `X-HWE-Cart-Source`. `HWE_CORE_CONTRACT_VERSION` pasa a **2.11.0**. UPGRADE §3.28.
+- **Carritos por tienda (tiendas por host).** Cada carrito guarda su ámbito y el panel permite ver una
+  tienda o todas. Una tienda sin medición (`measurement: false` o `closed`) no se registra, y comprar en
+  una tienda no excluye como duplicado un pedido sin pagar de otra.
+- **Filtros del módulo para la instancia:** `hwe_abandoned_carts_track` (dejar carritos fuera),
+  `hwe_abandoned_carts_awaiting_statuses` (estados de pedido propios que se cobran a mano) y
+  `hwe_abandoned_carts_source_types` (nombres de los tipos de origen). `docs/PLUGIN_DEVELOPMENT.md`.
+
 ## [2.20.3] — 2026-12-27
 
 El Control Center apilaba los avisos de wp-admin y el estado de la web sobre los ajustes (había

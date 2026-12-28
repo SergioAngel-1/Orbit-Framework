@@ -8,12 +8,13 @@ import type { InstanceServerRegistry } from "@/lib/instance/types";
  * diferencia: `registry.ts` acaba en el bundle del cliente (lo leen el routing y el `Link`
  * traducido), así que no puede alcanzar código `server-only` ni siquiera con un `import()`
  * perezoso; este módulo sí, porque solo lo importan módulos de servidor del núcleo
- * (`lib/instance/sitemap-dynamic.ts`). Ningún otro fichero puede importarlo (regla
+ * (`serverOnlyModules.importers` en `tools/boundaries.json`). Ningún otro fichero puede importarlo (regla
  * «Registro de servidor» de ESLint).
  *
  * - `sitemap.dynamic`: proveedores de entradas del sitemap calculadas al pedirse (fichas del
  *   CMS sin redesplegar). Ejemplo en `examples/instance-minimal/`:
  *   `{ id: "catalogo", tags: ["products"], load: sitemapEntries }`, con `sitemapEntries`
  *   importado de tu `lib/` (puede leer WordPress con `fetchGraphQL` o `getSiteConfig`).
+ * - `cartSource`: de dónde llegó quien compra, para el módulo `abandoned-carts` (ver `CartSource`).
  */
 export const instanceServerRegistry: InstanceServerRegistry = {};

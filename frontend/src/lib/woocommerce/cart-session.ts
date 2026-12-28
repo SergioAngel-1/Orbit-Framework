@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { storeFetch } from "@/lib/woocommerce/store-client";
 import {
@@ -6,6 +7,7 @@ import {
   writeCartToken,
   clearCartToken,
 } from "@/lib/woocommerce/cart-cookie";
+import { cartSignalsEnabled } from "@/lib/woocommerce/cart-signals";
 import { planCartStockAdjustments } from "@/lib/woocommerce/cart-stock";
 import {
   pushCartDestination,
@@ -154,7 +156,8 @@ export async function syncAuthenticatedCart(
     return;
   }
   try {
-    const hadGuestToken = Boolean(await readCartToken());
+    const guestToken = await readCartToken();
+    const hadGuestToken = Boolean(guestToken);
 
     // Sin Cart-Token guest: Woo no mergea el carrito del navegador sobre el del
     // customer. El carrito autenticado (otros dispositivos / sesión previa) gana.
@@ -184,6 +187,8 @@ export async function syncAuthenticatedCart(
     } else {
       await clearCartToken();
     }
+    // Solo aquí: hasta sustituir la cookie, el carrito de invitado sigue siendo el del cliente.
+    if (guestToken) after(() => markGuestCartDiscarded(guestToken));
 
     logger.info(
       {
@@ -203,6 +208,26 @@ export async function syncAuthenticatedCart(
         err: error instanceof Error ? error.message : error,
       },
       "No se pudo sincronizar el carrito tras autenticación (best-effort)",
+    );
+  }
+}
+
+/**
+ * Anota en el registro de carritos (módulo `abandoned-carts`) que el carrito de invitado se
+ * descartó al iniciar sesión: no es un abandono. Va sin JWT, porque con él WooCommerce abriría el
+ * carrito de la cuenta. Si el token no era de un invitado, WordPress lo ignora.
+ */
+async function markGuestCartDiscarded(guestToken: string): Promise<void> {
+  try {
+    if (!(await cartSignalsEnabled())) return;
+    await storeFetch("/cart", { cartToken: guestToken, cartEvent: "discarded" });
+  } catch (error) {
+    logger.warn(
+      {
+        event: "cart.discarded_signal.error",
+        err: error instanceof Error ? error.message : error,
+      },
+      "No se pudo marcar como descartado el carrito de invitado",
     );
   }
 }

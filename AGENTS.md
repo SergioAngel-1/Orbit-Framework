@@ -30,7 +30,7 @@ repo y es clave no confundirlas:
 
 | Capa | Qué incluye | ¿Quién la mantiene? |
 |---|---|---|
-| **Núcleo del framework** | WordPress headless + WooCommerce (`backend/`, salvo las rutas de instancia), el **BFF**: `frontend/src/app/api/*` y `frontend/src/lib/*` (auth, seguridad, proxy a WooCommerce, pagos, config del HWE Control Center), `frontend/src/proxy.ts`, `frontend/src/components/ui/*` (primitivas sin negocio: Button, Input, Modal…) y los **11 módulos** (`backend/wp-content/plugins/hwe-*`) | El framework. Se actualiza, se documenta, se versiona como una unidad reutilizable entre instancias (`docs/UPGRADE.md`). |
+| **Núcleo del framework** | WordPress headless + WooCommerce (`backend/`, salvo las rutas de instancia), el **BFF**: `frontend/src/app/api/*` y `frontend/src/lib/*` (auth, seguridad, proxy a WooCommerce, pagos, config del HWE Control Center), `frontend/src/proxy.ts`, `frontend/src/components/ui/*` (primitivas sin negocio: Button, Input, Modal…) y los **12 módulos** (`backend/wp-content/plugins/hwe-*`) | El framework. Se actualiza, se documenta, se versiona como una unidad reutilizable entre instancias (`docs/UPGRADE.md`). |
 | **Responsabilidad de cada proyecto/instancia** | **Rutas reservadas** que el framework nunca toca: `backend/wp-content/mu-plugins/instance/`, los plugins `hwe-instance-*`, `frontend/src/instance/*`, `frontend/src/app/api/instance/*` (rutas BFF propias, con `instanceRoute`; `docs/FRONTEND_CONNECT.md` §A.2) y `frontend/tests/e2e/instance/` (E2E de la instancia). La lista exacta está en `tools/boundaries.json`. Más `frontend/src/components/**` (excepto `ui/`) y **todas las vistas** bajo `frontend/src/app/[locale]/*` (layout visual, home, listados, fichas, marketing, footer…), que se heredan **una vez** al clonar como starter neutro | **La instancia.** Cámbialo, bórralo, reescríbelo — es 100% tuyo desde el clone. |
 
 **El contrato de instancia** (cómo enchufa su código sin tocar el núcleo; detalle en
@@ -49,7 +49,8 @@ repo y es clave no confundirlas:
   nada `server-only`, ni con un `import()` perezoso (`tests/unit/instance-registry-client-graph.test.ts`
   lo comprueba). Lo que solo corre en el servidor va en `src/instance/registry.server.ts`
   (`instanceServerRegistry: InstanceServerRegistry`, con `import "server-only"`; hoy, los
-  proveedores dinámicos del sitemap), que solo importa `lib/instance/sitemap-dynamic.ts`. Una
+  proveedores dinámicos del sitemap y `cartSource`), que solo importan los módulos de
+  `serverOnlyModules.importers` (`tools/boundaries.json`). Una
   regla de ESLint impide que `lib/`, `app/api/`, `proxy.ts` y `components/ui/` importen
   `@/components/**` (salvo `ui/`) o `@/instance/**` (salvo `@/instance/registry`), y que nadie
   más importe el registro de servidor. `config.d.ts` tipa `SiteConfig.instance`.
@@ -146,7 +147,7 @@ Navegador  ──HTTPS──►  Next.js (BFF / Route Handlers)  ──red inter
 │   └── wp-content/
 │       ├── themes/hwe-headless-base/  # ⭐ único tema versionado: sin funcionalidad real (headless),
 │       │                              #    evita depender de un tema de wordpress.org (ver setup.sh)
-│       ├── plugins/              # ⭐ los 11 módulos opcionales `hwe-<id>` (ver §6.9); WooCommerce y demás los instala setup.sh
+│       ├── plugins/              # ⭐ los 12 módulos opcionales `hwe-<id>` (ver §6.9); WooCommerce y demás los instala setup.sh
 │       └── mu-plugins/           # ⭐ comportamiento headless + endpoints propios (ver §6.2/§6.4)
 │           ├── hwe-instance-loader.php  # carga `instance/*.php` (TU código; ver §1.1)
 │           ├── instance/                #   rutas de la instancia: el framework solo versiona su README
@@ -221,7 +222,7 @@ Cuando dudes de una ruta, **busca en `frontend/src/lib/`**: está organizado por
 ## 5. Estado del proyecto
 
 > Esta tabla se congela en cada release; el estado vivo entre releases está en
-> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.20.3**.
+> `CHANGELOG.md` (`[Sin publicar]`). Actualizada por última vez: **v2.21.0**.
 > Estados realistas (✅ completo · 🟡 parcial · 🧪 stub).
 
 | Área | Estado |
@@ -246,7 +247,7 @@ Cuando dudes de una ruta, **busca en `frontend/src/lib/`**: está organizado por
 | HWE Control Center (config central, tipos de campo extensibles, secretos cifrados, backups desde el panel) | ✅ |
 | Contrato de instancia (`mu-plugins/instance/`, `src/instance/`, registro, ejemplo vivo) + puerta anti-instancia | ✅ |
 | Membresías (niveles y beneficios editables, catálogo exclusivo con acceso anticipado, descuento de socio, envíos gratis, carné con QR y regalos por referido) | ✅ (módulo `memberships`) |
-| 11 módulos opcionales (`banners`, `shipping`, `product-landing`, `landings`, `consent-log`, `site-reviews`, `coupon-rules`, `customer-identity`, `external-integration`, `loyalty`, `memberships`) | ✅ |
+| 12 módulos opcionales (`banners`, `shipping`, `product-landing`, `landings`, `consent-log`, `site-reviews`, `coupon-rules`, `customer-identity`, `external-integration`, `loyalty`, `memberships`, `abandoned-carts`) | ✅ |
 | Campos de producto y detalles de línea de pedido declarativos | ✅ |
 | Calidad / CI (lint, tipos, formato, i18n, Vitest, PHPUnit, build, audit, gitleaks, e2e con stub, «contrato», anti-instancia) | ✅ |
 | Verificación en vivo (`verify-security/modules/integration.sh`) | ✅ (la compra completa `E2E_FULL` es opt-in) |
@@ -413,6 +414,10 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   pedido es de invitado y su `order_key` va en la cookie httpOnly `hwe_guest_order`
   (`lib/checkout/`): autoriza cobro, estado y «gracias» (`canAccessOrder`, anti-IDOR) y el pedido
   pasa a la cuenta al abrir sesión con el mismo correo (`claimGuestOrder`).
+- **Señales del carrito (`abandoned-carts`):** `storeFetch` añade `X-HWE-Cart-Device` (y el origen que
+  dé la instancia) a toda mutación con el módulo encendido (`lib/woocommerce/cart-signals.ts`); ninguna
+  ruta las calcula. `POST /api/store/checkout/started` y `syncAuthenticatedCart` avisan de la apertura
+  del checkout y del carrito de invitado descartado. Un fallo al medir no llega nunca a la compra.
 - **Cuenta avanzada:** wishlist, reseñas (`reviews/[productId]`), direcciones, cupones y envío.
   Wishlist y direcciones guardan en `customer.meta_data`; sus secciones de
   lectura-modificación-escritura van **serializadas por usuario** con `lib/security/lock.ts`
@@ -533,7 +538,7 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
 - Un módulo es un plugin regular `backend/wp-content/plugins/hwe-<id>/` (con `README.md` técnico
   y `MANUAL.md` para editores). Catálogo: `banners`, `shipping`, `product-landing`, `landings`,
   `consent-log`, `site-reviews`, `coupon-rules`, `customer-identity`, `external-integration`,
-  `loyalty`, `memberships` (qué hace cada uno: `docs/CONFIGURATION.md`, «Módulos»).
+  `loyalty`, `memberships`, `abandoned-carts` (qué hace cada uno: `docs/CONFIGURATION.md`, «Módulos»).
 - Se encienden con la clave `modules` de `instance.config.json` (`wp hwe setup` activa los
   listados y **desactiva los demás**), desde el interruptor de su entrada en *HWE Config →
   Módulos* o desde `wp-admin → Plugins`. La config pública expone `modules: { <id>: boolean }`,
@@ -577,6 +582,10 @@ invitado → carrito → checkout → pago por webhook → pedido en cuenta) est
   `purchase_notice`). El checkout responde **409** con un `reason` estable si el nivel cambió con
   el carrito lleno. Contrato completo: `docs/FRONTEND_CONNECT.md` («Membresías»). `loyalty` y
   `shipping` solo se tocan por sus hooks publicados.
+- **`abandoned-carts`** (tasa real de abandono): WordPress registra con sus hooks y el BFF solo manda
+  las cabeceras `X-HWE-Cart-*` (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»). Una lectura del
+  carrito no escribe, salvo la que lleva `X-HWE-Cart-Event`. El origen es de la instancia:
+  `instanceServerRegistry.cartSource` (contrato 2.11).
 - Añadir un módulo: ver `docs/PLUGIN_DEVELOPMENT.md` (README + MANUAL, tag ISR, lector con
   `requireModule`, tests PHPUnit con dobles en `backend/tests/Stubs/`, stub de CI y
   `STUB_SITE_CONFIG_EXTRA`).
