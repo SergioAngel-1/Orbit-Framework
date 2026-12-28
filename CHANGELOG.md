@@ -6,6 +6,12 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [2.21.0] — 2026-12-28
+
+Un módulo nuevo, `abandoned-carts`, mide con datos propios cuántos carritos no acaban en compra y en
+qué paso se pierden. Apagado por defecto: sin encenderlo nada cambia. Contrato **2.11.0**. Nota de
+actualización en UPGRADE §3.28.
+
 ### Añadido
 
 - **Módulo `abandoned-carts`, registro de carritos** (plugin `hwe-abandoned-carts`, apagado por
