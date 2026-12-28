@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HWE\Tests\Unit\AbandonedCarts;
 
+use Brain\Monkey\Filters;
 use HWE_Abandoned_Carts_Recorder as Recorder;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -212,6 +213,30 @@ final class RecorderTest extends AbandonedCartsTestCase
         $this->checkout($order = $this->order(70));
         $this->assertSame([], $this->db->carts);
         $this->assertSame('', $order->get_meta('_hwe_cart_id'));
+    }
+
+    public function testTheInstanceCanLeaveACartOutButNeverAddStaff(): void
+    {
+        $answer = false;
+        Filters\expectApplied('hwe_abandoned_carts_track')->andReturnUsing(
+            static function (bool $track, int $userId, string $scope) use (&$answer): mixed {
+                self::assertSame([true, 7, 'norte'], [$track, $userId, $scope]);
+                return $answer;
+            }
+        );
+        $this->loggedIn = true;
+        $this->scope = 'norte';
+        $this->add(5);
+        $this->assertSame([], $this->db->carts);
+
+        $answer = true;
+        $this->staff = true;
+        $this->add(5);
+        $this->assertSame([], $this->db->carts, 'El filtro solo quita: quien administra no cuenta nunca.');
+
+        $this->staff = false;
+        $this->add(5);
+        $this->assertCount(1, $this->db->carts);
     }
 
     /** Tiendas por host: el BFF confirma que esa tienda puede medir. Sin su señal, no se registra. */

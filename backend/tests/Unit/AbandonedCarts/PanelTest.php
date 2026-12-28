@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HWE\Tests\Unit\AbandonedCarts;
 
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use HWE_Abandoned_Carts_Metrics as Metrics;
 use HWE_Abandoned_Carts_Panel as Panel;
@@ -313,6 +314,22 @@ final class PanelTest extends TestCase
         $this->assertStringContainsString("Solo cubre a quien aceptó las cookies: 12 de 40 (30,0\u{a0}%) de los carritos", $text);
         $this->assertStringContainsString("google / cpc Campaña 6 de 8 (75,0\u{a0}%)", $text);
         $this->assertStringContainsString("Entrada directa 1 de 4 (25,0\u{a0}%)", $text);
+    }
+
+    public function testTheInstanceNamesItsOwnSourceTypes(): void
+    {
+        Filters\expectApplied('hwe_abandoned_carts_source_types')->andReturnUsing(
+            static fn (array $types): array => ['afiliado' => 'Afiliados'] + $types
+        );
+        $this->summary();
+        $this->answers['SELECT COUNT(*) AS carts'] = [['carts' => 12]];
+        $this->answers['GROUP BY source_type'] = [
+            ['source_type' => 'afiliado', 'source' => 'blog', 'medium' => null, 'total' => 8, 'abandoned' => 6],
+            ['source_type' => 'otro', 'source' => 'x', 'medium' => null, 'total' => 1, 'abandoned' => 1],
+        ];
+        $text = $this->text();
+        $this->assertStringContainsString('blog Afiliados 6 de 8', $text);
+        $this->assertStringContainsString('x otro 1 de 1', $text, 'Un tipo sin nombre se enseña tal cual.');
     }
 
     // ── Tiendas por host ──────────────────────────────────────────────────

@@ -357,6 +357,8 @@ final class HWE_Abandoned_Carts_Panel {
 		if ( array() === $sources['rows'] ) {
 			return;
 		}
+		// El tipo lo pone la instancia en `cartSource`: sus nombres también.
+		$types = (array) apply_filters( 'hwe_abandoned_carts_source_types', self::SOURCE_TYPES );
 		self::block( 'De dónde venían' );
 		printf(
 			'<p class="description">Solo cubre a quien aceptó las cookies: %s de los carritos de la tasa. No representa a toda la tienda.</p>',
@@ -364,7 +366,7 @@ final class HWE_Abandoned_Carts_Panel {
 		);
 		self::open( 'Tasa de abandono por origen', array( 'Origen', 'Tasa de abandono' ) );
 		foreach ( $sources['rows'] as $source ) {
-			$type   = self::SOURCE_TYPES[ $source['type'] ] ?? $source['type'];
+			$type   = (string) ( $types[ $source['type'] ] ?? $source['type'] );
 			// En una entrada directa la fuente es un marcador técnico, no un sitio.
 			$detail = 'typein' === $source['type'] ? '' : implode( ' / ', array_filter( array( $source['source'], $source['medium'] ), 'strlen' ) );
 			self::rateRow( '' === $detail ? $type : $detail, '' === $detail ? '' : $type, $source['tally'] );

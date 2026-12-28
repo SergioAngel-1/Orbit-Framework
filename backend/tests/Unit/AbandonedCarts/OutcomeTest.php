@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HWE\Tests\Unit\AbandonedCarts;
 
+use Brain\Monkey\Filters;
 use HWE\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -41,6 +42,25 @@ final class OutcomeTest extends TestCase
         $this->assertSame($expected, $this->evaluate(\HWE_Abandoned_Carts_Outcome::sql(self::NOW, self::THRESHOLD), $row));
     }
 
+    /** Un estado de la instancia vale igual en las dos; lo que no es un estado no llega al SQL. */
+    public function testTheInstanceAddsAwaitingStatusesButCannotRemoveOnHold(): void
+    {
+        Filters\expectApplied('hwe_abandoned_carts_awaiting_statuses')->andReturn(['wc-por-confirmar', "x') OR (1=1", 7, null]);
+        $this->loadOwnFile('plugins/hwe-abandoned-carts/includes/Outcome.php');
+        $GLOBALS['wpdb'] = new FakeCartsWpdb();
+
+        $this->assertSame(['on-hold', 'por-confirmar'], \HWE_Abandoned_Carts_Outcome::awaitingStatuses());
+        $sql = \HWE_Abandoned_Carts_Outcome::sql(self::NOW, self::THRESHOLD);
+        foreach (['on-hold' => 'awaiting_payment', 'por-confirmar' => 'awaiting_payment', 'pending' => 'abandoned'] as $status => $expected) {
+            $row = [
+                'excluded' => null, 'purchased_at' => null, 'max_gap' => '0', 'order_status' => $status,
+                'last_activity_at' => gmdate('Y-m-d H:i:s', self::NOW - self::THRESHOLD),
+            ];
+            $this->assertSame($expected, \HWE_Abandoned_Carts_Outcome::of($row, self::NOW, self::THRESHOLD));
+            $this->assertSame($expected, $this->evaluate($sql, $row));
+        }
+    }
+
     /** Evalúa un `CASE WHEN a AND b THEN 'x' … ELSE 'y' END` sobre una fila. */
     private function evaluate(string $sql, array $row): string
     {
@@ -48,12 +68,12 @@ final class OutcomeTest extends TestCase
         preg_match_all("/WHEN (.+?) THEN '(\w+)'/", $case[1], $branches, PREG_SET_ORDER);
         foreach ($branches as [, $conditions, $result]) {
             foreach (explode(' AND ', $conditions) as $condition) {
-                $this->assertSame(1, preg_match("/^(\w+) (IS NOT NULL|>=|<=|=) ?'?([^']*)'?$/", $condition, $m), $condition);
+                $this->assertSame(1, preg_match("/^(\w+) (IS NOT NULL|>=|<=|IN) ?\(?'?([^()]*?)'?\)?$/", $condition, $m), $condition);
                 $this->assertArrayHasKey($m[1], $row);
                 $value = $row[$m[1]];
                 $holds = null !== $value && match ($m[2]) {
                     'IS NOT NULL' => true,
-                    '=' => $value === $m[3],
+                    'IN' => in_array($value, explode("','", $m[3]), true),
                     '>=' => $value >= $m[3],
                     '<=' => $value <= $m[3],
                 };

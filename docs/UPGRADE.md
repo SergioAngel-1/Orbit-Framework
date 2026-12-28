@@ -1021,6 +1021,9 @@ Contrato sin cambios (**2.9.0**); todo es núcleo (`.github/**`) y llega con el 
      señales del carrito (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»).
 - **Contrato 2.11.0:** `InstanceServerRegistry.cartSource` (opcional) da el origen de cada carrito.
   Declararlo solo tiene sentido si la instancia ya guarda una atribución consentida.
+- **Filtros del módulo** (opcionales, `docs/PLUGIN_DEVELOPMENT.md`). Si tu tienda tiene **estados de
+  pedido propios** que significan «hecho, falta cobrarlo», decláralos con
+  `hwe_abandoned_carts_awaiting_statuses` o acabarán contando como abandonados.
 - **Si tu instancia ya llevaba una copia propia de este registro** (mu-plugin con las mismas clases
   `HWE_Abandoned_Carts*`), retírala antes de encender el módulo: las dos a la vez son un error fatal de
   PHP. Las tablas `hwe_carts` y `hwe_cart_items` se reutilizan con su historial; el módulo les añade la

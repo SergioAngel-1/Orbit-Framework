@@ -213,10 +213,12 @@ final class HWE_Abandoned_Carts_Recorder {
 
 	/**
 	 * ¿Se registra el carrito de esta petición? Las pruebas de quien administra la tienda no son
-	 * carritos de clientes.
+	 * carritos de clientes. La instancia puede dejar fuera otros (cuentas de prueba, mayoristas…)
+	 * con `hwe_abandoned_carts_track`; el filtro solo quita.
 	 */
 	private static function isTracked(): bool {
 		return self::$measured
-			&& ! current_user_can( 'manage_woocommerce' );
+			&& ! current_user_can( 'manage_woocommerce' )
+			&& true === apply_filters( 'hwe_abandoned_carts_track', true, get_current_user_id(), HWE_Abandoned_Carts_Activity::currentScope() );
 	}
 }

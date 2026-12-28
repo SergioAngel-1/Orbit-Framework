@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HWE\Tests\Unit\AbandonedCarts;
 
+use Brain\Monkey\Filters;
 use HWE_Abandoned_Carts_Orders as Orders;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -267,6 +268,19 @@ final class OrdersTest extends AbandonedCartsTestCase
         $this->moveTo($order, 'processing');
 
         $this->assertSame('duplicate', $this->db->carts[1]['excluded']);
+    }
+
+    public function testAnInstanceStatusCanAlsoBeAwaitingPayment(): void
+    {
+        Filters\expectApplied('hwe_abandoned_carts_awaiting_statuses')->andReturnUsing(
+            static fn (array $statuses): array => [...$statuses, 'wc-por-confirmar']
+        );
+        $this->add(5);
+        $this->checkout($this->order(70), 'por-confirmar');
+        $this->now += 5 * self::DAY;
+
+        $this->assertNull($this->row()['open_key']);
+        $this->assertSame('awaiting_payment', $this->outcome($this->row()));
     }
 
     public function testAnExcludedAttemptThatIsPaidIsAPurchase(): void

@@ -127,7 +127,7 @@ final class HWE_Abandoned_Carts_Store {
 	public static function syncOrderStatus( int $cartId, int $orderId, string $status ): void {
 		global $wpdb;
 		$changes = array( 'order_status' => $status );
-		if ( HWE_Abandoned_Carts_Outcome::ON_HOLD === $status ) {
+		if ( in_array( $status, HWE_Abandoned_Carts_Outcome::awaitingStatuses(), true ) ) {
 			$changes['open_key'] = null;
 		}
 		self::check(

@@ -32,7 +32,8 @@ se pierden. Solo mide: no contacta con nadie.
 - **Exclusiones**: `login` (el carrito de invitado que se descarta al iniciar sesión) y `duplicate`
   (el mismo comprador, por correo de facturación, pagó en la misma tienda desde otro dispositivo en
   los 7 días siguientes). Si una fila excluida acaba pagándose, deja de estarlo.
-- No se registran los carritos de quien puede `manage_woocommerce` ni los de una tienda por host sin medición. En una tienda, sin `X-HWE-Cart-Measured` no se anota nada.
+- No se registran los carritos de quien puede `manage_woocommerce`, los que deje fuera la instancia ni
+  los de una tienda por host sin medición. En una tienda, sin `X-HWE-Cart-Measured` no se anota nada.
 
 ## Resultado de un intento
 
@@ -71,6 +72,16 @@ menos el umbral.
 
 Las envía el BFF (`docs/FRONTEND_CONNECT.md`, «Registro de carritos»); el origen, solo si la
 instancia declara `cartSource`. Lo inválido se ignora. Sin cabeceras el registro funciona igual, sin dispositivo ni origen.
+
+## Hooks para la instancia
+
+| Filtro | Para qué |
+|---|---|
+| `hwe_abandoned_carts_track` | `( bool $track, int $userId, string $scope )`: dejar carritos fuera. Solo quita. |
+| `hwe_abandoned_carts_awaiting_statuses` | Estados propios de «pedido hecho, falta cobrarlo», además de `on-hold`. |
+| `hwe_abandoned_carts_source_types` | Nombres de los tipos de origen que devuelve `cartSource`. |
+
+Firmas y criterio: `docs/PLUGIN_DEVELOPMENT.md`, «Hooks estables del módulo `abandoned-carts`».
 
 ## Pruebas
 

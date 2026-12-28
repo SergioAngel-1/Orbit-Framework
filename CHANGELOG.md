@@ -26,6 +26,9 @@ versionado sigue [SemVer](https://semver.org/lang/es/).
 - **Carritos por tienda (tiendas por host).** Cada carrito guarda su ámbito y el panel permite ver una
   tienda o todas. Una tienda sin medición (`measurement: false` o `closed`) no se registra, y comprar en
   una tienda no excluye como duplicado un pedido sin pagar de otra.
+- **Filtros del módulo para la instancia:** `hwe_abandoned_carts_track` (dejar carritos fuera),
+  `hwe_abandoned_carts_awaiting_statuses` (estados de pedido propios que se cobran a mano) y
+  `hwe_abandoned_carts_source_types` (nombres de los tipos de origen). `docs/PLUGIN_DEVELOPMENT.md`.
 
 ## [2.20.3] — 2026-12-27
 
