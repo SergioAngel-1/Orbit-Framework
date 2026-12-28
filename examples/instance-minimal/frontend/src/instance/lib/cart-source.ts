@@ -8,7 +8,9 @@ import type { CartSource } from "@/lib/instance/types";
  * cookie no hay consentimiento (o no hay origen) y se devuelve `null`.
  */
 export function exampleCartSource(headers: Headers): CartSource | null {
-  const cookie = /(?:^|;\s*)example_source=([^;]*)/.exec(headers.get("cookie") ?? "");
+  const cookie = /(?:^|;\s*)example_source=([^;]*)/.exec(
+    headers.get("cookie") ?? "",
+  );
   const [type, source] = decodeURIComponent(cookie?.[1] ?? "").split("|");
   return type ? { type, source } : null;
 }

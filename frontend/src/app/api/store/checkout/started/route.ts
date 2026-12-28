@@ -31,7 +31,8 @@ async function handlePost(request: Request) {
 
   const off = requireModule(await getSiteConfig(), "abandoned-carts");
   if (off) return off;
-  if (!measurementAllowed(currentScope())) return new NextResponse(null, { status: 204 });
+  if (!measurementAllowed(currentScope()))
+    return new NextResponse(null, { status: 204 });
 
   try {
     const cartToken = await readCartToken();
