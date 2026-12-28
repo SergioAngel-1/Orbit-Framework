@@ -43,6 +43,12 @@ Pasan a una columna lateral junto a la barra de guardado. Contrato sin cambios (
 - El resultado de guardar, probar el correo o las copias sale encima de los ajustes, no con los
   demás avisos, y un error se anuncia al lector de pantalla (`role="alert"`).
 
+### Seguridad
+
+- **Dependencias con aviso, a la versión que lo cierra** (en `overrides`): `axios` 1.20.0 → 1.21.0
+  (GHSA-6746-99mh-37fc) y `parse5` 8.0.1 → 8.1.1 (GHSA-wp8c-jm64-5g84), las dos altas.
+  `npm run audit:gate` fallaba. Publicadas hace más de un mes.
+
 ## [2.20.2] — 2026-12-21
 
 Los proveedores dinámicos del sitemap (contrato 2.10.0) rompían `next build` en cuanto leían
