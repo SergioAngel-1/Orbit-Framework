@@ -49,6 +49,18 @@ describe("registro del ejemplo (contrato 2.2)", () => {
     expect(isSitemapPathExcluded("/legal/privacy", rules)).toBe(false);
   });
 
+  it("da el origen del carrito desde su cookie, y sin ella ninguno (contrato 2.11)", async () => {
+    const source = (cookie?: string) =>
+      instanceServerRegistry.cartSource?.(new Headers(cookie ? { cookie } : {}));
+
+    expect(await source("a=1; example_source=utm%7Cboletin; b=2")).toEqual({
+      type: "utm",
+      source: "boletin",
+    });
+    expect(await source("a=1")).toBeNull();
+    expect(await source()).toBeNull();
+  });
+
   it("declara un proveedor dinámico del sitemap en el registro de servidor y el núcleo lo resuelve (contrato 2.10)", async () => {
     expect(instanceRegistry.sitemap).not.toHaveProperty("dynamic");
     const entries = await resolveDynamicSitemapEntries(
